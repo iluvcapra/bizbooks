@@ -5,11 +5,8 @@ from decimal import Decimal
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QResizeEvent
 from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QMenu,
     QPushButton,
     QStyle,
@@ -22,6 +19,7 @@ from PySide6.QtWidgets import (
 from app.core import Account, AccountSide
 from app.sections.sample_accounts import SAMPLE_ACCOUNTS
 from app.source_item import SourceItem
+from app.util import show_wip_dialog
 
 # Marker glyph and color shown per account side.
 _SIDE_MARKERS: dict[AccountSide, tuple[str, QColor]] = {
@@ -95,7 +93,7 @@ class ChartOfAccountsItem(SourceItem):
 
         new_account_button = QPushButton("New Account...")
         new_account_button.clicked.connect(
-            lambda: self._show_wip_dialog(container, "New Account")
+            lambda: show_wip_dialog(container, "New Account")
         )
         button_row = QHBoxLayout()
         button_row.addStretch()
@@ -115,27 +113,15 @@ class ChartOfAccountsItem(SourceItem):
         statement_action = menu.addAction("View statement")
         delete_action = menu.addAction("Delete...")
         properties_action.triggered.connect(
-            lambda: self._show_wip_dialog(tree, "Properties")
+            lambda: show_wip_dialog(tree, "Properties")
         )
         statement_action.triggered.connect(
-            lambda: self._show_wip_dialog(tree, "View statement")
+            lambda: show_wip_dialog(tree, "View statement")
         )
         delete_action.triggered.connect(
-            lambda: self._show_wip_dialog(tree, "Delete")
+            lambda: show_wip_dialog(tree, "Delete")
         )
         menu.exec(tree.viewport().mapToGlobal(pos))
-
-    def _show_wip_dialog(self, parent: QWidget, title: str) -> None:
-        # Built from QDialog rather than QMessageBox because QMessageBox
-        # window titles don't round-trip in this PySide6 build.
-        dialog = QDialog(parent)
-        dialog.setWindowTitle(title)
-        layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("This feature is a work in progress."))
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
-        buttons.accepted.connect(dialog.accept)
-        layout.addWidget(buttons)
-        dialog.exec()
 
     def _make_row(
         self, name: str, side: AccountSide, balance_text: str

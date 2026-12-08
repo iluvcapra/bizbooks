@@ -16,6 +16,7 @@ app/
     chart_of_accounts.py  # Chart-of-accounts source: tree with debit/credit markers
     sample_accounts.py    # Placeholder Account data for the chart of accounts
   source_item.py    # SourceItem abstract base + sample source subclasses
+  util.py           # Shared helpers (work-in-progress dialog)
 ```
 
 ## Run
