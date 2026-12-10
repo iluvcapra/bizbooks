@@ -199,7 +199,38 @@ class MainWindow(QMainWindow):
         self.sources_list.currentItemChanged.connect(self._on_source_changed)
         layout.addWidget(self.sources_list)
 
+        self._wire_source_navigation()
+
         return pane
+
+    def _wire_source_navigation(self) -> None:
+        """Route 'View statement' requests from the chart to Statements."""
+        chart = next(
+            (s for s in _SAMPLE_SOURCES if isinstance(s, ChartOfAccountsItem)), None
+        )
+        statements = next(
+            (s for s in _SAMPLE_SOURCES if isinstance(s, StatementsSourceItem)), None
+        )
+        if chart is not None and statements is not None:
+            chart.on_view_statement = lambda account_id: self._show_statement_for(
+                statements, account_id
+            )
+
+    def _show_statement_for(
+        self, statements: StatementsSourceItem, account_id: int
+    ) -> None:
+        """Switch to the Statements source with *account_id* preselected."""
+        statements.request_account(account_id)
+        for row in range(self.sources_list.count()):
+            source = self.sources_list.item(row).data(Qt.ItemDataRole.UserRole)
+            if source is statements:
+                if self.sources_list.currentRow() == row:
+                    # Already current: no signal will fire, so refresh the
+                    # detail view directly to apply the pending selection.
+                    self.detail_pane.set_detail(statements.detail())
+                else:
+                    self.sources_list.setCurrentRow(row)
+                break
 
     def _build_detail_pane(self) -> DetailPane:
         self.detail_pane = DetailPane()

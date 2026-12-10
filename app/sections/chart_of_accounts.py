@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from decimal import Decimal
+from typing import NamedTuple
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QResizeEvent
@@ -15,12 +17,42 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy import select
 
-from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.core.database import session_scope
 from app.core.schema import Account
 from app.core.types import AccountSide
 from app.source_item import SourceItem
 from app.util import show_wip_dialog
+
+
+class AccountRow(NamedTuple):
+    """One account plus its entry-derived balance, as fetched for display."""
+
+    id: int
+    name: str
+    side: AccountSide
+    parent_id: int | None
+    balance: Decimal
+
+
+def _fetch_account_rows() -> list[AccountRow]:
+    """All accounts with their current balances, in insertion order.
+
+    Balances come from the SQL-side Account.balance hybrid: the sum of
+    each account's own entries.
+    """
+    with session_scope() as session:
+        rows = session.execute(
+            select(
+                Account.id,
+                Account.name,
+                Account.side,
+                Account.parent_id,
+                Account.balance,
+            ).order_by(Account.id)
+        ).all()
+    return [AccountRow(*row) for row in rows]
 
 # Marker glyph and color shown per account side.
 _SIDE_MARKERS: dict[AccountSide, tuple[str, QColor]] = {
@@ -77,6 +109,8 @@ class ChartOfAccountsTree(QTreeWidget):
 class ChartOfAccountsItem(SourceItem):
     def __init__(self) -> None:
         super().__init__("Chart of Accounts", QStyle.StandardPixmap.SP_FileIcon)
+        # Set by the host window to route "View statement" requests.
+        self.on_view_statement: Callable[[int], None] | None = None
 
     def detail(self) -> QWidget:
         """Creates and returns the main detail widget for the Chart of Accounts.
@@ -91,7 +125,7 @@ class ChartOfAccountsItem(SourceItem):
         # The second column is for the debit/credit marker and has no header text.
         tree.setHeaderLabels(["Account", "", "Balance"])
 
-        # Populate the tree with the sample account data.
+        # Populate the tree from the database.
         self._populate_tree(tree)
 
         # Ensure all top-level items in the tree are expanded by default.
@@ -138,6 +172,8 @@ class ChartOfAccountsItem(SourceItem):
         item = tree.itemAt(pos)
         if item is None:
             return
+        # QTreeWidgetItem.data needs (column, role) in this PySide6 build.
+        account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
 
         menu = QMenu(tree)
         properties_action = menu.addAction("Properties...")
@@ -148,12 +184,17 @@ class ChartOfAccountsItem(SourceItem):
             lambda: show_wip_dialog(tree, "Properties")
         )
         statement_action.triggered.connect(
-            lambda: show_wip_dialog(tree, "View statement")
+            lambda: self._request_statement(account_id)
         )
         delete_action.triggered.connect(
             lambda: show_wip_dialog(tree, "Delete")
         )
         menu.exec(tree.viewport().mapToGlobal(pos))
+
+    def _request_statement(self, account_id: int) -> None:
+        """Hand a statement request to the host window, if one is listening."""
+        if self.on_view_statement is not None:
+            self.on_view_statement(account_id)
 
     def _make_row(
         self, name: str, side: AccountSide, balance_text: str
@@ -176,22 +217,23 @@ class ChartOfAccountsItem(SourceItem):
         return item
 
     def _populate_tree(self, tree: QTreeWidget) -> None:
-        for entry in SAMPLE_ACCOUNTS:
-            top_item, _ = self._add_entry(entry)
-            tree.addTopLevelItem(top_item)
+        rows = _fetch_account_rows()
+        children_of: dict[int | None, list[AccountRow]] = {}
+        for row in rows:
+            children_of.setdefault(row.parent_id, []).append(row)
 
-    def _add_entry(self, entry: Account) -> tuple[QTreeWidgetItem, Decimal]:
-        """Build the item for one account; return it with its balance total."""
-        balance_col = ChartOfAccountsTree._BALANCE_COLUMN
-        if entry.children:
-            item = self._make_row(entry.name, entry.side, "")
-            total = Decimal(0)
-            for child in entry.children:
-                child_item, child_total = self._add_entry(child)
-                item.addChild(child_item)
-                total += child_total
-            item.setText(balance_col, f"{total:,.2f}")
-            return item, total
-        total = entry.balance
-        item = self._make_row(entry.name, entry.side, f"{total:,.2f}")
-        return item, total
+        def add_accounts(
+            parent_id: int | None, parent_item: QTreeWidgetItem | None
+        ) -> None:
+            for row in children_of.get(parent_id, []):
+                # Each account shows only its own balance; sub-account
+                # balances are deliberately not rolled into parents.
+                item = self._make_row(row.name, row.side, f"{row.balance:,.2f}")
+                item.setData(0, Qt.ItemDataRole.UserRole, row.id)
+                if parent_item is not None:
+                    parent_item.addChild(item)
+                else:
+                    tree.addTopLevelItem(item)
+                add_accounts(row.id, item)
+
+        add_accounts(None, None)

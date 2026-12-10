@@ -164,6 +164,12 @@ class EntryTable(QTableWidget):
 class StatementsSourceItem(SourceItem):
     def __init__(self) -> None:
         super().__init__("Statements", QStyle.StandardPixmap.SP_DirIcon)
+        # Account to preselect in the next detail view, if requested.
+        self._pending_account_id: int | None = None
+
+    def request_account(self, account_id: int) -> None:
+        """Ask the next detail view to preselect this account."""
+        self._pending_account_id = account_id
 
     def detail(self) -> QWidget:
         container = QWidget()
@@ -187,8 +193,14 @@ class StatementsSourceItem(SourceItem):
                 account_id = int(account_combo.itemData(index))
                 table.load_entries(_fetch_entries(account_id))
 
+        pending = self._pending_account_id
+        self._pending_account_id = None
+        if pending is not None:
+            index = account_combo.findData(pending)
+            if index >= 0:
+                account_combo.setCurrentIndex(index)
+
         account_combo.currentIndexChanged.connect(on_account_changed)
-        if accounts:
-            on_account_changed(0)
+        on_account_changed(account_combo.currentIndex())
 
         return container
