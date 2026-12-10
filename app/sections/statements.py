@@ -91,6 +91,8 @@ class EntryTable(QTableWidget):
         self.setSortingEnabled(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        # Hide the vertical header: its row numbers add nothing here.
+        self.verticalHeader().setVisible(False)
 
         header = self.horizontalHeader()
         for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_TOTAL):
