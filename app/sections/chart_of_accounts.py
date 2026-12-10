@@ -16,9 +16,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.types import AccountSide
-from app.sections.sample_accounts import SAMPLE_ACCOUNTS
 from app.source_item import SourceItem
 from app.util import show_wip_dialog
 

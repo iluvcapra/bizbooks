@@ -1,6 +1,164 @@
-from PySide6.QtWidgets import QLabel, QStyle, QWidget
+from __future__ import annotations
 
+from collections.abc import Sequence
+from datetime import date
+from decimal import Decimal
+from typing import NamedTuple
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QStyle,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+from sqlalchemy import select
+
+from app.core.database import session_scope
+from app.core.schema import Account, Entry
 from app.source_item import SourceItem
+
+
+class EntryRow(NamedTuple):
+    """One entry as plain display values, safe outside a session."""
+
+    date: date
+    name: str | None
+    memo: str | None
+    amount: Decimal
+
+
+def _fetch_accounts() -> list[tuple[int, str]]:
+    """All accounts in chart order (depth-first), indented by depth."""
+    with session_scope() as session:
+        rows = session.execute(
+            select(Account.id, Account.name, Account.parent_id)
+        ).all()
+
+    by_parent: dict[int | None, list[tuple[int, str, int | None]]] = {}
+    for account_id, name, parent_id in rows:
+        by_parent.setdefault(parent_id, []).append((account_id, name, parent_id))
+
+    ordered: list[tuple[int, str]] = []
+
+    def walk(parent_id: int | None, depth: int) -> None:
+        siblings = sorted(by_parent.get(parent_id, []), key=lambda item: item[1])
+        for account_id, name, _ in siblings:
+            ordered.append((account_id, "  " * depth + name))
+            walk(account_id, depth + 1)
+
+    walk(None, 0)
+    return ordered
+
+
+def _fetch_entries(account_id: int) -> list[EntryRow]:
+    """Entries for one account, oldest first."""
+    with session_scope() as session:
+        rows = session.execute(
+            select(Entry.date, Entry.name, Entry.memo, Entry.amount)
+            .where(Entry.account_id == account_id)
+            .order_by(Entry.date, Entry.id)
+        ).all()
+    return [EntryRow(date=d, name=n, memo=m, amount=a) for d, n, m, a in rows]
+
+
+class EntryTable(QTableWidget):
+    """Sortable table of account entries.
+
+    Sorting is manual rather than built-in so the Running Total column can
+    track date order: totals accumulate chronologically and appear only
+    while the table is sorted by date ascending.
+    """
+
+    COL_DATE = 0
+    COL_NAME = 1
+    COL_MEMO = 2
+    COL_AMOUNT = 3
+    COL_TOTAL = 4
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setColumnCount(5)
+        self.setHorizontalHeaderLabels(
+            ["Date", "Name", "Memo", "Amount", "Running Total"]
+        )
+        self.setSortingEnabled(False)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+
+        header = self.horizontalHeader()
+        for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_TOTAL):
+            header.setSectionResizeMode(
+                column, QHeaderView.ResizeMode.ResizeToContents
+            )
+        for column in (self.COL_NAME, self.COL_MEMO):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        header.sectionClicked.connect(self._on_section_clicked)
+        self._header = header
+
+        self._rows: list[EntryRow] = []
+        self._sort_column = self.COL_DATE
+        self._sort_ascending = True
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(self._sort_column, Qt.SortOrder.AscendingOrder)
+
+    def load_entries(self, rows: Sequence[EntryRow]) -> None:
+        self._rows = list(rows)
+        self._repaint()
+
+    def _on_section_clicked(self, column: int) -> None:
+        if column == self.COL_TOTAL:
+            return
+        if column == self._sort_column:
+            self._sort_ascending = not self._sort_ascending
+        else:
+            self._sort_column = column
+            self._sort_ascending = True
+        order = (
+            Qt.SortOrder.AscendingOrder
+            if self._sort_ascending
+            else Qt.SortOrder.DescendingOrder
+        )
+        self._header.setSortIndicator(column, order)
+        self._repaint()
+
+    def _sort_key(self, row: EntryRow) -> date | Decimal | str:
+        if self._sort_column == self.COL_DATE:
+            return row.date
+        if self._sort_column == self.COL_AMOUNT:
+            return row.amount
+        if self._sort_column == self.COL_NAME:
+            return (row.name or "").casefold()
+        return (row.memo or "").casefold()
+
+    def _repaint(self) -> None:
+        rows = sorted(self._rows, key=self._sort_key, reverse=not self._sort_ascending)
+        show_totals = self._sort_column == self.COL_DATE and self._sort_ascending
+        self.setColumnHidden(self.COL_TOTAL, not show_totals)
+        self.setRowCount(len(rows))
+        running = Decimal(0)
+        for i, row in enumerate(rows):
+            self.setItem(i, self.COL_DATE, QTableWidgetItem(row.date.isoformat()))
+            self.setItem(i, self.COL_NAME, QTableWidgetItem(row.name or ""))
+            self.setItem(i, self.COL_MEMO, QTableWidgetItem(row.memo or ""))
+            self.setItem(i, self.COL_AMOUNT, self._money_item(row.amount))
+            if show_totals:
+                running += row.amount
+                self.setItem(i, self.COL_TOTAL, self._money_item(running))
+
+    @staticmethod
+    def _money_item(amount: Decimal) -> QTableWidgetItem:
+        item = QTableWidgetItem(f"{amount:,.2f}")
+        item.setData(
+            Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
+        )
+        return item
 
 
 class StatementsSourceItem(SourceItem):
@@ -8,4 +166,29 @@ class StatementsSourceItem(SourceItem):
         super().__init__("Statements", QStyle.StandardPixmap.SP_DirIcon)
 
     def detail(self) -> QWidget:
-        return QLabel("Details for Source 2.")
+        container = QWidget()
+        layout = QVBoxLayout(container)
+
+        selector_row = QHBoxLayout()
+        selector_row.addWidget(QLabel("Account:"))
+        account_combo = QComboBox()
+        selector_row.addWidget(account_combo, 1)
+        layout.addLayout(selector_row)
+
+        table = EntryTable()
+        layout.addWidget(table, 1)
+
+        accounts = _fetch_accounts()
+        for account_id, display_name in accounts:
+            account_combo.addItem(display_name, account_id)
+
+        def on_account_changed(index: int) -> None:
+            if index >= 0:
+                account_id = int(account_combo.itemData(index))
+                table.load_entries(_fetch_entries(account_id))
+
+        account_combo.currentIndexChanged.connect(on_account_changed)
+        if accounts:
+            on_account_changed(0)
+
+        return container

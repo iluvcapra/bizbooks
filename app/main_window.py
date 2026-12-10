@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.database import initialize
+from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.detail_pane import DetailPane
 from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.sample_accounts import SAMPLE_ACCOUNTS
 from app.sections.statements import StatementsSourceItem
 from app.source_item import (
     ComputerSourceItem,

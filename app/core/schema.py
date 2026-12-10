@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import ForeignKey, String, func, select
+from sqlalchemy import ForeignKey, String, Text, func, select
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -79,6 +79,8 @@ class Entry(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     date: Mapped[date]
     amount: Mapped[Decimal] = mapped_column(Cents(), default=Decimal(0))
+    name: Mapped[str | None] = mapped_column(String(255))
+    memo: Mapped[str | None] = mapped_column(Text)
 
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     account: Mapped[Account] = relationship(back_populates="entries")

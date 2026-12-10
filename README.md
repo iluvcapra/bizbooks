@@ -10,6 +10,7 @@ app/
   __init__.py
   core/
     database.py     # Engine/session lifecycle: init_db, session_scope, seeding helpers
+    sample_data.py  # Placeholder Account/Entry data used to seed new databases
     schema.py       # SQLAlchemy schema: Account/Entry models
     types.py        # Shared core types: AccountSide enum, Cents decorator
   detail_pane.py    # DetailPane widget hosting the selected source's detail view
@@ -17,7 +18,7 @@ app/
   sections/
     __init__.py
     chart_of_accounts.py  # Chart-of-accounts source: tree with debit/credit markers
-    sample_accounts.py    # Placeholder Account data for the chart of accounts
+    statements.py     # Statements source: account selector + sortable entry table
   source_item.py    # SourceItem abstract base + sample source subclasses
   util.py           # Shared helpers (work-in-progress dialog)
 ```

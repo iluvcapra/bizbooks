@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.schema import Account, Base
+from app.core.schema import Account, Base, Entry
 
 _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
@@ -27,15 +27,20 @@ def init_db(path: str | Path) -> Engine:
 
 
 def initialize(
-    path: str | Path, seed_roots: Sequence[Account] | None = None
+    path: str | Path,
+    seed_roots: Sequence[Account] | None = None,
+    entries: Mapping[str, Sequence[Entry]] | None = None,
 ) -> Engine:
     """Activate the database at *path*: open/create it, ensure the schema,
-    and seed it from *seed_roots* when it holds no accounts."""
+    and seed it from *seed_roots*/*entries* when it holds no accounts."""
     engine = init_db(path)
-    if seed_roots is not None:
+    if seed_roots is not None or entries is not None:
         with session_scope() as session:
             if not has_accounts(session):
-                seed_accounts(session, seed_roots)
+                if seed_roots is not None:
+                    seed_accounts(session, seed_roots)
+                if entries is not None:
+                    seed_entries(session, entries)
     return engine
 
 
@@ -73,3 +78,14 @@ def seed_accounts(session: Session, roots: Sequence[Account]) -> None:
 
     for root in roots:
         persist(root, None)
+
+
+def seed_entries(
+    session: Session, entries_by_account: Mapping[str, Sequence[Entry]]
+) -> None:
+    """Attach transient sample entries to persisted accounts, matched by name."""
+    accounts = {account.name: account for account in session.scalars(select(Account))}
+    for name, entries in entries_by_account.items():
+        account = accounts.get(name)
+        if account is not None:
+            account.entries.extend(entries)

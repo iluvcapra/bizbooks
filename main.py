@@ -6,13 +6,13 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from app.core.database import initialize
+from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.main_window import (
     MainWindow,
     prompt_for_database,
     prompt_for_new_database,
     prompt_for_startup_choice,
 )
-from app.sections.sample_accounts import SAMPLE_ACCOUNTS
 
 
 def _bring_to_front(window: MainWindow) -> None:
@@ -34,7 +34,7 @@ def main() -> None:
     if not db_path:
         return
 
-    initialize(db_path, SAMPLE_ACCOUNTS)
+    initialize(db_path, SAMPLE_ACCOUNTS, SAMPLE_ENTRIES)
 
     window = MainWindow(db_path)
     window.show()
