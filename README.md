@@ -32,6 +32,5 @@ uv run main.py
 On launch a prompt asks whether to open an existing document or create a
 new one; cancelling exits the app. Documents use the .books extension
 (appended automatically when omitted). File ▸ New... creates a document
-and File ▸ Open... switches to an existing one — its dialog also carries
-a Create New button that jumps to the new-file dialog. An empty database
-is seeded with the sample chart of accounts automatically.
+and File ▸ Open... switches to an existing one. An empty database is
+seeded with the sample chart of accounts automatically.

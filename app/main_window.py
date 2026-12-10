@@ -7,7 +7,6 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QFont
 from PySide6.QtWidgets import (
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
     QListWidget,
     QListWidgetItem,
@@ -91,41 +90,11 @@ def prompt_for_new_database(parent: QWidget | None = None) -> str | None:
 
 
 def prompt_for_database(parent: QWidget | None = None) -> str | None:
-    """Show the open dialog, extended with a Create New button.
-
-    Returns the path of the opened document or — when Create New is used —
-    of a newly created one; None if cancelled. The custom button requires
-    the Qt dialog instead of the platform's native panel.
-    """
-    dialog = QFileDialog(parent, "Open database file")
-    dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
-    dialog.setNameFilter(DOCUMENT_FILTER)
-    dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
-
-    # QFileDialog exposes no API for custom buttons, so add one to its
-    # button box and remember when it was the accepted action.
-    state = {"create_new": False}
-    button_box = dialog.findChild(QDialogButtonBox)
-    if button_box is not None:
-        create_new_button = button_box.addButton(
-            "Create New", QDialogButtonBox.ButtonRole.AcceptRole
-        )
-
-        def on_create_new() -> None:
-            state["create_new"] = True
-            # done() rather than accept(): QFileDialog swallows accept()
-            # while the current selection is invalid, which would leave
-            # the dialog open and exec() hanging.
-            dialog.done(QDialog.DialogCode.Accepted)
-
-        create_new_button.clicked.connect(on_create_new)
-
-    if dialog.exec() != QDialog.DialogCode.Accepted:
-        return None
-    if state["create_new"]:
-        return prompt_for_new_database(parent)
-    files = dialog.selectedFiles()
-    return files[0] if files else None
+    """Show the platform's native open dialog; None if cancelled."""
+    path, _ = QFileDialog.getOpenFileName(
+        parent, "Open database file", "", DOCUMENT_FILTER
+    )
+    return path or None
 
 
 _SAMPLE_SOURCES = [
