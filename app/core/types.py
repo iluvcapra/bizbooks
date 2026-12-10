@@ -1,10 +1,18 @@
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
+from enum import Enum, auto
 
 from sqlalchemy import Integer
 from sqlalchemy.engine import Dialect
 from sqlalchemy.types import TypeDecorator
+
+
+class AccountSide(Enum):
+    """Which side of the ledger an account's natural balance sits on."""
+
+    DEBIT = auto()
+    CREDIT = auto()
 
 
 class Cents(TypeDecorator):

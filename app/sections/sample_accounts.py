@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from app.core.schema import Account, AccountSide
+from app.core.schema import Account
+from app.core.types import AccountSide
 
 # Placeholder chart of accounts; replace with real data when wiring up
 # the app. Contra accounts (e.g., Accumulated Depreciation) intentionally

@@ -2,21 +2,13 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from enum import Enum, auto
 
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy import ForeignKey, String, func, select
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-from app.core.types import Cents
-
-
-class AccountSide(Enum):
-    """Which side of the ledger an account's natural balance sits on."""
-
-    DEBIT = auto()
-    CREDIT = auto()
+from app.core.types import AccountSide, Cents
 
 
 class Base(DeclarativeBase):
