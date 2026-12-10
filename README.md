@@ -8,7 +8,8 @@ Skeleton Qt application built with [PySide6](https://doc.qt.io/qtforpython-6/).
 main.py             # Entry point: creates QApplication and shows MainWindow
 app/
   __init__.py
-  core.py           # AccountSide / Account domain types
+  core/
+    schema.py       # SQLAlchemy schema: Account/Entry models, AccountSide enum
   detail_pane.py    # DetailPane widget hosting the selected source's detail view
   main_window.py    # QMainWindow subclass (menu bar, sources/detail splitter)
   sections/

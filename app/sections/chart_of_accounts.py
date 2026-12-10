@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core import Account, AccountSide
+from app.core.schema import Account, AccountSide
 from app.sections.sample_accounts import SAMPLE_ACCOUNTS
 from app.source_item import SourceItem
 from app.util import show_wip_dialog
@@ -78,30 +78,60 @@ class ChartOfAccountsItem(SourceItem):
         super().__init__("Chart of Accounts", QStyle.StandardPixmap.SP_FileIcon)
 
     def detail(self) -> QWidget:
+        """Creates and returns the main detail widget for the Chart of Accounts.
+
+        This method sets up a tree view to display the chart of accounts,
+        populates it with data, and adds a button to create new accounts.
+        It also enables a context menu for account-specific actions.
+        """
+        # Initialize the tree widget which will display the accounts.
         tree = ChartOfAccountsTree()
+        # Set the labels for the columns in the tree view.
+        # The second column is for the debit/credit marker and has no header text.
         tree.setHeaderLabels(["Account", "", "Balance"])
+
+        # Populate the tree with the sample account data.
         self._populate_tree(tree)
+
+        # Ensure all top-level items in the tree are expanded by default.
         tree.expandAll()
+
+        # Configure the tree to show a custom context menu on right-click.
         tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        # Connect the signal for when a context menu is requested to the handler method.
         tree.customContextMenuRequested.connect(
             lambda pos: self._show_context_menu(tree, pos)
         )
 
+        # Create a main container widget to hold the tree and the button.
         container = QWidget()
+        # Use a vertical layout for the container.
         layout = QVBoxLayout(container)
+
+        # Add the tree view to the main layout.
         layout.addWidget(tree)
 
+        # Create a button for adding new accounts.
         new_account_button = QPushButton("New Account...")
+        # Connect the button's click signal to show a "work in progress" dialog.
         new_account_button.clicked.connect(
             lambda: show_wip_dialog(container, "New Account")
         )
+
+        # Create a horizontal layout for the button row.
         button_row = QHBoxLayout()
+        # Add a stretch to push the button to the right side of the layout.
         button_row.addStretch()
+        # Add the "New Account" button to the button row.
         button_row.addWidget(new_account_button)
+
+        # Add the button row to the main vertical layout.
         layout.addLayout(button_row)
 
+        # Return the fully configured container widget.
         return container
 
+        
     def _show_context_menu(self, tree: ChartOfAccountsTree, pos: QPoint) -> None:
         """Show the per-account context menu at a viewport position."""
         item = tree.itemAt(pos)
@@ -111,6 +141,7 @@ class ChartOfAccountsItem(SourceItem):
         menu = QMenu(tree)
         properties_action = menu.addAction("Properties...")
         statement_action = menu.addAction("View statement")
+        menu.addSeparator()
         delete_action = menu.addAction("Delete...")
         properties_action.triggered.connect(
             lambda: show_wip_dialog(tree, "Properties")
@@ -160,5 +191,6 @@ class ChartOfAccountsItem(SourceItem):
                 total += child_total
             item.setText(balance_col, f"{total:,.2f}")
             return item, total
-        item = self._make_row(entry.name, entry.side, f"{entry.balance:,.2f}")
-        return item, entry.balance
+        total = entry.balance
+        item = self._make_row(entry.name, entry.side, f"{total:,.2f}")
+        return item, total

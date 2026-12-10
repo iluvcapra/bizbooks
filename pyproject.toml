@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "pyside6>=6.7",
+    "sqlalchemy>=2.1.10",
 ]
 
 [tool.uv]
