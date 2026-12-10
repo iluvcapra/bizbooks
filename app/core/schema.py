@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from enum import Enum, auto
 
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import ForeignKey, Integer, String, func, select
-from sqlalchemy.engine import Dialect
+from sqlalchemy import ForeignKey, String, func, select
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-from sqlalchemy.types import TypeDecorator
+
+from app.core.types import Cents
 
 
 class AccountSide(Enum):
@@ -21,32 +21,6 @@ class AccountSide(Enum):
 
 class Base(DeclarativeBase):
     """Declarative base for the app's schema."""
-
-
-class Cents(TypeDecorator):
-    """Stores Decimal amounts as integer hundredths of the base unit.
-
-    Application code sees and sets Decimal values (e.g., ``Decimal("12.50")``);
-    the database stores the equivalent integer count of hundredths
-    (e.g., ``1250``), avoiding floating-point storage entirely.
-    """
-
-    impl = Integer
-    cache_ok = True
-
-    def process_bind_param(
-        self, value: Decimal | None, dialect: Dialect
-    ) -> int | None:
-        if value is None:
-            return None
-        return int((value * 100).to_integral_value(rounding=ROUND_HALF_UP))
-
-    def process_result_value(
-        self, value: int | None, dialect: Dialect
-    ) -> Decimal | None:
-        if value is None:
-            return None
-        return Decimal(value).scaleb(-2)
 
 
 def _account_balance_sql(cls):
@@ -76,9 +50,7 @@ class Account(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
-    side: Mapped[AccountSide] = mapped_column(
-        SAEnum(AccountSide, name="account_side")
-    )
+    side: Mapped[AccountSide] = mapped_column(SAEnum(AccountSide, name="account_side"))
 
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
     parent: Mapped[Account | None] = relationship(

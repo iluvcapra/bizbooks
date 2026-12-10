@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+from decimal import ROUND_HALF_UP, Decimal
+
+from sqlalchemy import Integer
+from sqlalchemy.engine import Dialect
+from sqlalchemy.types import TypeDecorator
+
+
+class Cents(TypeDecorator):
+    """Stores Decimal amounts as integer hundredths of the base unit.
+
+    Application code sees and sets Decimal values (e.g., ``Decimal("12.50")``);
+    the database stores the equivalent integer count of hundredths
+    (e.g., ``1250``), avoiding floating-point storage entirely.
+    """
+
+    impl = Integer
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: Decimal | None, dialect: Dialect
+    ) -> int | None:
+        if value is None:
+            return None
+        return int((value * 100).to_integral_value(rounding=ROUND_HALF_UP))
+
+    def process_result_value(
+        self, value: int | None, dialect: Dialect
+    ) -> Decimal | None:
+        if value is None:
+            return None
+        return Decimal(value).scaleb(-2)
