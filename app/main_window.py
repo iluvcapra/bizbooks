@@ -22,9 +22,9 @@ from app.core.database import initialize
 from app.detail_pane import DetailPane
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.sample_accounts import SAMPLE_ACCOUNTS
+from app.sections.statements import StatementsSourceItem
 from app.source_item import (
     ComputerSourceItem,
-    DirectorySourceItem,
     SourceItem,
 )
 
@@ -71,9 +71,7 @@ def prompt_for_startup_choice(parent: QWidget | None = None) -> str | None:
 
     open_button.clicked.connect(pick("open"))
     new_button.clicked.connect(pick("new"))
-    cancel_button.clicked.connect(
-        lambda: box.done(QDialog.DialogCode.Rejected)
-    )
+    cancel_button.clicked.connect(lambda: box.done(QDialog.DialogCode.Rejected))
 
     box.exec()
     return choice["value"]
@@ -99,7 +97,7 @@ def prompt_for_database(parent: QWidget | None = None) -> str | None:
 
 _SAMPLE_SOURCES = [
     ChartOfAccountsItem(),
-    DirectorySourceItem(),
+    StatementsSourceItem(),
     ComputerSourceItem(),
 ]
 
