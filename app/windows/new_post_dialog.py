@@ -35,19 +35,21 @@ class NewPostDialog(QDialog):
         self._entries: list[DaybookRow] = list(entries)
 
         layout = QVBoxLayout(self)
-        table = QTableWidget(len(self._entries), 5, self)
-        table.setHorizontalHeaderLabels(["Date", "Ref", "Name", "Memo", "Amount"])
+        table = QTableWidget(len(self._entries), 6, self)
+        table.setHorizontalHeaderLabels(
+            ["Date", "Ref", "Account", "Name", "Memo", "Amount"]
+        )
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.verticalHeader().setVisible(False)
         self._table = table
 
         header = table.horizontalHeader()
-        for column in (0, 4):
+        for column in (0, 2, 5):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
-        for column in (2, 3):
+        for column in (3, 4):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
 
         layout.addWidget(table)
@@ -92,9 +94,14 @@ class NewPostDialog(QDialog):
         for i, entry in enumerate(self._entries):
             table.setItem(i, 0, QTableWidgetItem(entry.date.isoformat()))
             table.setItem(i, 1, QTableWidgetItem(entry.reference or ""))
-            table.setItem(i, 2, QTableWidgetItem(entry.name or ""))
-            table.setItem(i, 3, QTableWidgetItem(entry.memo or ""))
-            table.setItem(i, 4, money_item(entry.amount))
+            # Show the short account name; the full path goes on a hover
+            # tooltip, mirroring the daybook table.
+            account_item = QTableWidgetItem(entry.account_name)
+            account_item.setToolTip(entry.account_full_name)
+            table.setItem(i, 2, account_item)
+            table.setItem(i, 3, QTableWidgetItem(entry.name or ""))
+            table.setItem(i, 4, QTableWidgetItem(entry.memo or ""))
+            table.setItem(i, 5, money_item(entry.amount))
 
     def _update_totals(self) -> None:
         # An entry's amount is signed relative to its account's natural
@@ -118,7 +125,8 @@ class NewPostDialog(QDialog):
             f"Credits: <b><span style='color: {color}'>"
             f"{total_credits:,.2f}</span></b>"
         )
-        self._post_button.setEnabled(balanced)
+        # Nothing to post until the table holds at least one entry.
+        self._post_button.setEnabled(bool(self._entries) and balanced)
 
     def _remove_selected(self) -> None:
         rows = sorted(
