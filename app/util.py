@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QLabel,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -19,6 +21,15 @@ def qdate_to_date(qdate: QDate) -> date:
     is untyped (returns object) and toPyDate() does not exist.
     """
     return date(qdate.year(), qdate.month(), qdate.day())
+
+
+def money_item(amount: Decimal) -> QTableWidgetItem:
+    """A right-aligned table item formatted as currency."""
+    item = QTableWidgetItem(f"{amount:,.2f}")
+    item.setData(
+        Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
+    )
+    return item
 
 
 def show_wip_dialog(parent: QWidget, title: str) -> None:

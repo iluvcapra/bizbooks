@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
     QHBoxLayout,
     QHeaderView,
     QPushButton,
@@ -21,6 +20,8 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import UnassignedEntryRow, fetch_unassigned_entries
 from app.source_item import SourceItem
+from app.util import money_item
+from app.windows.new_post_dialog import NewPostDialog
 
 
 class DaybookTable(QTableWidget):
@@ -121,7 +122,7 @@ class DaybookTable(QTableWidget):
                 QTableWidgetItem(row.reference or ""),
                 QTableWidgetItem(row.name or ""),
                 QTableWidgetItem(row.memo or ""),
-                self._money_item(row.amount),
+                money_item(row.amount),
             )
             for column, item in enumerate(main_items):
                 # Tag every cell of the main row with its entry so the
@@ -151,49 +152,6 @@ class DaybookTable(QTableWidget):
         font = self.font()
         font.setItalic(True)
         return font
-
-    @staticmethod
-    def _money_item(amount: Decimal) -> QTableWidgetItem:
-        item = QTableWidgetItem(f"{amount:,.2f}")
-        item.setData(
-            Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
-        )
-        return item
-
-
-class NewPostDialog(QDialog):
-    """Modal dialog listing the daybook entries selected for posting."""
-
-    def __init__(
-        self, entries: Sequence[UnassignedEntryRow], parent: QWidget | None = None
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("New Post")
-        self.setWindowModality(Qt.WindowModality.ApplicationModal)
-
-        layout = QVBoxLayout(self)
-        table = QTableWidget(len(entries), 5, self)
-        table.setHorizontalHeaderLabels(["Date", "Ref", "Name", "Memo", "Amount"])
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.verticalHeader().setVisible(False)
-
-        header = table.horizontalHeader()
-        for column in (0, 4):
-            header.setSectionResizeMode(
-                column, QHeaderView.ResizeMode.ResizeToContents
-            )
-        for column in (2, 3):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
-
-        for i, entry in enumerate(entries):
-            table.setItem(i, 0, QTableWidgetItem(entry.date.isoformat()))
-            table.setItem(i, 1, QTableWidgetItem(entry.reference or ""))
-            table.setItem(i, 2, QTableWidgetItem(entry.name or ""))
-            table.setItem(i, 3, QTableWidgetItem(entry.memo or ""))
-            table.setItem(i, 4, DaybookTable._money_item(entry.amount))
-        layout.addWidget(table)
-
-        self.resize(640, 360)
 
 
 class DaybookSourceItem(SourceItem):
