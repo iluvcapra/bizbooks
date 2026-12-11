@@ -7,7 +7,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.schema import Entry
+from app.core.schema import Account, Entry
 from app.core.types import Cents
 
 
@@ -66,4 +66,41 @@ def fetch_entries(
     return [
         EntryRow(date=d, name=n, memo=m, amount=a, balance=b)
         for d, n, m, a, b in rows
+    ]
+
+
+class UnassignedEntryRow(NamedTuple):
+    """One entry not part of a transaction, as plain display values."""
+
+    date: date
+    account_name: str
+    name: str | None
+    memo: str | None
+    amount: Decimal
+
+
+def fetch_unassigned_entries() -> list[UnassignedEntryRow]:
+    """All entries that are not part of a transaction, oldest first.
+
+    These are the daybook's raw material: entries awaiting assignment to
+    a balanced transaction. Each row carries its account's name so the
+    view can show where the entry came from.
+    """
+    query = (
+        select(
+            Entry.date,
+            Account.name,
+            Entry.name,
+            Entry.memo,
+            Entry.amount,
+        )
+        .join(Account, Entry.account_id == Account.id)
+        .where(Entry.transaction_id.is_(None))
+        .order_by(Entry.date, Entry.id)
+    )
+    with session_scope() as session:
+        rows = session.execute(query).all()
+    return [
+        UnassignedEntryRow(date=d, account_name=acct, name=n, memo=m, amount=a)
+        for d, acct, n, m, a in rows
     ]

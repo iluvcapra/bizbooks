@@ -7,12 +7,19 @@ from app.core.fetch.accounts import (
     fetch_account_rows,
     fetch_accounts,
 )
-from app.core.fetch.entries import EntryRow, fetch_entries
+from app.core.fetch.entries import (
+    EntryRow,
+    UnassignedEntryRow,
+    fetch_entries,
+    fetch_unassigned_entries,
+)
 
 __all__ = [
     "AccountRow",
     "EntryRow",
+    "UnassignedEntryRow",
     "fetch_account_rows",
     "fetch_accounts",
     "fetch_entries",
+    "fetch_unassigned_entries",
 ]
