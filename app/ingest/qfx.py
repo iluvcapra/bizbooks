@@ -3,12 +3,23 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry
+
+
+class QfxTransaction(NamedTuple):
+    """One transaction parsed from a QFX file."""
+
+    date: date
+    amount: Decimal
+    name: str | None
+    memo: str | None
+    fitid: str | None
 
 
 def _field_text(tag: Tag | None) -> str | None:
@@ -38,31 +49,27 @@ def _parse_date(value: str) -> date:
     return date(int(value[0:4]), int(value[4:6]), int(value[6:8]))
 
 
-def _parse_qfx(
-    path: str | Path,
-) -> list[tuple[date, Decimal, str | None, str | None, str | None]]:
-    """Extract (date, amount, payee, memo, fitid) from each QFX transaction.
+def parse_qfx(path: str | Path) -> list[QfxTransaction]:
+    """Extract each transaction from a QFX file.
 
-    Every STMTTRN record is imported regardless of which message set it
+    Every STMTTRN record is parsed regardless of which message set it
     appears in. Transactions missing a posted date or amount are skipped.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     soup = BeautifulSoup(text, "html.parser")
-    transactions: list[
-        tuple[date, Decimal, str | None, str | None, str | None]
-    ] = []
+    transactions: list[QfxTransaction] = []
     for stmttrn in soup.find_all("stmttrn"):
         posted = _field_text(stmttrn.find("dtposted"))
         amount = _field_text(stmttrn.find("trnamt"))
         if posted is None or amount is None:
             continue
         transactions.append(
-            (
-                _parse_date(posted),
-                Decimal(amount),
-                _field_text(stmttrn.find("name")),
-                _field_text(stmttrn.find("memo")),
-                _field_text(stmttrn.find("fitid")),
+            QfxTransaction(
+                date=_parse_date(posted),
+                amount=Decimal(amount),
+                name=_field_text(stmttrn.find("name")),
+                memo=_field_text(stmttrn.find("memo")),
+                fitid=_field_text(stmttrn.find("fitid")),
             )
         )
     return transactions
@@ -74,7 +81,7 @@ def import_qfx(path: str | Path, account: Account) -> int:
     The account must already be persisted; its entries are added in a
     single session. Returns the number of transactions imported.
     """
-    transactions = _parse_qfx(path)
+    transactions = parse_qfx(path)
     with session_scope() as session:
         target = (
             session.get(Account, account.id) if account.id is not None else None
@@ -83,14 +90,14 @@ def import_qfx(path: str | Path, account: Account) -> int:
             raise ValueError(
                 f"Account {account.id!r} was not found in the database"
             )
-        for entry_date, amount, name, memo, fitid in transactions:
+        for txn in transactions:
             target.entries.append(
                 Entry(
-                    date=entry_date,
-                    amount=amount,
-                    name=name,
-                    memo=memo,
-                    fitid=fitid,
+                    date=txn.date,
+                    amount=txn.amount,
+                    name=txn.name,
+                    memo=txn.memo,
+                    fitid=txn.fitid,
                 )
             )
     return len(transactions)

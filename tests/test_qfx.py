@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.core.database import session_scope
+from app.core.schema import Account
+from app.core.types import AccountSide
+from app.ingest.qfx import import_qfx, parse_qfx
+
+TEST_FILES = Path(__file__).parent / "test_files"
+BANK_QFX = TEST_FILES / "sample-bank-statement.qfx"
+CARD_QFX = TEST_FILES / "sample-credit-card.qfx"
+
+
+# --- Unit tests: parse_qfx (pure, no database) ---
+
+
+def test_bank_statement_parses_every_transaction():
+    transactions = parse_qfx(BANK_QFX)
+    assert len(transactions) == 20
+    first = transactions[0]
+    assert first.date == date(2025, 1, 2)
+    assert first.amount == Decimal("3850.00")
+    assert first.name == "Direct Deposit - Payroll"
+    assert first.memo is None
+    assert first.fitid == "3hdsutd88xk00"
+
+
+def test_transaction_with_memo():
+    transactions = parse_qfx(BANK_QFX)
+    electric = next(t for t in transactions if t.name == "Electric Company")
+    assert electric.date == date(2025, 1, 8)
+    assert electric.amount == Decimal("-128.50")
+    assert electric.memo == "Monthly electric bill"
+    assert electric.fitid == "1uwatnrqmon40"
+
+
+def test_missing_memo_is_none():
+    transactions = parse_qfx(BANK_QFX)
+    starbucks = next(t for t in transactions if t.name == "Starbucks")
+    assert starbucks.memo is None
+    assert starbucks.amount == Decimal("-6.45")
+
+
+def test_html_entity_is_decoded():
+    transactions = parse_qfx(BANK_QFX)
+    att = next(t for t in transactions if t.name and "T Wireless" in t.name)
+    assert att.name == "AT&T Wireless"
+
+
+def test_all_dates_parse_within_statement_period():
+    # DTPOSTED values carry a "[0:GMT]" suffix; only the date matters.
+    transactions = parse_qfx(BANK_QFX)
+    assert len(transactions) == 20
+    for t in transactions:
+        assert date(2025, 1, 1) <= t.date <= date(2025, 1, 31)
+    assert transactions[-1].date == date(2025, 1, 30)
+
+
+def test_every_transaction_has_a_unique_fitid():
+    transactions = parse_qfx(BANK_QFX)
+    fitids = [t.fitid for t in transactions]
+    assert all(fitids), "every transaction should carry a FITID"
+    assert len(set(fitids)) == len(fitids), "FITIDs should be unique"
+
+
+def test_credit_and_debit_signs():
+    transactions = parse_qfx(BANK_QFX)
+    deposit = next(t for t in transactions if t.name == "Direct Deposit - Payroll")
+    assert deposit.amount > 0
+    coffee = next(t for t in transactions if t.name == "Starbucks")
+    assert coffee.amount < 0
+
+
+def test_credit_card_file_parses_identically():
+    # The credit-card file wraps the same transactions in a
+    # CREDITCARDMSGSRSV1 message set; parsing is wrapper-agnostic.
+    assert parse_qfx(CARD_QFX) == parse_qfx(BANK_QFX)
+
+
+# --- Integration test: import_qfx (needs a database) ---
+
+
+def test_import_qfx_persists_entries(initialized_db):
+    with session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+
+    count = import_qfx(BANK_QFX, cash)
+    assert count == 20
+
+    with session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        assert len(cash.entries) == 20
+        assert {e.fitid for e in cash.entries} >= {
+            "3hdsutd88xk00",
+            "35lhct0j8so00",
+        }
+        coffee = next(e for e in cash.entries if e.name == "Electric Company")
+        assert coffee.amount == Decimal("-128.50")
+        assert coffee.memo == "Monthly electric bill"
+
+
+def test_import_qfx_rejects_unpersisted_account(initialized_db):
+    transient = Account(name="Ghost", side=AccountSide.DEBIT)
+    with pytest.raises(ValueError):
+        import_qfx(BANK_QFX, transient)

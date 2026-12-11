@@ -4,9 +4,20 @@ import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry
+
+
+class QifTransaction(NamedTuple):
+    """One transaction parsed from a QIF file."""
+
+    date: date
+    amount: Decimal
+    name: str | None
+    memo: str | None
+
 
 # QIF transactions are records of "<field code><value>" lines terminated
 # by "^". Field codes used here: D=date, T=amount, P=payee, M=memo.
@@ -26,17 +37,15 @@ def _parse_date(value: str) -> date:
     raise ValueError(f"Unrecognized QIF date: {value!r}")
 
 
-def _parse_qif(
-    path: str | Path,
-) -> list[tuple[date, Decimal, str | None, str | None]]:
-    """Extract (date, amount, payee, memo) from each transaction in a QIF file.
+def parse_qif(path: str | Path) -> list[QifTransaction]:
+    """Extract each transaction from a QIF file.
 
     Records lacking both a date (D) and an amount (T) are skipped, which
     also drops section headers such as "!Type:Bank". Every transaction
-    record is imported regardless of its section type.
+    record is parsed regardless of its section type.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
-    transactions: list[tuple[date, Decimal, str | None, str | None]] = []
+    transactions: list[QifTransaction] = []
     for record in text.split("^"):
         fields: dict[str, str] = {}
         for line in record.splitlines():
@@ -46,11 +55,11 @@ def _parse_qif(
         if "D" not in fields or "T" not in fields:
             continue
         transactions.append(
-            (
-                _parse_date(fields["D"]),
-                Decimal(fields["T"]),
-                fields.get("P"),
-                fields.get("M"),
+            QifTransaction(
+                date=_parse_date(fields["D"]),
+                amount=Decimal(fields["T"]),
+                name=fields.get("P"),
+                memo=fields.get("M"),
             )
         )
     return transactions
@@ -62,7 +71,7 @@ def import_qif(path: str | Path, account: Account) -> int:
     The account must already be persisted; its entries are added in a
     single session. Returns the number of transactions imported.
     """
-    transactions = _parse_qif(path)
+    transactions = parse_qif(path)
     with session_scope() as session:
         target = (
             session.get(Account, account.id) if account.id is not None else None
@@ -71,8 +80,13 @@ def import_qif(path: str | Path, account: Account) -> int:
             raise ValueError(
                 f"Account {account.id!r} was not found in the database"
             )
-        for entry_date, amount, name, memo in transactions:
+        for txn in transactions:
             target.entries.append(
-                Entry(date=entry_date, amount=amount, name=name, memo=memo)
+                Entry(
+                    date=txn.date,
+                    amount=txn.amount,
+                    name=txn.name,
+                    memo=txn.memo,
+                )
             )
     return len(transactions)
