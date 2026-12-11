@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from typing import NamedTuple
+
+from sqlalchemy import func, select
+
+from app.core.database import session_scope
+from app.core.schema import Entry
+from app.core.types import Cents
+
+
+class EntryRow(NamedTuple):
+    """One entry as plain display values, safe outside a session."""
+
+    date: date
+    name: str | None
+    memo: str | None
+    amount: Decimal
+    balance: Decimal  # running balance as of this entry, over full history
+
+
+def fetch_entries(
+    account_id: int,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[EntryRow]:
+    """Entries for one account within the date range, oldest first.
+
+    The running balance is computed in SQL with a window function over
+    the account's full history; the date range then brackets which of
+    those rows are visible. Each row therefore carries the balance as of
+    its own date, including entries hidden by the filter.
+    """
+    windowed = (
+        select(
+            Entry.id,
+            Entry.date,
+            Entry.name,
+            Entry.memo,
+            Entry.amount,
+            func.sum(Entry.amount)
+            .over(order_by=[Entry.date, Entry.id])
+            .cast(Cents())
+            .label("running_balance"),
+        )
+        .where(Entry.account_id == account_id)
+        .subquery()
+    )
+    query = select(
+        windowed.c.date,
+        windowed.c.name,
+        windowed.c.memo,
+        windowed.c.amount,
+        windowed.c.running_balance,
+    )
+    if start_date is not None:
+        query = query.where(windowed.c.date >= start_date)
+    if end_date is not None:
+        query = query.where(windowed.c.date <= end_date)
+    with session_scope() as session:
+        rows = session.execute(
+            query.order_by(windowed.c.date, windowed.c.id)
+        ).all()
+    return [
+        EntryRow(date=d, name=n, memo=m, amount=a, balance=b)
+        for d, n, m, a, b in rows
+    ]

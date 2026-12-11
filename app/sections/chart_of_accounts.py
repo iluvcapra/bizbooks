@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from decimal import Decimal
-from typing import NamedTuple
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QResizeEvent
@@ -17,80 +15,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from sqlalchemy import String, cast, column, func, literal, select, table
 
-from app.core.database import session_scope
-from app.core.schema import Account
+from app.core.fetch import fetch_account_rows
 from app.core.types import AccountSide
 from app.source_item import SourceItem
 from app.util import show_wip_dialog
-
-
-class AccountRow(NamedTuple):
-    """One account plus its entry-derived balance, as fetched for display."""
-
-    id: int
-    name: str
-    side: AccountSide
-    parent_id: int | None
-    balance: Decimal
-
-
-def _fetch_account_rows() -> list[AccountRow]:
-    """All accounts with their current balances, in depth-first order.
-
-    The hierarchy traversal lives in a recursive CTE: every row carries a
-    zero-padded path of its ancestor ids, and ordering by that path
-    yields depth-first order with each parent ahead of its children.
-    Balances come from the SQL-side Account.balance hybrid (the sum of
-    each account's own entries).
-    """
-    padded_id = func.substr(literal("0000000000") + cast(Account.id, String), -10)
-    base = (
-        select(
-            Account.id,
-            Account.name,
-            Account.side,
-            Account.parent_id,
-            Account.balance,
-            padded_id.label("sort_path"),
-        )
-        .where(Account.parent_id.is_(None))
-    )
-    # The recursive branch references the CTE through a plain table — a
-    # bare name in the SQL text. A second CTE object with the same name
-    # would collide at compile time.
-    tree_ref = table(
-        "tree",
-        column("id"),
-        column("name"),
-        column("side"),
-        column("parent_id"),
-        column("balance"),
-        column("sort_path", String),
-    )
-    recursive = (
-        select(
-            Account.id,
-            Account.name,
-            Account.side,
-            Account.parent_id,
-            Account.balance,
-            (tree_ref.c.sort_path + "." + padded_id).label("sort_path"),
-        )
-        .join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
-    )
-    account_tree = base.union_all(recursive).cte("tree", recursive=True)
-    stmt = select(
-        account_tree.c.id,
-        account_tree.c.name,
-        account_tree.c.side,
-        account_tree.c.parent_id,
-        account_tree.c.balance,
-    ).order_by(account_tree.c.sort_path)
-    with session_scope() as session:
-        rows = session.execute(stmt).all()
-    return [AccountRow(*row) for row in rows]
 
 # Marker glyph and color shown per account side.
 _SIDE_MARKERS: dict[AccountSide, tuple[str, QColor]] = {
@@ -258,7 +187,7 @@ class ChartOfAccountsItem(SourceItem):
         # Rows arrive depth-first from the CTE, so each account's parent
         # item is always built before the account itself.
         items: dict[int, QTreeWidgetItem] = {}
-        for row in _fetch_account_rows():
+        for row in fetch_account_rows():
             # Each account shows only its own balance; sub-account
             # balances are deliberately not rolled into parents.
             item = self._make_row(row.name, row.side, f"{row.balance:,.2f}")
