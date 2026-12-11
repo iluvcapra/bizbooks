@@ -9,56 +9,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.schema import Account, Base, Entry
 
-_engine: Engine | None = None
-_session_factory: sessionmaker[Session] | None = None
-
-
-def init_db(path: str | Path) -> Engine:
-    """Open (creating if needed) the SQLite database at *path* and ensure
-    the schema exists. Call once at startup, before any queries."""
-    global _engine, _session_factory
-    if _engine is not None:
-        _engine.dispose()
-    url = f"sqlite:///{Path(path).expanduser().resolve()}"
-    _engine = create_engine(url)
-    Base.metadata.create_all(_engine)
-    _session_factory = sessionmaker(bind=_engine, expire_on_commit=False)
-    return _engine
-
-
-def initialize(
-    path: str | Path,
-    seed_roots: Sequence[Account] | None = None,
-    entries: Mapping[str, Sequence[Entry]] | None = None,
-) -> Engine:
-    """Activate the database at *path*: open/create it, ensure the schema,
-    and seed it from *seed_roots*/*entries* when it holds no accounts."""
-    engine = init_db(path)
-    if seed_roots is not None or entries is not None:
-        with session_scope() as session:
-            if not has_accounts(session):
-                if seed_roots is not None:
-                    seed_accounts(session, seed_roots)
-                if entries is not None:
-                    seed_entries(session, entries)
-    return engine
-
-
-@contextmanager
-def session_scope() -> Iterator[Session]:
-    """Transactional scope: commits on success, rolls back on error."""
-    if _session_factory is None:
-        raise RuntimeError("Database not initialized; call init_db() first")
-    session = _session_factory()
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-
 
 def has_accounts(session: Session) -> bool:
     """True if the accounts table holds at least one row."""
@@ -89,3 +39,84 @@ def seed_entries(
         account = accounts.get(name)
         if account is not None:
             account.entries.extend(entries)
+
+
+class Database:
+    """An open SQLite database: its engine, session factory, and schema.
+
+    Code that needs a database receives one explicitly rather than
+    reaching for module-level globals, so the dependency is visible at
+    the call site.
+    """
+
+    def __init__(
+        self, engine: Engine, session_factory: sessionmaker[Session]
+    ) -> None:
+        self._engine = engine
+        self._session_factory = session_factory
+
+    @classmethod
+    def create(
+        cls,
+        path: str | Path,
+        seed_roots: Sequence[Account] | None = None,
+        entries: Mapping[str, Sequence[Entry]] | None = None,
+    ) -> Database:
+        """Open (creating if needed) the SQLite database at *path*, ensure
+        the schema exists, and seed it when it holds no accounts."""
+        url = f"sqlite:///{Path(path).expanduser().resolve()}"
+        engine = create_engine(url)
+        Base.metadata.create_all(engine)
+        session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+        db = cls(engine, session_factory)
+        if seed_roots is not None or entries is not None:
+            with db.session_scope() as session:
+                if not has_accounts(session):
+                    if seed_roots is not None:
+                        seed_accounts(session, seed_roots)
+                    if entries is not None:
+                        seed_entries(session, entries)
+        return db
+
+    @contextmanager
+    def session_scope(self) -> Iterator[Session]:
+        """Transactional scope: commits on success, rolls back on error."""
+        session = self._session_factory()
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def dispose(self) -> None:
+        """Release the engine's connections."""
+        self._engine.dispose()
+
+
+_default_db: Database | None = None
+
+
+def initialize(
+    path: str | Path,
+    seed_roots: Sequence[Account] | None = None,
+    entries: Mapping[str, Sequence[Entry]] | None = None,
+) -> Database:
+    """Activate the database at *path* as the process-wide default and
+    return it. Seeding happens when the database holds no accounts."""
+    global _default_db
+    if _default_db is not None:
+        _default_db.dispose()
+    _default_db = Database.create(path, seed_roots, entries)
+    return _default_db
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    """Transactional scope against the default database."""
+    if _default_db is None:
+        raise RuntimeError("Database not initialized; call initialize() first")
+    with _default_db.session_scope() as session:
+        yield session

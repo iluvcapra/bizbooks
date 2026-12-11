@@ -8,7 +8,7 @@ from typing import NamedTuple
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString
 
-from app.core.database import session_scope
+from app.core.database import Database
 from app.core.schema import Account, Entry
 
 
@@ -78,14 +78,14 @@ def parse_qfx(path: str | Path) -> list[QfxTransaction]:
     return transactions
 
 
-def import_qfx(path: str | Path, account: Account) -> int:
+def import_qfx(path: str | Path, account: Account, db: Database) -> int:
     """Import the transactions in a QFX file as entries for the account.
 
-    The account must already be persisted; its entries are added in a
-    single session. Returns the number of transactions imported.
+    The account must already be persisted in *db*; its entries are added
+    in a single session. Returns the number of transactions imported.
     """
     transactions = parse_qfx(path)
-    with session_scope() as session:
+    with db.session_scope() as session:
         target = (
             session.get(Account, account.id) if account.id is not None else None
         )

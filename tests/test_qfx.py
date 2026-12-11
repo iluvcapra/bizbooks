@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.core.database import session_scope
+from app.core.database import Database
+from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.types import AccountSide
 from app.ingest.qfx import import_qfx, parse_qfx
@@ -95,16 +96,17 @@ def test_credit_card_file_parses_identically():
 # --- Integration test: import_qfx (needs a database) ---
 
 
-def test_import_qfx_persists_entries(initialized_db):
-    with session_scope() as session:
+def test_import_qfx_persists_entries(tmp_path):
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
         ).one()
 
-    count = import_qfx(BANK_QFX, cash)
+    count = import_qfx(BANK_QFX, cash, db)
     assert count == 20
 
-    with session_scope() as session:
+    with db.session_scope() as session:
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
         ).one()
@@ -122,7 +124,8 @@ def test_import_qfx_persists_entries(initialized_db):
         assert rent.reference == "1042"
 
 
-def test_import_qfx_rejects_unpersisted_account(initialized_db):
+def test_import_qfx_rejects_unpersisted_account(tmp_path):
+    db = Database.create(tmp_path / "test.books")
     transient = Account(name="Ghost", side=AccountSide.DEBIT)
     with pytest.raises(ValueError):
-        import_qfx(BANK_QFX, transient)
+        import_qfx(BANK_QFX, transient, db)

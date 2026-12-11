@@ -9,7 +9,7 @@ main.py             # Entry point: picks the database file, initializes/seeds it
 app/
   __init__.py
   core/
-    database.py     # Engine/session lifecycle: init_db, session_scope, seeding helpers
+    database.py     # Database (engine/session lifecycle) + seeding helpers
     sample_data.py  # Placeholder Account/Entry data used to seed new databases
     schema.py       # SQLAlchemy schema: Account/Entry models
     types.py        # Shared core types: AccountSide enum, Cents decorator

@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from app.core.database import session_scope
+from app.core.database import Database
+from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.types import AccountSide
 from app.ingest.qif import import_qif, parse_qif
@@ -59,11 +60,7 @@ def test_parses_us_dates_and_fields(tmp_path):
 def test_parses_iso_dates(tmp_path):
     path = _write_qif(
         tmp_path,
-        "!Type:Bank\n"
-        "D2026-03-05\n"
-        "T-99.99\n"
-        "P subscription\n"
-        "^\n",
+        "!Type:Bank\nD2026-03-05\nT-99.99\nP subscription\n^\n",
     )
     transactions = parse_qif(path)
     assert len(transactions) == 1
@@ -76,13 +73,7 @@ def test_skips_records_without_amount(tmp_path):
     # only the complete second record is parsed.
     path = _write_qif(
         tmp_path,
-        "!Type:Bank\n"
-        "D1/1/2026\n"
-        "^\n"
-        "D2/1/2026\n"
-        "T10.00\n"
-        "P valid transaction\n"
-        "^\n",
+        "!Type:Bank\nD1/1/2026\n^\nD2/1/2026\nT10.00\nP valid transaction\n^\n",
     )
     transactions = parse_qif(path)
     assert len(transactions) == 1
@@ -172,7 +163,7 @@ def test_credit_card_file_parses_identically():
 # --- Integration test: import_qif (needs a database) ---
 
 
-def test_import_qif_persists_entries(initialized_db, tmp_path):
+def test_import_qif_persists_entries(tmp_path):
     path = _write_qif(
         tmp_path,
         "!Type:Bank\n"
@@ -187,13 +178,14 @@ def test_import_qif_persists_entries(initialized_db, tmp_path):
         "N2048\n"
         "^\n",
     )
-    with session_scope() as session:
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
 
-    count = import_qif(path, cash)
+    count = import_qif(path, cash, db)
     assert count == 2
 
-    with session_scope() as session:
+    with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
         assert len(cash.entries) == 2
         by_name = {e.name: e for e in cash.entries}
@@ -204,25 +196,25 @@ def test_import_qif_persists_entries(initialized_db, tmp_path):
         assert by_name["refund"].reference == "2048"
 
 
-def test_import_qif_real_file_persists_entries(initialized_db):
-    with session_scope() as session:
+def test_import_qif_real_file_persists_entries(tmp_path):
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
 
-    count = import_qif(BANK_QIF, cash)
+    count = import_qif(BANK_QIF, cash, db)
     assert count == 20
 
-    with session_scope() as session:
+    with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
         assert len(cash.entries) == 20
-        rent = next(
-            e for e in cash.entries if e.name == "Oakwood Property Management"
-        )
+        rent = next(e for e in cash.entries if e.name == "Oakwood Property Management")
         assert rent.reference == "1042"
         assert rent.memo == "January rent"
 
 
-def test_import_qif_rejects_unpersisted_account(initialized_db, tmp_path):
+def test_import_qif_rejects_unpersisted_account(tmp_path):
     path = _write_qif(tmp_path, "!Type:Bank\nD1/1/2026\nT5.00\nP x\n^\n")
+    db = Database.create(tmp_path / "test.books")
     transient = Account(name="Ghost", side=AccountSide.DEBIT)
     with pytest.raises(ValueError):
-        import_qif(path, transient)
+        import_qif(path, transient, db)

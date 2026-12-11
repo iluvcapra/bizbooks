@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
-from app.core.database import session_scope
+from app.core.database import Database
 from app.core.schema import Account, Entry
 
 
@@ -69,14 +69,14 @@ def parse_qif(path: str | Path) -> list[QifTransaction]:
     return transactions
 
 
-def import_qif(path: str | Path, account: Account) -> int:
+def import_qif(path: str | Path, account: Account, db: Database) -> int:
     """Import the transactions in a QIF file as entries for the account.
 
-    The account must already be persisted; its entries are added in a
-    single session. Returns the number of transactions imported.
+    The account must already be persisted in *db*; its entries are added
+    in a single session. Returns the number of transactions imported.
     """
     transactions = parse_qif(path)
-    with session_scope() as session:
+    with db.session_scope() as session:
         target = (
             session.get(Account, account.id) if account.id is not None else None
         )
