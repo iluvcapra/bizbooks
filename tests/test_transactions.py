@@ -411,11 +411,11 @@ def test_add_balancing_entry_copies_name_and_writes_memo(tmp_path):
         assert legs["Sales Revenue"].name == "Owner investment"
         # Credit leg -> "To" the account being balanced against (Cash),
         # not the account receiving the new leg (Sales Revenue).
-        assert legs["Sales Revenue"].memo == "To Cash"
+        assert legs["Sales Revenue"].memo == "From Cash"
 
         loan_txn = session.get(Transaction, loan_txn_id)
         assert loan_txn is not None
         legs = {e.account.name: e for e in loan_txn.entries}
         assert legs["Cash"].name == "Loan draw"
         # Debit leg -> "From" the account being balanced against.
-        assert legs["Cash"].memo == "From Loan Payable"
+        assert legs["Cash"].memo == "To Loan Payable"

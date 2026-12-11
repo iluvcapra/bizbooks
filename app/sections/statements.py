@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
@@ -10,10 +11,12 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QMenu,
+    QMessageBox,
     QPushButton,
     QStyle,
     QTableWidget,
@@ -22,7 +25,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.database import default_database, session_scope
 from app.core.fetch import EntryRow, fetch_accounts, fetch_entries
+from app.core.schema import Account
+from app.ingest.qfx import import_qfx
+from app.ingest.qif import import_qif
 from app.source_item import SourceItem
 from app.util import qdate_to_date
 
@@ -179,6 +186,12 @@ class StatementsSourceItem(SourceItem):
         table = EntryTable()
         layout.addWidget(table, 1)
 
+        import_button = QPushButton("Import...")
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(import_button)
+        layout.addLayout(button_row)
+
         accounts = fetch_accounts()
         for account_id, display_name in accounts:
             account_combo.addItem(display_name, account_id)
@@ -226,6 +239,53 @@ class StatementsSourceItem(SourceItem):
             end_check.blockSignals(False)
             reload_entries()
 
+        def run_import() -> None:
+            """Import QIF/QFX transactions into the selected account."""
+            index = account_combo.currentIndex()
+            if index < 0:
+                return
+            account_id = int(account_combo.itemData(index))
+            path, _ = QFileDialog.getOpenFileName(
+                container,
+                "Import transactions",
+                "",
+                "Quicken files (*.qif *.qfx);;All files (*)",
+            )
+            if not path:
+                return
+            suffix = Path(path).suffix.lower()
+            if suffix == ".qfx":
+                importer = import_qfx
+            elif suffix == ".qif":
+                importer = import_qif
+            else:
+                QMessageBox.warning(
+                    container, "Import", f"Unsupported file type: {path}"
+                )
+                return
+            db = default_database()
+            if db is None:
+                QMessageBox.warning(container, "Import", "No database is open.")
+                return
+            with session_scope() as session:
+                account = session.get(Account, account_id)
+            if account is None:
+                QMessageBox.warning(
+                    container, "Import", "The selected account no longer exists."
+                )
+                return
+            try:
+                count = importer(path, account, db)
+            except (OSError, ValueError, ArithmeticError) as exc:
+                QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
+                return
+            reload_entries()
+            QMessageBox.information(
+                container,
+                "Import",
+                f"Imported {count} transaction{'s' if count != 1 else ''}.",
+            )
+
         # Default filter: this month to date, active.
         today = QDate.currentDate()
         first_of_month = QDate(today.year(), today.month(), 1)
@@ -252,6 +312,7 @@ class StatementsSourceItem(SourceItem):
             lambda: apply_range(None, None)
         )
         account_combo.currentIndexChanged.connect(reload_entries)
+        import_button.clicked.connect(run_import)
         start_edit.dateChanged.connect(on_start_date_changed)
         end_edit.dateChanged.connect(on_end_date_changed)
         start_check.toggled.connect(reload_entries)

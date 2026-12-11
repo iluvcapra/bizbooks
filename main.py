@@ -34,7 +34,9 @@ def main() -> None:
     if not db_path:
         return
 
-    initialize(db_path, SAMPLE_ACCOUNTS, SAMPLE_ENTRIES)
+    seed_accounts = SAMPLE_ACCOUNTS
+    seed_entries = {} #SAMPLE_ENTRIES
+    initialize(db_path, seed_accounts, seed_entries)
 
     window = MainWindow(db_path)
     window.show()

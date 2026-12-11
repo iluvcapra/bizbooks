@@ -127,3 +127,12 @@ def session_scope() -> Iterator[Session]:
         raise RuntimeError("Database not initialized; call initialize() first")
     with _default_db.session_scope() as session:
         yield session
+
+
+def default_database() -> Database | None:
+    """The process-wide default database, or None if none is active.
+
+    For callers that need the Database object itself (e.g. the ingest
+    helpers) rather than just a session against it.
+    """
+    return _default_db
