@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
 from app.core.schema import Account, Entry, Transaction
+from app.core.types import AccountSide
 
 
 class DaybookRow(NamedTuple):
@@ -18,6 +19,7 @@ class DaybookRow(NamedTuple):
     date: date
     account_name: str
     account_full_name: str
+    side: AccountSide
     name: str | None
     memo: str | None
     reference: str | None
@@ -30,7 +32,8 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
     Every entry belongs to a transaction; the ones whose transaction is
     not yet balanced (per Transaction.is_balanced) are the daybook's raw
     material, awaiting counterpart entries. Each row carries its
-    account's name so the view can show where the entry came from.
+    account's name and side so the view can show where the entry came
+    from and interpret its amount's sign.
     """
     # The balance check rides on a transaction-id subquery: putting
     # ~Transaction.is_balanced directly in the WHERE below would collide
@@ -43,6 +46,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
             Transaction.date,
             Account.name,
             Entry.account_id,
+            Account.side,
             Entry.name,
             Entry.memo,
             Entry.reference,
@@ -61,10 +65,11 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
             date=d,
             account_name=acct,
             account_full_name=full_names.get(acct_id, acct),
+            side=side,
             name=n,
             memo=m,
             reference=r,
             amount=a,
         )
-        for d, acct, acct_id, n, m, r, a in rows
+        for d, acct, acct_id, side, n, m, r, a in rows
     ]

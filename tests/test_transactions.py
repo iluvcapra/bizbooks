@@ -148,6 +148,56 @@ def test_is_balanced(tmp_path):
         assert balanced_ids == {balanced_id}
 
 
+def test_is_balanced_spans_account_sides(tmp_path):
+    # amount is signed relative to each account's natural balance, so a
+    # debit on a debit-side account and a credit on a credit-side account
+    # carry the same positive amount: Cash +100 balances Loan Payable
+    # +100 even though the raw amounts do not cancel.
+    db = Database.create(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Loan Payable", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        loan = session.scalars(
+            select(Account).where(Account.name == "Loan Payable")
+        ).one()
+        balanced = Transaction(
+            date=date(2026, 1, 15),
+            entries=[
+                Entry(amount=Decimal("100.00"), account=cash),
+                Entry(amount=Decimal("100.00"), account=loan),
+            ],
+        )
+        unbalanced = Transaction(
+            date=date(2026, 2, 1),
+            entries=[
+                Entry(amount=Decimal("100.00"), account=cash),
+                Entry(amount=Decimal("50.00"), account=loan),
+            ],
+        )
+        session.add_all([balanced, unbalanced])
+        session.flush()
+        balanced_id, unbalanced_id = balanced.id, unbalanced.id
+
+    with db.session_scope() as session:
+        txns = {txn.id: txn for txn in session.scalars(select(Transaction))}
+        assert txns[balanced_id].is_balanced is True
+        assert txns[unbalanced_id].is_balanced is False
+
+        balanced_ids = set(
+            session.scalars(
+                select(Transaction.id).where(Transaction.is_balanced)
+            )
+        )
+        assert balanced_ids == {balanced_id}
+
+
 def test_account_balance_ignores_transaction_grouping(tmp_path):
     db = _make_db(tmp_path)
     with db.session_scope() as session:

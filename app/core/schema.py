@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text, func, select
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text, case, func, select
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import (
@@ -87,6 +87,11 @@ class Entry(Base):
     __tablename__ = "entries"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    # Convention: the sign is relative to the account's natural balance
+    # (positive increases it), not to debit/credit status. A positive
+    # amount is a debit on a DEBIT-side account but a credit on a
+    # CREDIT-side one; flip credit-side signs before summing amounts
+    # across accounts (see Transaction.is_balanced).
     amount: Mapped[Decimal] = mapped_column(Cents(), default=Decimal(0))
     name: Mapped[str | None] = mapped_column(String(255))
     memo: Mapped[str | None] = mapped_column(Text)
@@ -103,11 +108,23 @@ class Entry(Base):
 def _transaction_is_balanced_sql(cls):
     """SQL expression for Transaction.is_balanced.
 
-    Sums the transaction's entry amounts; the transaction is balanced
-    when they cancel to zero. References Entry, defined above.
+    Puts every leg on one scale before summing: an entry's amount is
+    signed relative to its account's natural balance, so amounts on
+    credit-side accounts are flipped. The transaction is balanced when
+    the signed total cancels to zero. References Entry and Account,
+    defined above.
     """
+    signed_amount = case(
+        (Account.side == AccountSide.DEBIT, Entry.amount),
+        else_=-Entry.amount,
+    )
     return (
-        select(func.coalesce(func.sum(Entry.amount), 0))
+        select(func.coalesce(func.sum(signed_amount), 0))
+        .select_from(
+            Entry.__table__.join(
+                Account.__table__, Entry.account_id == Account.id
+            )
+        )
         .where(Entry.transaction_id == cls.id)
         .scalar_subquery()
         == Decimal(0)
@@ -133,10 +150,20 @@ class Transaction(Base):
     def is_balanced(self) -> bool:
         """True when the transaction's debits and credits are equal.
 
-        Positive amounts are debits and negative amounts are credits, so
-        the two sides are equal exactly when the entries sum to zero.
+        An entry's amount is signed relative to its account's natural
+        balance, so amounts on credit-side accounts are flipped to put
+        every leg on one scale (debits positive, credits negative).
+        The transaction is balanced when those cancel out.
         """
-        total = sum((entry.amount for entry in self.entries), Decimal(0))
+        total = sum(
+            (
+                entry.amount
+                if entry.account.side == AccountSide.DEBIT
+                else -entry.amount
+                for entry in self.entries
+            ),
+            Decimal(0),
+        )
         return total == Decimal(0)
 
     # Attach the SQL expression to the hybrid, mirroring Account.balance.

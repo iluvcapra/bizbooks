@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import DaybookRow
+from app.core.types import AccountSide
 from app.util import money_item, show_wip_dialog
 
 
@@ -96,18 +97,17 @@ class NewPostDialog(QDialog):
             table.setItem(i, 4, money_item(entry.amount))
 
     def _update_totals(self) -> None:
-        # Positive amounts are debits and negative amounts are credits,
-        # mirroring the transaction balance invariant (entries must sum
-        # to zero); a balanced selection shows equal totals, flagged
-        # green, while mismatched totals are shown in red.
-        total_debits = sum(
-            (entry.amount for entry in self._entries if entry.amount > 0),
-            Decimal(0),
-        )
-        total_credits = sum(
-            (-entry.amount for entry in self._entries if entry.amount < 0),
-            Decimal(0),
-        )
+        # An entry's amount is signed relative to its account's natural
+        # balance, so amounts on credit-side accounts are flipped to put
+        # every leg on one scale (debits positive, credits negative);
+        # equal totals mean the selection balances, flagged green, while
+        # mismatched totals are shown in red.
+        ledger_amounts = [
+            entry.amount if entry.side == AccountSide.DEBIT else -entry.amount
+            for entry in self._entries
+        ]
+        total_debits = sum((a for a in ledger_amounts if a > 0), Decimal(0))
+        total_credits = sum((-a for a in ledger_amounts if a < 0), Decimal(0))
         balanced = total_debits == total_credits
         color = "green" if balanced else "red"
         self._debits_label.setText(
