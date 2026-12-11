@@ -192,6 +192,10 @@ class ChartOfAccountsItem(SourceItem):
             # balances are deliberately not rolled into parents.
             item = self._make_row(row.name, row.side, f"{row.balance:,.2f}")
             item.setData(0, Qt.ItemDataRole.UserRole, row.id)
+            # Surface the full colon-delimited path as a hover tooltip,
+            # on every column so the whole row responds.
+            for column in range(tree.columnCount()):
+                item.setToolTip(column, row.full_name)
             if row.parent_id is None:
                 tree.addTopLevelItem(item)
             else:

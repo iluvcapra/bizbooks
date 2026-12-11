@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text, func, select
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import ForeignKey, String, Text, func, select
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -54,6 +54,11 @@ class Account(Base):
     entries: Mapped[list[Entry]] = relationship(
         back_populates="account", cascade="all, delete-orphan"
     )
+
+    # Account names double as colon-delimited path segments in the sort
+    # key built by fetch_account_rows, so the database itself rejects
+    # names containing a colon.
+    __table_args__ = (CheckConstraint(~name.contains(":")),)
 
     @hybrid_property
     def balance(self) -> Decimal:
