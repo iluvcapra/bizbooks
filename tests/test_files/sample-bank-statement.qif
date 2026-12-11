@@ -1,0 +1,107 @@
+!Type:Bank
+D01/02/2025
+T3850.00
+PDirect Deposit - Payroll
+LIncome
+^
+D01/03/2025
+T-87.32
+PWhole Foods Market
+LGroceries
+^
+D01/04/2025
+T-52.18
+PShell Gas Station
+LTransportation
+^
+D01/05/2025
+T-15.99
+PNetflix Subscription
+LEntertainment
+^
+D01/06/2025
+T-500.00
+PTransfer to Savings
+LSavings
+^
+D01/07/2025
+T-6.45
+PStarbucks
+LDining
+^
+D01/08/2025
+T-128.50
+PElectric Company
+MMonthly electric bill
+LUtilities
+^
+D01/09/2025
+T-1750.00
+POakwood Property Management
+MJanuary rent
+LHousing
+N1042
+^
+D01/10/2025
+T-43.97
+PAmazon.com
+LShopping
+^
+D01/11/2025
+T-62.84
+PTrader Joe's
+LGroceries
+^
+D01/12/2025
+T-18.50
+PUber Ride
+LTransportation
+^
+D01/13/2025
+T-85.00
+PAT&T Wireless
+MMonthly phone bill
+LUtilities
+^
+D01/14/2025
+T-12.95
+PChipotle
+LDining
+^
+D01/15/2025
+T750.00
+PFreelance Payment
+MInvoice #204
+LIncome
+^
+D01/16/2025
+T3850.00
+PDirect Deposit - Payroll
+LIncome
+^
+D01/17/2025
+T-94.17
+PWhole Foods Market
+LGroceries
+^
+D01/18/2025
+T-29.99
+PPlanet Fitness
+LHealth
+^
+D01/19/2025
+T-156.33
+PHome Depot
+LHome
+^
+D01/20/2025
+T-220.00
+PInsurance Premium
+LInsurance
+^
+D01/30/2025
+T35.00
+PVenmo Refund
+MRefund from friend
+LRefund
+^

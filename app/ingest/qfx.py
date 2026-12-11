@@ -20,6 +20,7 @@ class QfxTransaction(NamedTuple):
     name: str | None
     memo: str | None
     fitid: str | None
+    reference: str | None
 
 
 def _field_text(tag: Tag | None) -> str | None:
@@ -54,6 +55,7 @@ def parse_qfx(path: str | Path) -> list[QfxTransaction]:
 
     Every STMTTRN record is parsed regardless of which message set it
     appears in. Transactions missing a posted date or amount are skipped.
+    A CHECKNUM, when present, is captured as the transaction's reference.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     soup = BeautifulSoup(text, "html.parser")
@@ -70,6 +72,7 @@ def parse_qfx(path: str | Path) -> list[QfxTransaction]:
                 name=_field_text(stmttrn.find("name")),
                 memo=_field_text(stmttrn.find("memo")),
                 fitid=_field_text(stmttrn.find("fitid")),
+                reference=_field_text(stmttrn.find("checknum")),
             )
         )
     return transactions
@@ -98,6 +101,7 @@ def import_qfx(path: str | Path, account: Account) -> int:
                     name=txn.name,
                     memo=txn.memo,
                     fitid=txn.fitid,
+                    reference=txn.reference,
                 )
             )
     return len(transactions)

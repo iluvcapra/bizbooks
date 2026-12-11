@@ -17,10 +17,12 @@ class QifTransaction(NamedTuple):
     amount: Decimal
     name: str | None
     memo: str | None
+    reference: str | None
 
 
 # QIF transactions are records of "<field code><value>" lines terminated
-# by "^". Field codes used here: D=date, T=amount, P=payee, M=memo.
+# by "^". Field codes used here: D=date, T=amount, P=payee, M=memo,
+# N=number (check number, captured as reference).
 _FIELD_RE = re.compile(r"^([A-Z])(.*)$")
 _US_DATE_RE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
@@ -42,7 +44,8 @@ def parse_qif(path: str | Path) -> list[QifTransaction]:
 
     Records lacking both a date (D) and an amount (T) are skipped, which
     also drops section headers such as "!Type:Bank". Every transaction
-    record is parsed regardless of its section type.
+    record is parsed regardless of its section type. An N field (check
+    number), when present, is captured as the transaction's reference.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     transactions: list[QifTransaction] = []
@@ -60,6 +63,7 @@ def parse_qif(path: str | Path) -> list[QifTransaction]:
                 amount=Decimal(fields["T"]),
                 name=fields.get("P"),
                 memo=fields.get("M"),
+                reference=fields.get("N"),
             )
         )
     return transactions
@@ -87,6 +91,7 @@ def import_qif(path: str | Path, account: Account) -> int:
                     amount=txn.amount,
                     name=txn.name,
                     memo=txn.memo,
+                    reference=txn.reference,
                 )
             )
     return len(transactions)

@@ -12,6 +12,10 @@ from app.core.schema import Account
 from app.core.types import AccountSide
 from app.ingest.qif import import_qif, parse_qif
 
+TEST_FILES = Path(__file__).parent / "test_files"
+BANK_QIF = TEST_FILES / "sample-bank-statement.qif"
+CARD_QIF = TEST_FILES / "sample-credit-card.qif"
+
 
 def _write_qif(tmp_path: Path, content: str) -> Path:
     path = tmp_path / "test.qif"
@@ -90,6 +94,81 @@ def test_empty_file_yields_nothing(tmp_path):
     assert parse_qif(path) == []
 
 
+def test_checknum_captured_as_reference(tmp_path):
+    path = _write_qif(
+        tmp_path,
+        "!Type:Bank\n"
+        "D1/15/2026\n"
+        "T-1750.00\n"
+        "P Oakwood Property Management\n"
+        "M January rent\n"
+        "N1042\n"
+        "^\n"
+        "D2/1/2026\n"
+        "T10.00\n"
+        "P no check number\n"
+        "^\n",
+    )
+    transactions = parse_qif(path)
+    assert len(transactions) == 2
+    rent = transactions[0]
+    assert rent.name == "Oakwood Property Management"
+    assert rent.reference == "1042"
+    other = transactions[1]
+    assert other.reference is None
+
+
+# --- Unit tests against the provided sample files ---
+
+
+def test_bank_statement_parses_every_transaction():
+    transactions = parse_qif(BANK_QIF)
+    assert len(transactions) == 20
+    first = transactions[0]
+    assert first.date == date(2025, 1, 2)
+    assert first.amount == Decimal("3850.00")
+    assert first.name == "Direct Deposit - Payroll"
+    assert first.memo is None
+    assert first.reference is None
+
+
+def test_leading_zero_us_dates_parse_as_month_day():
+    # The sample files use zero-padded MM/DD/YYYY (e.g. 01/02/2025).
+    transactions = parse_qif(BANK_QIF)
+    assert transactions[0].date == date(2025, 1, 2)
+    assert transactions[-1].date == date(2025, 1, 30)
+    for t in transactions:
+        assert date(2025, 1, 1) <= t.date <= date(2025, 1, 31)
+
+
+def test_rent_transaction_has_memo_and_reference():
+    transactions = parse_qif(BANK_QIF)
+    rent = next(t for t in transactions if t.name == "Oakwood Property Management")
+    assert rent.date == date(2025, 1, 9)
+    assert rent.amount == Decimal("-1750.00")
+    assert rent.memo == "January rent"
+    assert rent.reference == "1042"
+
+
+def test_memo_without_reference():
+    transactions = parse_qif(BANK_QIF)
+    electric = next(t for t in transactions if t.name == "Electric Company")
+    assert electric.memo == "Monthly electric bill"
+    assert electric.reference is None
+
+
+def test_ampersand_payee_is_literal():
+    # QIF is plain text; unlike QFX there are no HTML entities to decode.
+    transactions = parse_qif(BANK_QIF)
+    att = next(t for t in transactions if "T Wireless" in (t.name or ""))
+    assert att.name == "AT&T Wireless"
+
+
+def test_credit_card_file_parses_identically():
+    # The credit-card file differs only in its !Type header, which is ignored.
+    assert parse_qif(CARD_QIF) == parse_qif(BANK_QIF)
+
+
 # --- Integration test: import_qif (needs a database) ---
 
 
@@ -105,6 +184,7 @@ def test_import_qif_persists_entries(initialized_db, tmp_path):
         "T25.50\n"
         "P refund\n"
         "M came back\n"
+        "N2048\n"
         "^\n",
     )
     with session_scope() as session:
@@ -119,7 +199,26 @@ def test_import_qif_persists_entries(initialized_db, tmp_path):
         by_name = {e.name: e for e in cash.entries}
         assert by_name["no fitid here"].amount == Decimal("-10.00")
         assert by_name["no fitid here"].fitid is None  # QIF has no FITID
+        assert by_name["no fitid here"].reference is None
         assert by_name["refund"].memo == "came back"
+        assert by_name["refund"].reference == "2048"
+
+
+def test_import_qif_real_file_persists_entries(initialized_db):
+    with session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+
+    count = import_qif(BANK_QIF, cash)
+    assert count == 20
+
+    with session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        assert len(cash.entries) == 20
+        rent = next(
+            e for e in cash.entries if e.name == "Oakwood Property Management"
+        )
+        assert rent.reference == "1042"
+        assert rent.memo == "January rent"
 
 
 def test_import_qif_rejects_unpersisted_account(initialized_db, tmp_path):

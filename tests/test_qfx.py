@@ -47,6 +47,15 @@ def test_missing_memo_is_none():
     assert starbucks.amount == Decimal("-6.45")
 
 
+def test_checknum_captured_as_reference():
+    transactions = parse_qfx(BANK_QFX)
+    rent = next(t for t in transactions if t.fitid == "2ac07t1v4rfo0")
+    assert rent.name == "Oakwood Property Management"
+    assert rent.reference == "1042"
+    others = [t for t in transactions if t.fitid != "2ac07t1v4rfo0"]
+    assert all(t.reference is None for t in others)
+
+
 def test_html_entity_is_decoded():
     transactions = parse_qfx(BANK_QFX)
     att = next(t for t in transactions if t.name and "T Wireless" in t.name)
@@ -107,6 +116,10 @@ def test_import_qfx_persists_entries(initialized_db):
         coffee = next(e for e in cash.entries if e.name == "Electric Company")
         assert coffee.amount == Decimal("-128.50")
         assert coffee.memo == "Monthly electric bill"
+        rent = next(
+            e for e in cash.entries if e.name == "Oakwood Property Management"
+        )
+        assert rent.reference == "1042"
 
 
 def test_import_qfx_rejects_unpersisted_account(initialized_db):
