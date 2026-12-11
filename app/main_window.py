@@ -95,7 +95,7 @@ def prompt_for_database(parent: QWidget | None = None) -> str | None:
     return path or None
 
 
-_SAMPLE_SOURCES = [
+_SOURCES = [
     ChartOfAccountsItem(),
     DaybookSourceItem(),
     StatementsSourceItem(),
@@ -184,7 +184,7 @@ class MainWindow(QMainWindow):
         font.setPointSize(13)
         self.sources_list.setFont(font)
 
-        for source in _SAMPLE_SOURCES:
+        for source in _SOURCES:
             item = QListWidgetItem(source.name)
             item.setData(Qt.ItemDataRole.UserRole, source)
             item.setIcon(self.style().standardIcon(source.icon))
@@ -205,11 +205,9 @@ class MainWindow(QMainWindow):
 
     def _wire_source_navigation(self) -> None:
         """Route 'View statement' requests from the chart to Statements."""
-        chart = next(
-            (s for s in _SAMPLE_SOURCES if isinstance(s, ChartOfAccountsItem)), None
-        )
+        chart = next((s for s in _SOURCES if isinstance(s, ChartOfAccountsItem)), None)
         statements = next(
-            (s for s in _SAMPLE_SOURCES if isinstance(s, StatementsSourceItem)), None
+            (s for s in _SOURCES if isinstance(s, StatementsSourceItem)), None
         )
         if chart is not None and statements is not None:
             chart.on_view_statement = lambda account_id: self._show_statement_for(

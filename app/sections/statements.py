@@ -123,7 +123,7 @@ class EntryTable(QTableWidget):
 
 class StatementsSourceItem(SourceItem):
     def __init__(self) -> None:
-        super().__init__("Statements", QStyle.StandardPixmap.SP_DirIcon)
+        super().__init__("Statements", QStyle.StandardPixmap.SP_FileIcon)
         # Account to preselect in the next detail view, if requested.
         self._pending_account_id: int | None = None
 
