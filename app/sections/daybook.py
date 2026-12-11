@@ -8,7 +8,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
+    QHBoxLayout,
     QHeaderView,
+    QPushButton,
     QStyle,
     QTableWidget,
     QTableWidgetItem,
@@ -66,6 +69,17 @@ class DaybookTable(QTableWidget):
         self._rows = list(rows)
         self._repaint()
 
+    def selected_entries(self) -> list[UnassignedEntryRow]:
+        """The entries whose main row is currently selected, in display order."""
+        entries: list[UnassignedEntryRow] = []
+        seen: set[int] = set()
+        for item in self.selectedItems():
+            entry = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(entry, UnassignedEntryRow) and id(entry) not in seen:
+                seen.add(id(entry))
+                entries.append(entry)
+        return entries
+
     def _on_section_clicked(self, column: int) -> None:
         if column == self._sort_column:
             self._sort_ascending = not self._sort_ascending
@@ -102,11 +116,18 @@ class DaybookTable(QTableWidget):
         for i, row in enumerate(rows):
             main = i * 2
             sub = main + 1
-            self.setItem(main, self.COL_DATE, QTableWidgetItem(row.date.isoformat()))
-            self.setItem(main, self.COL_REF, QTableWidgetItem(row.reference or ""))
-            self.setItem(main, self.COL_NAME, QTableWidgetItem(row.name or ""))
-            self.setItem(main, self.COL_MEMO, QTableWidgetItem(row.memo or ""))
-            self.setItem(main, self.COL_AMOUNT, self._money_item(row.amount))
+            main_items = (
+                QTableWidgetItem(row.date.isoformat()),
+                QTableWidgetItem(row.reference or ""),
+                QTableWidgetItem(row.name or ""),
+                QTableWidgetItem(row.memo or ""),
+                self._money_item(row.amount),
+            )
+            for column, item in enumerate(main_items):
+                # Tag every cell of the main row with its entry so the
+                # selection can be mapped back to entries later.
+                item.setData(Qt.ItemDataRole.UserRole, row)
+                self.setItem(main, column, item)
 
             account_item = QTableWidgetItem(row.account_name)
             account_item.setFlags(Qt.ItemFlag.NoItemFlags)
@@ -140,6 +161,41 @@ class DaybookTable(QTableWidget):
         return item
 
 
+class NewPostDialog(QDialog):
+    """Modal dialog listing the daybook entries selected for posting."""
+
+    def __init__(
+        self, entries: Sequence[UnassignedEntryRow], parent: QWidget | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("New Post")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+
+        layout = QVBoxLayout(self)
+        table = QTableWidget(len(entries), 5, self)
+        table.setHorizontalHeaderLabels(["Date", "Ref", "Name", "Memo", "Amount"])
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.verticalHeader().setVisible(False)
+
+        header = table.horizontalHeader()
+        for column in (0, 4):
+            header.setSectionResizeMode(
+                column, QHeaderView.ResizeMode.ResizeToContents
+            )
+        for column in (2, 3):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+
+        for i, entry in enumerate(entries):
+            table.setItem(i, 0, QTableWidgetItem(entry.date.isoformat()))
+            table.setItem(i, 1, QTableWidgetItem(entry.reference or ""))
+            table.setItem(i, 2, QTableWidgetItem(entry.name or ""))
+            table.setItem(i, 3, QTableWidgetItem(entry.memo or ""))
+            table.setItem(i, 4, DaybookTable._money_item(entry.amount))
+        layout.addWidget(table)
+
+        self.resize(640, 360)
+
+
 class DaybookSourceItem(SourceItem):
     """The Daybook View
 
@@ -156,6 +212,24 @@ class DaybookSourceItem(SourceItem):
 
         table = DaybookTable()
         layout.addWidget(table)
+
+        post_button = QPushButton("Post...")
+        post_button.setEnabled(False)
+
+        def sync_post_button() -> None:
+            post_button.setEnabled(bool(table.selectedItems()))
+
+        table.itemSelectionChanged.connect(sync_post_button)
+
+        def open_new_post_dialog() -> None:
+            NewPostDialog(table.selected_entries(), container).exec()
+
+        post_button.clicked.connect(open_new_post_dialog)
+
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(post_button)
+        layout.addLayout(button_row)
 
         table.load_entries(fetch_unassigned_entries())
 
