@@ -9,9 +9,11 @@ from app.core.fetch.accounts import (
     fetch_accounts,
 )
 from app.core.fetch.entries import (
-    DaybookRow,
     EntryRow,
     fetch_entries,
+)
+from app.core.fetch.transactions import (
+    DaybookRow,
     fetch_unbalanced_transactions,
 )
 
