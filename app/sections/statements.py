@@ -57,21 +57,22 @@ def _fetch_accounts() -> list[tuple[int, str]]:
     return ordered
 
 
-def _fetch_entries(account_id: int) -> list[EntryRow]:
+def _fetch_entries(account_id: int, start_date: date | None = None, end_date: date | None = None) -> list[EntryRow]:
     """Entries for one account, oldest first."""
     with session_scope() as session:
-        rows = session.execute(
-            select(Entry.date, Entry.name, Entry.memo, Entry.amount)
-            .where(Entry.account_id == account_id)
-            .order_by(Entry.date, Entry.id)
-        ).all()
+        query = select(Entry.date, Entry.name, Entry.memo, Entry.amount).where(Entry.account_id == account_id)
+        if start_date is not None:
+            query = query.where(Entry.date >= start_date)
+        if end_date is not None:
+            query = query.where(Entry.date <= end_date)
+        rows = session.execute(query.order_by(Entry.date, Entry.id)).all()
     return [EntryRow(date=d, name=n, memo=m, amount=a) for d, n, m, a in rows]
 
 
 class EntryTable(QTableWidget):
     """Sortable table of account entries.
 
-    Sorting is manual rather than built-in so the Running Total column can
+    Sorting is manual rather than built-in so the Balance column can
     track date order: totals accumulate chronologically and appear only
     while the table is sorted by date ascending.
     """
@@ -80,22 +81,20 @@ class EntryTable(QTableWidget):
     COL_NAME = 1
     COL_MEMO = 2
     COL_AMOUNT = 3
-    COL_TOTAL = 4
+    COL_BALANCE = 4
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setColumnCount(5)
         self.setHorizontalHeaderLabels(
-            ["Date", "Name", "Memo", "Amount", "Running Total"]
+            ["Date", "Name", "Memo", "Amount", "Balance"]
         )
         self.setSortingEnabled(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        # Hide the vertical header: its row numbers add nothing here.
-        self.verticalHeader().setVisible(False)
 
         header = self.horizontalHeader()
-        for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_TOTAL):
+        for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_BALANCE):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
@@ -115,7 +114,7 @@ class EntryTable(QTableWidget):
         self._repaint()
 
     def _on_section_clicked(self, column: int) -> None:
-        if column == self.COL_TOTAL:
+        if column == self.COL_BALANCE:
             return
         if column == self._sort_column:
             self._sort_ascending = not self._sort_ascending
@@ -142,7 +141,8 @@ class EntryTable(QTableWidget):
     def _repaint(self) -> None:
         rows = sorted(self._rows, key=self._sort_key, reverse=not self._sort_ascending)
         show_totals = self._sort_column == self.COL_DATE and self._sort_ascending
-        self.setColumnHidden(self.COL_TOTAL, not show_totals)
+        self.verticalHeader().setVisible(False)
+        self.setColumnHidden(self.COL_BALANCE, not show_totals)
         self.setRowCount(len(rows))
         running = Decimal(0)
         for i, row in enumerate(rows):
@@ -152,7 +152,7 @@ class EntryTable(QTableWidget):
             self.setItem(i, self.COL_AMOUNT, self._money_item(row.amount))
             if show_totals:
                 running += row.amount
-                self.setItem(i, self.COL_TOTAL, self._money_item(running))
+                self.setItem(i, self.COL_BALANCE, self._money_item(running))
 
     @staticmethod
     def _money_item(amount: Decimal) -> QTableWidgetItem:
