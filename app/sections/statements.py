@@ -28,6 +28,7 @@ from app.core.database import session_scope
 from app.core.schema import Account, Entry
 from app.core.types import Cents
 from app.source_item import SourceItem
+from app.util import qdate_to_date
 
 
 class EntryRow(NamedTuple):
@@ -38,15 +39,6 @@ class EntryRow(NamedTuple):
     memo: str | None
     amount: Decimal
     balance: Decimal  # running balance as of this entry, over full history
-
-
-def _to_date(qdate: QDate) -> date:
-    """Convert a QDate to a datetime.date.
-
-    Built from components because this PySide6 build's QDate.toPython()
-    is untyped (returns object) and toPyDate() does not exist.
-    """
-    return date(qdate.year(), qdate.month(), qdate.day())
 
 
 def _fetch_accounts() -> list[tuple[int, str]]:
@@ -269,9 +261,9 @@ class StatementsSourceItem(SourceItem):
                 return
             account_id = int(account_combo.itemData(index))
             start = (
-                _to_date(start_edit.date()) if start_check.isChecked() else None
+                qdate_to_date(start_edit.date()) if start_check.isChecked() else None
             )
-            end = _to_date(end_edit.date()) if end_check.isChecked() else None
+            end = qdate_to_date(end_edit.date()) if end_check.isChecked() else None
             table.load_entries(_fetch_entries(account_id, start, end))
 
         def on_start_date_changed(_value: QDate) -> None:
