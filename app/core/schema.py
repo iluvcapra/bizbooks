@@ -100,6 +100,20 @@ class Entry(Base):
     transaction: Mapped[Transaction] = relationship(back_populates="entries")
 
 
+def _transaction_is_balanced_sql(cls):
+    """SQL expression for Transaction.is_balanced.
+
+    Sums the transaction's entry amounts; the transaction is balanced
+    when they cancel to zero. References Entry, defined above.
+    """
+    return (
+        select(func.coalesce(func.sum(Entry.amount), 0))
+        .where(Entry.transaction_id == cls.id)
+        .scalar_subquery()
+        == Decimal(0)
+    )
+
+
 class Transaction(Base):
     """A dated group of entries.
 
@@ -114,3 +128,16 @@ class Transaction(Base):
     entries: Mapped[list[Entry]] = relationship(
         back_populates="transaction", cascade="all, delete-orphan"
     )
+
+    @hybrid_property
+    def is_balanced(self) -> bool:
+        """True when the transaction's debits and credits are equal.
+
+        Positive amounts are debits and negative amounts are credits, so
+        the two sides are equal exactly when the entries sum to zero.
+        """
+        total = sum((entry.amount for entry in self.entries), Decimal(0))
+        return total == Decimal(0)
+
+    # Attach the SQL expression to the hybrid, mirroring Account.balance.
+    is_balanced = is_balanced.expression(_transaction_is_balanced_sql)

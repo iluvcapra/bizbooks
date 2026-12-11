@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import UnbalancedEntryRow, fetch_unbalanced_entries
+from app.core.fetch import DaybookRow, fetch_unbalanced_transactions
 from app.source_item import SourceItem
 from app.util import money_item
 from app.windows.new_post_dialog import NewPostDialog
@@ -60,23 +60,23 @@ class DaybookTable(QTableWidget):
         header.sectionClicked.connect(self._on_section_clicked)
         self._header = header
 
-        self._rows: list[UnbalancedEntryRow] = []
+        self._rows: list[DaybookRow] = []
         self._sort_column = self.COL_DATE
         self._sort_ascending = True
         header.setSortIndicatorShown(True)
         header.setSortIndicator(self._sort_column, Qt.SortOrder.AscendingOrder)
 
-    def load_entries(self, rows: Sequence[UnbalancedEntryRow]) -> None:
+    def load_entries(self, rows: Sequence[DaybookRow]) -> None:
         self._rows = list(rows)
         self._repaint()
 
-    def selected_entries(self) -> list[UnbalancedEntryRow]:
+    def selected_entries(self) -> list[DaybookRow]:
         """The entries whose main row is currently selected, in display order."""
-        entries: list[UnbalancedEntryRow] = []
+        entries: list[DaybookRow] = []
         seen: set[int] = set()
         for item in self.selectedItems():
             entry = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(entry, UnbalancedEntryRow) and id(entry) not in seen:
+            if isinstance(entry, DaybookRow) and id(entry) not in seen:
                 seen.add(id(entry))
                 entries.append(entry)
         return entries
@@ -95,7 +95,7 @@ class DaybookTable(QTableWidget):
         self._header.setSortIndicator(column, order)
         self._repaint()
 
-    def _sort_key(self, row: UnbalancedEntryRow) -> date | Decimal | str:
+    def _sort_key(self, row: DaybookRow) -> date | Decimal | str:
         if self._sort_column == self.COL_DATE:
             return row.date
         if self._sort_column == self.COL_AMOUNT:
@@ -189,6 +189,6 @@ class DaybookSourceItem(SourceItem):
         button_row.addWidget(post_button)
         layout.addLayout(button_row)
 
-        table.load_entries(fetch_unbalanced_entries())
+        table.load_entries(fetch_unbalanced_transactions())
 
         return container

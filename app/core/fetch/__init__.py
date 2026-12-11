@@ -9,19 +9,19 @@ from app.core.fetch.accounts import (
     fetch_accounts,
 )
 from app.core.fetch.entries import (
+    DaybookRow,
     EntryRow,
-    UnbalancedEntryRow,
     fetch_entries,
-    fetch_unbalanced_entries,
+    fetch_unbalanced_transactions,
 )
 
 __all__ = [
     "AccountRow",
+    "DaybookRow",
     "EntryRow",
-    "UnbalancedEntryRow",
     "fetch_account_full_names",
     "fetch_account_rows",
     "fetch_accounts",
     "fetch_entries",
-    "fetch_unbalanced_entries",
+    "fetch_unbalanced_transactions",
 ]

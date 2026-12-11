@@ -75,7 +75,7 @@ def fetch_entries(
     ]
 
 
-class UnbalancedEntryRow(NamedTuple):
+class DaybookRow(NamedTuple):
     """One entry belonging to an unbalanced transaction, as plain display
     values."""
 
@@ -88,21 +88,19 @@ class UnbalancedEntryRow(NamedTuple):
     amount: Decimal
 
 
-def fetch_unbalanced_entries() -> list[UnbalancedEntryRow]:
-    """All entries whose transaction does not sum to zero, oldest first.
+def fetch_unbalanced_transactions() -> list[DaybookRow]:
+    """All entries belonging to unbalanced transactions, oldest first.
 
     Every entry belongs to a transaction; the ones whose transaction is
-    not yet balanced are the daybook's raw material, awaiting counterpart
-    entries. Each row carries its account's name so the view can show
-    where the entry came from.
+    not yet balanced (per Transaction.is_balanced) are the daybook's raw
+    material, awaiting counterpart entries. Each row carries its
+    account's name so the view can show where the entry came from.
     """
+    # The balance check rides on a transaction-id subquery: putting
+    # ~Transaction.is_balanced directly in the WHERE below would collide
+    # with auto-correlation, since this query also selects from entries.
     unbalanced_ids = (
-        select(Entry.transaction_id)
-        .group_by(Entry.transaction_id)
-        # Decimal, not int: the amount column is a Cents type, whose
-        # process_bind_param expects a Decimal and would reject a bare 0.
-        .having(func.sum(Entry.amount) != Decimal(0))
-        .scalar_subquery()
+        select(Transaction.id).where(~Transaction.is_balanced).scalar_subquery()
     )
     query = (
         select(
@@ -123,7 +121,7 @@ def fetch_unbalanced_entries() -> list[UnbalancedEntryRow]:
         rows = session.execute(query).all()
     full_names = fetch_account_full_names()
     return [
-        UnbalancedEntryRow(
+        DaybookRow(
             date=d,
             account_name=acct,
             account_full_name=full_names.get(acct_id, acct),

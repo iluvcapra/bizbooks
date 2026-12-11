@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
-from app.core.fetch import fetch_unbalanced_entries
+from app.core.fetch import fetch_unbalanced_transactions
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountSide
 
@@ -109,6 +109,45 @@ def test_unbalanced_transaction_is_allowed(tmp_path):
         assert len(txn.entries) == 1
 
 
+def test_is_balanced(tmp_path):
+    db = _make_db(tmp_path)
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        expense = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
+        ).one()
+        balanced = Transaction(
+            date=date(2026, 1, 15),
+            entries=[
+                Entry(amount=Decimal("-1200.00"), account=cash),
+                Entry(amount=Decimal("1200.00"), account=expense),
+            ],
+        )
+        unbalanced = Transaction(
+            date=date(2026, 2, 1),
+            entries=[Entry(amount=Decimal("-89.99"), account=cash)],
+        )
+        session.add_all([balanced, unbalanced])
+        session.flush()
+        balanced_id, unbalanced_id = balanced.id, unbalanced.id
+
+    with db.session_scope() as session:
+        # Python side of the hybrid.
+        txns = {txn.id: txn for txn in session.scalars(select(Transaction))}
+        assert txns[balanced_id].is_balanced is True
+        assert txns[unbalanced_id].is_balanced is False
+
+        # SQL side of the hybrid, usable in queries.
+        balanced_ids = set(
+            session.scalars(
+                select(Transaction.id).where(Transaction.is_balanced)
+            )
+        )
+        assert balanced_ids == {balanced_id}
+
+
 def test_account_balance_ignores_transaction_grouping(tmp_path):
     db = _make_db(tmp_path)
     with db.session_scope() as session:
@@ -164,7 +203,7 @@ def test_fetch_unbalanced_entries_finds_only_unbalanced(tmp_path):
             ],
         ))
 
-    rows = fetch_unbalanced_entries()
+    rows = fetch_unbalanced_transactions()
     assert [(row.date, row.amount) for row in rows] == [
         (date(2026, 2, 1), Decimal("-89.99"))
     ]
