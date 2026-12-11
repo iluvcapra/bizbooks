@@ -15,11 +15,3 @@ class SourceItem(ABC):
     @abstractmethod
     def detail(self) -> QWidget:
         """Return the widget shown in the detail pane for this source."""
-
-
-class ComputerSourceItem(SourceItem):
-    def __init__(self) -> None:
-        super().__init__("Source 3", QStyle.StandardPixmap.SP_ComputerIcon)
-
-    def detail(self) -> QWidget:
-        return QLabel("Details for Source 3.")

@@ -22,9 +22,9 @@ from app.core.database import initialize
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.detail_pane import DetailPane
 from app.sections.chart_of_accounts import ChartOfAccountsItem
+from app.sections.daybook import DaybookSourceItem
 from app.sections.statements import StatementsSourceItem
 from app.source_item import (
-    ComputerSourceItem,
     SourceItem,
 )
 
@@ -97,8 +97,8 @@ def prompt_for_database(parent: QWidget | None = None) -> str | None:
 
 _SAMPLE_SOURCES = [
     ChartOfAccountsItem(),
+    DaybookSourceItem(),
     StatementsSourceItem(),
-    ComputerSourceItem(),
 ]
 
 
