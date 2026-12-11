@@ -44,16 +44,12 @@ def fetch_accounts() -> list[tuple[int, str]]:
     return ordered
 
 
-def fetch_account_rows() -> list[AccountRow]:
-    """All accounts with their current balances, in depth-first order.
+def _account_tree_cte():
+    """Recursive CTE over the account hierarchy, one row per account.
 
-    The hierarchy traversal lives in a recursive CTE: every row carries a
-    colon-delimited path of its ancestor names as its ``full_name``, and
-    ordering by that path yields depth-first order with each parent ahead
-    of its children and siblings in name order. The schema forbids colons
-    in account names, so the paths are unambiguous. Balances come from
-    the SQL-side Account.balance hybrid (the sum of each account's own
-    entries).
+    Every row carries a colon-delimited path of its ancestor names as its
+    ``full_name``. The schema forbids colons in account names, so the
+    paths are unambiguous.
     """
     base = (
         select(
@@ -89,7 +85,27 @@ def fetch_account_rows() -> list[AccountRow]:
         )
         .join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
     )
-    account_tree = base.union_all(recursive).cte("tree", recursive=True)
+    return base.union_all(recursive).cte("tree", recursive=True)
+
+
+def fetch_account_full_names() -> dict[int, str]:
+    """Map of each account's id to its colon-delimited full name path."""
+    account_tree = _account_tree_cte()
+    stmt = select(account_tree.c.id, account_tree.c.full_name)
+    with session_scope() as session:
+        rows = session.execute(stmt).all()
+    return {account_id: full_name for account_id, full_name in rows}
+
+
+def fetch_account_rows() -> list[AccountRow]:
+    """All accounts with their current balances, in depth-first order.
+
+    Ordering by the CTE's ``full_name`` path yields depth-first order
+    with each parent ahead of its children and siblings in name order.
+    Balances come from the SQL-side Account.balance hybrid (the sum of
+    each account's own entries).
+    """
+    account_tree = _account_tree_cte()
     stmt = select(
         account_tree.c.id,
         account_tree.c.name,

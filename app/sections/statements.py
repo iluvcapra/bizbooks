@@ -38,16 +38,17 @@ class EntryTable(QTableWidget):
     """
 
     COL_DATE = 0
-    COL_NAME = 1
-    COL_MEMO = 2
-    COL_AMOUNT = 3
-    COL_BALANCE = 4
+    COL_REF = 1
+    COL_NAME = 2
+    COL_MEMO = 3
+    COL_AMOUNT = 4
+    COL_BALANCE = 5
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setColumnCount(5)
+        self.setColumnCount(6)
         self.setHorizontalHeaderLabels(
-            ["Date", "Name", "Memo", "Amount", "Balance"]
+            ["Date", "Ref", "Name", "Memo", "Amount", "Balance"]
         )
         self.setSortingEnabled(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -60,6 +61,9 @@ class EntryTable(QTableWidget):
             )
         for column in (self.COL_NAME, self.COL_MEMO):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        # Ref is fixed and narrow: about six digits, longer text clips.
+        header.setSectionResizeMode(self.COL_REF, QHeaderView.ResizeMode.Fixed)
+        self.setColumnWidth(self.COL_REF, self._ref_width())
         header.sectionClicked.connect(self._on_section_clicked)
         self._header = header
 
@@ -96,7 +100,13 @@ class EntryTable(QTableWidget):
             return row.amount
         if self._sort_column == self.COL_NAME:
             return (row.name or "").casefold()
+        if self._sort_column == self.COL_REF:
+            return (row.reference or "").casefold()
         return (row.memo or "").casefold()
+
+    def _ref_width(self) -> int:
+        """Width that fits about six digits; longer references clip."""
+        return self.fontMetrics().horizontalAdvance("000000") + 8
 
     def _repaint(self) -> None:
         rows = sorted(self._rows, key=self._sort_key, reverse=not self._sort_ascending)
@@ -106,6 +116,7 @@ class EntryTable(QTableWidget):
         self.setRowCount(len(rows))
         for i, row in enumerate(rows):
             self.setItem(i, self.COL_DATE, QTableWidgetItem(row.date.isoformat()))
+            self.setItem(i, self.COL_REF, QTableWidgetItem(row.reference or ""))
             self.setItem(i, self.COL_NAME, QTableWidgetItem(row.name or ""))
             self.setItem(i, self.COL_MEMO, QTableWidgetItem(row.memo or ""))
             self.setItem(i, self.COL_AMOUNT, self._money_item(row.amount))

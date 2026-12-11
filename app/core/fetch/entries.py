@@ -7,6 +7,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
+from app.core.fetch.accounts import fetch_account_full_names
 from app.core.schema import Account, Entry
 from app.core.types import Cents
 
@@ -17,6 +18,7 @@ class EntryRow(NamedTuple):
     date: date
     name: str | None
     memo: str | None
+    reference: str | None
     amount: Decimal
     balance: Decimal  # running balance as of this entry, over full history
 
@@ -39,6 +41,7 @@ def fetch_entries(
             Entry.date,
             Entry.name,
             Entry.memo,
+            Entry.reference,
             Entry.amount,
             func.sum(Entry.amount)
             .over(order_by=[Entry.date, Entry.id])
@@ -52,6 +55,7 @@ def fetch_entries(
         windowed.c.date,
         windowed.c.name,
         windowed.c.memo,
+        windowed.c.reference,
         windowed.c.amount,
         windowed.c.running_balance,
     )
@@ -64,8 +68,8 @@ def fetch_entries(
             query.order_by(windowed.c.date, windowed.c.id)
         ).all()
     return [
-        EntryRow(date=d, name=n, memo=m, amount=a, balance=b)
-        for d, n, m, a, b in rows
+        EntryRow(date=d, name=n, memo=m, reference=r, amount=a, balance=b)
+        for d, n, m, r, a, b in rows
     ]
 
 
@@ -74,8 +78,10 @@ class UnassignedEntryRow(NamedTuple):
 
     date: date
     account_name: str
+    account_full_name: str
     name: str | None
     memo: str | None
+    reference: str | None
     amount: Decimal
 
 
@@ -90,8 +96,10 @@ def fetch_unassigned_entries() -> list[UnassignedEntryRow]:
         select(
             Entry.date,
             Account.name,
+            Entry.account_id,
             Entry.name,
             Entry.memo,
+            Entry.reference,
             Entry.amount,
         )
         .join(Account, Entry.account_id == Account.id)
@@ -100,7 +108,16 @@ def fetch_unassigned_entries() -> list[UnassignedEntryRow]:
     )
     with session_scope() as session:
         rows = session.execute(query).all()
+    full_names = fetch_account_full_names()
     return [
-        UnassignedEntryRow(date=d, account_name=acct, name=n, memo=m, amount=a)
-        for d, acct, n, m, a in rows
+        UnassignedEntryRow(
+            date=d,
+            account_name=acct,
+            account_full_name=full_names.get(acct_id, acct),
+            name=n,
+            memo=m,
+            reference=r,
+            amount=a,
+        )
+        for d, acct, acct_id, n, m, r, a in rows
     ]
