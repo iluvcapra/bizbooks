@@ -5,13 +5,17 @@ from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
+    QDateEdit,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
+    QPushButton,
     QStyle,
     QTableWidget,
     QTableWidgetItem,
@@ -32,6 +36,15 @@ class EntryRow(NamedTuple):
     name: str | None
     memo: str | None
     amount: Decimal
+
+
+def _to_date(qdate: QDate) -> date:
+    """Convert a QDate to a datetime.date.
+
+    Built from components because this PySide6 build's QDate.toPython()
+    is untyped (returns object) and toPyDate() does not exist.
+    """
+    return date(qdate.year(), qdate.month(), qdate.day())
 
 
 def _fetch_accounts() -> list[tuple[int, str]]:
@@ -183,6 +196,28 @@ class StatementsSourceItem(SourceItem):
         selector_row.addWidget(account_combo, 1)
         layout.addLayout(selector_row)
 
+        filter_row = QHBoxLayout()
+        range_button = QPushButton("Range")
+        range_menu = QMenu(range_button)
+        range_button.setMenu(range_menu)
+        filter_row.addWidget(range_button)
+        filter_row.addWidget(QLabel("From:"))
+        start_edit = QDateEdit()
+        start_edit.setCalendarPopup(True)
+        start_edit.setDisplayFormat("yyyy-MM-dd")
+        filter_row.addWidget(start_edit)
+        start_check = QCheckBox()
+        filter_row.addWidget(start_check)
+        filter_row.addStretch(1)
+        filter_row.addWidget(QLabel("To:"))
+        end_edit = QDateEdit()
+        end_edit.setCalendarPopup(True)
+        end_edit.setDisplayFormat("yyyy-MM-dd")
+        filter_row.addWidget(end_edit)
+        end_check = QCheckBox()
+        filter_row.addWidget(end_check)
+        layout.addLayout(filter_row)
+
         table = EntryTable()
         layout.addWidget(table, 1)
 
@@ -190,10 +225,79 @@ class StatementsSourceItem(SourceItem):
         for account_id, display_name in accounts:
             account_combo.addItem(display_name, account_id)
 
-        def on_account_changed(index: int) -> None:
-            if index >= 0:
-                account_id = int(account_combo.itemData(index))
-                table.load_entries(_fetch_entries(account_id))
+        def reload_entries() -> None:
+            index = account_combo.currentIndex()
+            if index < 0:
+                return
+            account_id = int(account_combo.itemData(index))
+            start = (
+                _to_date(start_edit.date()) if start_check.isChecked() else None
+            )
+            end = _to_date(end_edit.date()) if end_check.isChecked() else None
+            table.load_entries(_fetch_entries(account_id, start, end))
+
+        def on_start_date_changed(_value: QDate) -> None:
+            if start_check.isChecked():
+                reload_entries()
+
+        def on_end_date_changed(_value: QDate) -> None:
+            if end_check.isChecked():
+                reload_entries()
+
+        def apply_range(start: QDate | None, end: QDate | None) -> None:
+            """Set both date fields and activate the filters in one reload."""
+            start_edit.blockSignals(True)
+            end_edit.blockSignals(True)
+            start_check.blockSignals(True)
+            end_check.blockSignals(True)
+            if start:
+                start_edit.setDate(start)
+                start_check.setChecked(True)
+            else:
+                start_check.setChecked(False)
+
+            if end:
+                end_edit.setDate(end)
+                end_check.setChecked(True)
+            else:
+                end_check.setChecked(False)
+                
+            start_edit.blockSignals(False)
+            end_edit.blockSignals(False)
+            start_check.blockSignals(False)
+            end_check.blockSignals(False)
+            reload_entries()
+
+        # Default filter: this month to date, active.
+        today = QDate.currentDate()
+        first_of_month = QDate(today.year(), today.month(), 1)
+        last_of_month = first_of_month.addMonths(1).addDays(-1)
+        start_edit.setDate(first_of_month)
+        end_edit.setDate(today)
+        start_check.setChecked(True)
+        end_check.setChecked(True)
+
+        range_menu.addAction(
+            "This Month", lambda: apply_range(first_of_month, last_of_month)
+        )
+        range_menu.addAction(
+            "This Month to Date", lambda: apply_range(first_of_month, today)
+        )
+        range_menu.addAction("This Year",
+            lambda: apply_range(QDate(today.year(), 1, 1), QDate(today.year(), 12, 31))
+        )
+        range_menu.addAction(
+            "This Year to Date",
+            lambda: apply_range(QDate(today.year(), 1, 1), today),
+        )
+        range_menu.addAction("Custom",
+            lambda: apply_range(None, None)
+        )
+        account_combo.currentIndexChanged.connect(reload_entries)
+        start_edit.dateChanged.connect(on_start_date_changed)
+        end_edit.dateChanged.connect(on_end_date_changed)
+        start_check.toggled.connect(reload_entries)
+        end_check.toggled.connect(reload_entries)
 
         pending = self._pending_account_id
         self._pending_account_id = None
@@ -202,7 +306,6 @@ class StatementsSourceItem(SourceItem):
             if index >= 0:
                 account_combo.setCurrentIndex(index)
 
-        account_combo.currentIndexChanged.connect(on_account_changed)
-        on_account_changed(account_combo.currentIndex())
+        reload_entries()
 
         return container
