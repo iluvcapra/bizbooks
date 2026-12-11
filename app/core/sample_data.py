@@ -46,6 +46,7 @@ SAMPLE_ACCOUNTS: list[Account] = [
         Account(name="Salaries Expense", side=AccountSide.DEBIT),
         Account(name="Rent Expense", side=AccountSide.DEBIT),
         Account(name="Utilities Expense", side=AccountSide.DEBIT),
+        Account(name="Office Expense", side=AccountSide.DEBIT),
     ]),
 ]
 
