@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.schema import Account, Base, Entry
+from app.core.schema import Account, Base, Entry, Transaction
 
 
 def has_accounts(session: Session) -> bool:
@@ -120,3 +121,33 @@ def session_scope() -> Iterator[Session]:
         raise RuntimeError("Database not initialized; call initialize() first")
     with _default_db.session_scope() as session:
         yield session
+
+
+def cleanup_unbalanced_transactions(db: Database) -> int:
+    """Delete every transaction whose entries do not sum to zero.
+
+    The ORM's before_flush check stops unbalanced transactions from
+    being written through the application, but rows that reached the
+    database by other means — raw SQL, or a schema predating the check —
+    could still be unbalanced. This runs on application exit to remove
+    them. Deleting a transaction cascades to its entries.
+
+    Returns the number of transactions deleted.
+    """
+    with db.session_scope() as session:
+        unbalanced_ids = session.execute(
+            select(Entry.transaction_id)
+            .where(Entry.transaction_id.is_not(None))
+            .group_by(Entry.transaction_id)
+            # Decimal, not int: the amount column is a Cents type, whose
+            # process_bind_param expects a Decimal and would reject a bare 0.
+            .having(func.sum(Entry.amount) != Decimal(0))
+        ).scalars().all()
+        if not unbalanced_ids:
+            return 0
+        txns = session.scalars(
+            select(Transaction).where(Transaction.id.in_(unbalanced_ids))
+        ).all()
+        for txn in txns:
+            session.delete(txn)
+        return len(txns)

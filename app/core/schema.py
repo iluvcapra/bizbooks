@@ -3,10 +3,17 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text, func, select
+from sqlalchemy import CheckConstraint, ForeignKey, String, Text, event, func, select
 from sqlalchemy import Enum as SAEnum
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+)
 
 from app.core.types import AccountSide, Cents
 
@@ -91,3 +98,60 @@ class Entry(Base):
 
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     account: Mapped[Account] = relationship(back_populates="entries")
+
+    transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"))
+    transaction: Mapped[Transaction | None] = relationship(back_populates="entries")
+
+
+class Transaction(Base):
+    __tablename__ = "transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    entries: Mapped[list[Entry]] = relationship(
+        back_populates="transaction", cascade="all, delete-orphan"
+    )
+
+
+@event.listens_for(Session, "before_flush")
+def _enforce_transaction_balance(session, flush_context, instances):
+    """Reject any transaction whose entries do not sum to zero.
+
+    A balanced transaction is the core double-entry invariant: debits
+    and credits must cancel out. SQLite has no deferred constraint
+    triggers, so this cannot be a DDL CHECK — a per-row trigger would
+    reject the first entry of a balanced transaction, whose running
+    total is nonzero until the last entry lands. Instead the check runs
+    here, at flush time, before any SQL is emitted, so every path that
+    writes a transaction passes through it.
+
+    Transactions being deleted are exempt: removing an unbalanced
+    transaction (e.g. during exit cleanup) must not be blocked by the
+    very invariant it violates.
+    """
+    candidates: set[Transaction] = set()
+    for obj in session.new:
+        if isinstance(obj, Transaction):
+            candidates.add(obj)
+        elif isinstance(obj, Entry) and obj.transaction is not None:
+            candidates.add(obj.transaction)
+    for obj in session.dirty:
+        if isinstance(obj, Transaction):
+            candidates.add(obj)
+        elif isinstance(obj, Entry) and obj.transaction is not None:
+            candidates.add(obj.transaction)
+    for obj in session.deleted:
+        if isinstance(obj, Entry) and obj.transaction is not None:
+            candidates.add(obj.transaction)
+    for txn in candidates:
+        if txn in session.deleted:
+            continue
+        total = sum((entry.amount for entry in txn.entries), Decimal(0))
+        if total != Decimal(0):
+            raise IntegrityError(
+                "transaction balance check",
+                {},
+                ValueError(
+                    f"transaction is unbalanced: entries sum to {total}"
+                ),
+            )
