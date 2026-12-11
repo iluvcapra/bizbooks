@@ -4,12 +4,13 @@ from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFont, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
     QHeaderView,
+    QMenu,
     QPushButton,
     QStyle,
     QTableWidget,
@@ -18,7 +19,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import DaybookRow, fetch_unbalanced_transactions
+from app.core.fetch import (
+    DaybookRow,
+    fetch_accounts,
+    fetch_unbalanced_transactions,
+)
+from app.core.mutate import add_balancing_entry
 from app.source_item import SourceItem
 from app.util import money_item
 from app.windows.new_post_dialog import NewPostDialog
@@ -66,6 +72,9 @@ class DaybookTable(QTableWidget):
         header.setSortIndicatorShown(True)
         header.setSortIndicator(self._sort_column, Qt.SortOrder.AscendingOrder)
 
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_context_menu)
+
     def load_entries(self, rows: Sequence[DaybookRow]) -> None:
         self._rows = list(rows)
         self._repaint()
@@ -94,6 +103,52 @@ class DaybookTable(QTableWidget):
         )
         self._header.setSortIndicator(column, order)
         self._repaint()
+
+    def _show_context_menu(self, pos: QPoint) -> None:
+        """Show the per-entry context menu at a viewport position."""
+        entry = self._entry_at(pos)
+        if entry is None:
+            return
+        menu = self._context_menu_for(entry)
+        menu.exec(self.viewport().mapToGlobal(pos))
+
+    def _entry_at(self, pos: QPoint) -> DaybookRow | None:
+        """The entry under a viewport position, or None if there is none."""
+        row = self.rowAt(pos.y())
+        if row < 0:
+            return None
+        # An entry spans two rows; its tag lives on the main row.
+        main = row - row % 2
+        item = self.item(main, self.COL_DATE)
+        if item is None:
+            return None
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        return entry if isinstance(entry, DaybookRow) else None
+
+    def _context_menu_for(self, entry: DaybookRow) -> QMenu:
+        """Build the context menu offered for one daybook entry."""
+        menu = QMenu(self)
+        balance_menu = menu.addMenu("Balance With")
+        for account_id, display_name in fetch_accounts():
+            action = balance_menu.addAction(display_name)
+            action.setData(account_id)
+            action.triggered.connect(
+                lambda checked=False, ent=entry, aid=account_id:
+                self._balance_transaction_with(ent, aid)
+            )
+        return menu
+
+    def _balance_transaction_with(
+        self, entry: DaybookRow, account_id: int
+    ) -> None:
+        """Book a balancing entry against *account_id*, then refresh."""
+        add_balancing_entry(
+            entry.transaction_id,
+            account_id,
+            name=entry.name,
+            source_account_name=entry.account_name,
+        )
+        self.load_entries(fetch_unbalanced_transactions())
 
     def _sort_key(self, row: DaybookRow) -> date | Decimal | str:
         if self._sort_column == self.COL_DATE:

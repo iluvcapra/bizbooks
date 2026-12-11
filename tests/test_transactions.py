@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
 from app.core.fetch import fetch_unbalanced_transactions
+from app.core.mutate import add_balancing_entry
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountSide
 
@@ -258,3 +259,163 @@ def test_fetch_unbalanced_entries_finds_only_unbalanced(tmp_path):
         (date(2026, 2, 1), Decimal("-89.99"))
     ]
     assert rows[0].account_name == "Cash"
+
+
+def test_add_balancing_entry_across_sides(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+            Account(name="Loan Payable", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        loan = session.scalars(
+            select(Account).where(Account.name == "Loan Payable")
+        ).one()
+        # A lone cash debit waiting for a credit leg...
+        cash_txn = Transaction(
+            date=date(2026, 1, 2),
+            entries=[Entry(amount=Decimal("5000.00"), account=cash)],
+        )
+        # ...and a lone loan credit waiting for a debit leg.
+        loan_txn = Transaction(
+            date=date(2026, 2, 1),
+            entries=[Entry(amount=Decimal("100.00"), account=loan)],
+        )
+        session.add_all([cash_txn, loan_txn])
+        session.flush()
+        cash_txn_id, loan_txn_id = cash_txn.id, loan_txn.id
+        cash_id, revenue_id = cash.id, revenue.id
+
+    # Balancing the cash debit with revenue: the credit-side account
+    # takes the same positive amount (credits grow its balance).
+    assert add_balancing_entry(cash_txn_id, revenue_id) == Decimal("5000.00")
+    # Balancing the loan credit with cash: the signed imbalance is -100,
+    # so the debit-side account takes +100.
+    assert add_balancing_entry(loan_txn_id, cash_id) == Decimal("100.00")
+
+    with db.session_scope() as session:
+        cash_txn = session.get(Transaction, cash_txn_id)
+        assert cash_txn is not None
+        assert cash_txn.is_balanced is True
+        legs = {e.account.name: e.amount for e in cash_txn.entries}
+        assert legs == {
+            "Cash": Decimal("5000.00"),
+            "Sales Revenue": Decimal("5000.00"),
+        }
+        revenue_leg = next(
+            e for e in cash_txn.entries if e.account.name == "Sales Revenue"
+        )
+        # Without a source account name, no memo is written.
+        assert revenue_leg.memo is None
+        loan_txn = session.get(Transaction, loan_txn_id)
+        assert loan_txn is not None
+        assert loan_txn.is_balanced is True
+
+    # Balanced transactions leave the daybook entirely.
+    assert fetch_unbalanced_transactions() == []
+
+
+def test_add_balancing_entry_rejects_unknown_ids(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id, cash_id = txn.id, cash.id
+
+    with pytest.raises(ValueError):
+        add_balancing_entry(txn_id, 999)
+    with pytest.raises(ValueError):
+        add_balancing_entry(999, cash_id)
+
+
+def test_add_balancing_entry_copies_name_and_writes_memo(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+            Account(name="Loan Payable", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        loan = session.scalars(
+            select(Account).where(Account.name == "Loan Payable")
+        ).one()
+        # Net-debit transaction: its balancing leg will be a credit.
+        cash_txn = Transaction(
+            date=date(2026, 1, 2),
+            entries=[
+                Entry(
+                    amount=Decimal("5000.00"),
+                    name="Owner investment",
+                    account=cash,
+                )
+            ],
+        )
+        # Net-credit transaction: its balancing leg will be a debit.
+        loan_txn = Transaction(
+            date=date(2026, 2, 1),
+            entries=[
+                Entry(
+                    amount=Decimal("100.00"),
+                    name="Loan draw",
+                    account=loan,
+                )
+            ],
+        )
+        session.add_all([cash_txn, loan_txn])
+        session.flush()
+        cash_txn_id, loan_txn_id = cash_txn.id, loan_txn.id
+        cash_id, revenue_id = cash.id, revenue.id
+
+    add_balancing_entry(
+        cash_txn_id,
+        revenue_id,
+        name="Owner investment",
+        source_account_name="Cash",
+    )
+    add_balancing_entry(
+        loan_txn_id,
+        cash_id,
+        name="Loan draw",
+        source_account_name="Loan Payable",
+    )
+
+    with db.session_scope() as session:
+        cash_txn = session.get(Transaction, cash_txn_id)
+        assert cash_txn is not None
+        legs = {e.account.name: e for e in cash_txn.entries}
+        assert legs["Sales Revenue"].name == "Owner investment"
+        # Credit leg -> "To" the account being balanced against (Cash),
+        # not the account receiving the new leg (Sales Revenue).
+        assert legs["Sales Revenue"].memo == "To Cash"
+
+        loan_txn = session.get(Transaction, loan_txn_id)
+        assert loan_txn is not None
+        legs = {e.account.name: e for e in loan_txn.entries}
+        assert legs["Cash"].name == "Loan draw"
+        # Debit leg -> "From" the account being balanced against.
+        assert legs["Cash"].memo == "From Loan Payable"
