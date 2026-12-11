@@ -50,9 +50,9 @@ class DaybookTable(QTableWidget):
             )
         for column in (self.COL_NAME, self.COL_MEMO):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
-        # Ref is fixed and narrow: about six digits, longer text clips.
+        # Ref is fixed and tracks the Date column's width.
         header.setSectionResizeMode(self.COL_REF, QHeaderView.ResizeMode.Fixed)
-        self.setColumnWidth(self.COL_REF, self._ref_width())
+        header.sectionResized.connect(self._sync_ref_width)
         header.sectionClicked.connect(self._on_section_clicked)
         self._header = header
 
@@ -91,9 +91,10 @@ class DaybookTable(QTableWidget):
             return (row.reference or "").casefold()
         return (row.memo or "").casefold()
 
-    def _ref_width(self) -> int:
-        """Width that fits about six digits; longer references clip."""
-        return self.fontMetrics().horizontalAdvance("000000") + 8
+    def _sync_ref_width(self, logical: int, old_size: int, new_size: int) -> None:
+        """Keep the Ref column as wide as the Date column."""
+        if logical == self.COL_DATE:
+            self.setColumnWidth(self.COL_REF, new_size)
 
     def _repaint(self) -> None:
         rows = sorted(self._rows, key=self._sort_key, reverse=not self._sort_ascending)
@@ -123,6 +124,7 @@ class DaybookTable(QTableWidget):
                 placeholder = QTableWidgetItem()
                 placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
                 self.setItem(sub, column, placeholder)
+        self.setColumnWidth(self.COL_REF, self.sizeHintForColumn(self.COL_DATE))
 
     def _subtle_font(self) -> QFont:
         font = self.font()
