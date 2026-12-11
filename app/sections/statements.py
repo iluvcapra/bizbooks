@@ -22,10 +22,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry
+from app.core.types import Cents
 from app.source_item import SourceItem
 
 
@@ -36,6 +37,7 @@ class EntryRow(NamedTuple):
     name: str | None
     memo: str | None
     amount: Decimal
+    balance: Decimal  # running balance as of this entry, over full history
 
 
 def _to_date(qdate: QDate) -> date:
@@ -70,24 +72,62 @@ def _fetch_accounts() -> list[tuple[int, str]]:
     return ordered
 
 
-def _fetch_entries(account_id: int, start_date: date | None = None, end_date: date | None = None) -> list[EntryRow]:
-    """Entries for one account, oldest first."""
+def _fetch_entries(
+    account_id: int,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[EntryRow]:
+    """Entries for one account within the date range, oldest first.
+
+    The running balance is computed in SQL with a window function over
+    the account's full history; the date range then brackets which of
+    those rows are visible. Each row therefore carries the balance as of
+    its own date, including entries hidden by the filter.
+    """
+    windowed = (
+        select(
+            Entry.id,
+            Entry.date,
+            Entry.name,
+            Entry.memo,
+            Entry.amount,
+            func.sum(Entry.amount)
+            .over(order_by=[Entry.date, Entry.id])
+            .cast(Cents())
+            .label("running_balance"),
+        )
+        .where(Entry.account_id == account_id)
+        .subquery()
+    )
+    query = select(
+        windowed.c.date,
+        windowed.c.name,
+        windowed.c.memo,
+        windowed.c.amount,
+        windowed.c.running_balance,
+    )
+    if start_date is not None:
+        query = query.where(windowed.c.date >= start_date)
+    if end_date is not None:
+        query = query.where(windowed.c.date <= end_date)
     with session_scope() as session:
-        query = select(Entry.date, Entry.name, Entry.memo, Entry.amount).where(Entry.account_id == account_id)
-        if start_date is not None:
-            query = query.where(Entry.date >= start_date)
-        if end_date is not None:
-            query = query.where(Entry.date <= end_date)
-        rows = session.execute(query.order_by(Entry.date, Entry.id)).all()
-    return [EntryRow(date=d, name=n, memo=m, amount=a) for d, n, m, a in rows]
+        rows = session.execute(
+            query.order_by(windowed.c.date, windowed.c.id)
+        ).all()
+    return [
+        EntryRow(date=d, name=n, memo=m, amount=a, balance=b)
+        for d, n, m, a, b in rows
+    ]
 
 
 class EntryTable(QTableWidget):
     """Sortable table of account entries.
 
     Sorting is manual rather than built-in so the Balance column can
-    track date order: totals accumulate chronologically and appear only
-    while the table is sorted by date ascending.
+    track date order: it appears only while the table is sorted by date
+    ascending. Balances come precomputed from a SQL window function over
+    the account's full history, so entries hidden by a date filter still
+    count.
     """
 
     COL_DATE = 0
@@ -157,15 +197,13 @@ class EntryTable(QTableWidget):
         self.verticalHeader().setVisible(False)
         self.setColumnHidden(self.COL_BALANCE, not show_totals)
         self.setRowCount(len(rows))
-        running = Decimal(0)
         for i, row in enumerate(rows):
             self.setItem(i, self.COL_DATE, QTableWidgetItem(row.date.isoformat()))
             self.setItem(i, self.COL_NAME, QTableWidgetItem(row.name or ""))
             self.setItem(i, self.COL_MEMO, QTableWidgetItem(row.memo or ""))
             self.setItem(i, self.COL_AMOUNT, self._money_item(row.amount))
             if show_totals:
-                running += row.amount
-                self.setItem(i, self.COL_BALANCE, self._money_item(running))
+                self.setItem(i, self.COL_BALANCE, self._money_item(row.balance))
 
     @staticmethod
     def _money_item(amount: Decimal) -> QTableWidgetItem:

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from sqlalchemy import select
+from sqlalchemy import String, cast, column, func, literal, select, table
 
 from app.core.database import session_scope
 from app.core.schema import Account
@@ -37,21 +37,59 @@ class AccountRow(NamedTuple):
 
 
 def _fetch_account_rows() -> list[AccountRow]:
-    """All accounts with their current balances, in insertion order.
+    """All accounts with their current balances, in depth-first order.
 
-    Balances come from the SQL-side Account.balance hybrid: the sum of
-    each account's own entries.
+    The hierarchy traversal lives in a recursive CTE: every row carries a
+    zero-padded path of its ancestor ids, and ordering by that path
+    yields depth-first order with each parent ahead of its children.
+    Balances come from the SQL-side Account.balance hybrid (the sum of
+    each account's own entries).
     """
+    padded_id = func.substr(literal("0000000000") + cast(Account.id, String), -10)
+    base = (
+        select(
+            Account.id,
+            Account.name,
+            Account.side,
+            Account.parent_id,
+            Account.balance,
+            padded_id.label("sort_path"),
+        )
+        .where(Account.parent_id.is_(None))
+    )
+    # The recursive branch references the CTE through a plain table — a
+    # bare name in the SQL text. A second CTE object with the same name
+    # would collide at compile time.
+    tree_ref = table(
+        "tree",
+        column("id"),
+        column("name"),
+        column("side"),
+        column("parent_id"),
+        column("balance"),
+        column("sort_path", String),
+    )
+    recursive = (
+        select(
+            Account.id,
+            Account.name,
+            Account.side,
+            Account.parent_id,
+            Account.balance,
+            (tree_ref.c.sort_path + "." + padded_id).label("sort_path"),
+        )
+        .join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
+    )
+    account_tree = base.union_all(recursive).cte("tree", recursive=True)
+    stmt = select(
+        account_tree.c.id,
+        account_tree.c.name,
+        account_tree.c.side,
+        account_tree.c.parent_id,
+        account_tree.c.balance,
+    ).order_by(account_tree.c.sort_path)
     with session_scope() as session:
-        rows = session.execute(
-            select(
-                Account.id,
-                Account.name,
-                Account.side,
-                Account.parent_id,
-                Account.balance,
-            ).order_by(Account.id)
-        ).all()
+        rows = session.execute(stmt).all()
     return [AccountRow(*row) for row in rows]
 
 # Marker glyph and color shown per account side.
@@ -217,23 +255,16 @@ class ChartOfAccountsItem(SourceItem):
         return item
 
     def _populate_tree(self, tree: QTreeWidget) -> None:
-        rows = _fetch_account_rows()
-        children_of: dict[int | None, list[AccountRow]] = {}
-        for row in rows:
-            children_of.setdefault(row.parent_id, []).append(row)
-
-        def add_accounts(
-            parent_id: int | None, parent_item: QTreeWidgetItem | None
-        ) -> None:
-            for row in children_of.get(parent_id, []):
-                # Each account shows only its own balance; sub-account
-                # balances are deliberately not rolled into parents.
-                item = self._make_row(row.name, row.side, f"{row.balance:,.2f}")
-                item.setData(0, Qt.ItemDataRole.UserRole, row.id)
-                if parent_item is not None:
-                    parent_item.addChild(item)
-                else:
-                    tree.addTopLevelItem(item)
-                add_accounts(row.id, item)
-
-        add_accounts(None, None)
+        # Rows arrive depth-first from the CTE, so each account's parent
+        # item is always built before the account itself.
+        items: dict[int, QTreeWidgetItem] = {}
+        for row in _fetch_account_rows():
+            # Each account shows only its own balance; sub-account
+            # balances are deliberately not rolled into parents.
+            item = self._make_row(row.name, row.side, f"{row.balance:,.2f}")
+            item.setData(0, Qt.ItemDataRole.UserRole, row.id)
+            if row.parent_id is None:
+                tree.addTopLevelItem(item)
+            else:
+                items[row.parent_id].addChild(item)
+            items[row.id] = item
