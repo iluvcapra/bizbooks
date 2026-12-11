@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.core.database import Database
-from app.core.schema import Account, Entry
+from app.core.schema import Account, Entry, Transaction
 
 
 class QifTransaction(NamedTuple):
@@ -70,10 +70,12 @@ def parse_qif(path: str | Path) -> list[QifTransaction]:
 
 
 def import_qif(path: str | Path, account: Account, db: Database) -> int:
-    """Import the transactions in a QIF file as entries for the account.
+    """Import the transactions in a QIF file into the database.
 
-    The account must already be persisted in *db*; its entries are added
-    in a single session. Returns the number of transactions imported.
+    Each parsed transaction becomes a Transaction carrying the date, with
+    a single Entry holding the remaining fields, attached to *account*.
+    The account must already be persisted in *db*; everything is added in
+    a single session. Returns the number of transactions imported.
     """
     transactions = parse_qif(path)
     with db.session_scope() as session:
@@ -85,13 +87,12 @@ def import_qif(path: str | Path, account: Account, db: Database) -> int:
                 f"Account {account.id!r} was not found in the database"
             )
         for txn in transactions:
-            target.entries.append(
-                Entry(
-                    date=txn.date,
-                    amount=txn.amount,
-                    name=txn.name,
-                    memo=txn.memo,
-                    reference=txn.reference,
-                )
+            entry = Entry(
+                amount=txn.amount,
+                name=txn.name,
+                memo=txn.memo,
+                reference=txn.reference,
             )
+            entry.transaction = Transaction(date=txn.date)
+            target.entries.append(entry)
     return len(transactions)

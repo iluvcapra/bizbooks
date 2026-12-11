@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from decimal import Decimal
+from datetime import date
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, func, select
@@ -32,14 +32,20 @@ def seed_accounts(session: Session, roots: Sequence[Account]) -> None:
 
 
 def seed_entries(
-    session: Session, entries_by_account: Mapping[str, Sequence[Entry]]
+    session: Session,
+    entries_by_account: Mapping[str, Sequence[tuple[date, Entry]]],
 ) -> None:
-    """Attach transient sample entries to persisted accounts, matched by name."""
+    """Attach transient sample entries to persisted accounts, matched by
+    name. Each entry is wrapped in its own transaction carrying the date,
+    mirroring how imports create a transaction per imported item."""
     accounts = {account.name: account for account in session.scalars(select(Account))}
-    for name, entries in entries_by_account.items():
+    for name, dated_entries in entries_by_account.items():
         account = accounts.get(name)
-        if account is not None:
-            account.entries.extend(entries)
+        if account is None:
+            continue
+        for entry_date, entry in dated_entries:
+            entry.transaction = Transaction(date=entry_date)
+            account.entries.append(entry)
 
 
 class Database:
@@ -61,7 +67,7 @@ class Database:
         cls,
         path: str | Path,
         seed_roots: Sequence[Account] | None = None,
-        entries: Mapping[str, Sequence[Entry]] | None = None,
+        entries: Mapping[str, Sequence[tuple[date, Entry]]] | None = None,
     ) -> Database:
         """Open (creating if needed) the SQLite database at *path*, ensure
         the schema exists, and seed it when it holds no accounts."""
@@ -103,7 +109,7 @@ _default_db: Database | None = None
 def initialize(
     path: str | Path,
     seed_roots: Sequence[Account] | None = None,
-    entries: Mapping[str, Sequence[Entry]] | None = None,
+    entries: Mapping[str, Sequence[tuple[date, Entry]]] | None = None,
 ) -> Database:
     """Activate the database at *path* as the process-wide default and
     return it. Seeding happens when the database holds no accounts."""
@@ -121,33 +127,3 @@ def session_scope() -> Iterator[Session]:
         raise RuntimeError("Database not initialized; call initialize() first")
     with _default_db.session_scope() as session:
         yield session
-
-
-def cleanup_unbalanced_transactions(db: Database) -> int:
-    """Delete every transaction whose entries do not sum to zero.
-
-    The ORM's before_flush check stops unbalanced transactions from
-    being written through the application, but rows that reached the
-    database by other means — raw SQL, or a schema predating the check —
-    could still be unbalanced. This runs on application exit to remove
-    them. Deleting a transaction cascades to its entries.
-
-    Returns the number of transactions deleted.
-    """
-    with db.session_scope() as session:
-        unbalanced_ids = session.execute(
-            select(Entry.transaction_id)
-            .where(Entry.transaction_id.is_not(None))
-            .group_by(Entry.transaction_id)
-            # Decimal, not int: the amount column is a Cents type, whose
-            # process_bind_param expects a Decimal and would reject a bare 0.
-            .having(func.sum(Entry.amount) != Decimal(0))
-        ).scalars().all()
-        if not unbalanced_ids:
-            return 0
-        txns = session.scalars(
-            select(Transaction).where(Transaction.id.in_(unbalanced_ids))
-        ).all()
-        for txn in txns:
-            session.delete(txn)
-        return len(txns)

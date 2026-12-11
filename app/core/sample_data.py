@@ -50,81 +50,107 @@ SAMPLE_ACCOUNTS: list[Account] = [
 ]
 
 # Placeholder transactions for a few accounts, so the Statements view has
-# something to show on a fresh database. Positive amounts increase the
-# account's balance; negative amounts decrease it. Some entries carry a
-# reference — check number, invoice number, payment confirmation — so the
-# Daybook and Statements Ref columns have something to show; the January
-# rent shares one check number across both accounts, as a real payment
-# would.
-SAMPLE_ENTRIES: dict[str, list[Entry]] = {
+# something to show on a fresh database. Each entry is paired with its
+# date; seeding wraps it in a transaction of its own, mirroring how
+# imports create one transaction per imported item. A lone entry never
+# sums to zero, so every placeholder appears in the Daybook until a
+# counterpart entry balances it. Positive amounts increase the account's
+# balance; negative amounts decrease it. Some entries carry a reference —
+# check number, invoice number, payment confirmation — so the Daybook and
+# Statements Ref columns have something to show; the January rent shares
+# one check number across both accounts, as a real payment would.
+SAMPLE_ENTRIES: dict[str, list[tuple[date, Entry]]] = {
     "Cash": [
-        Entry(
-            date=date(2026, 1, 2),
-            amount=Decimal("5000.00"),
-            name="Owner investment",
-            reference="WIRE-2601",
+        (
+            date(2026, 1, 2),
+            Entry(
+                amount=Decimal("5000.00"),
+                name="Owner investment",
+                reference="WIRE-2601",
+            ),
         ),
-        Entry(
-            date=date(2026, 1, 15),
-            amount=Decimal("-1200.00"),
-            name="Rent payment",
-            memo="January rent, paid by check",
-            reference="CHK-1042",
+        (
+            date(2026, 1, 15),
+            Entry(
+                amount=Decimal("-1200.00"),
+                name="Rent payment",
+                memo="January rent, paid by check",
+                reference="CHK-1042",
+            ),
         ),
-        Entry(
-            date=date(2026, 2, 1),
-            amount=Decimal("3400.50"),
-            name="Customer payment",
-            reference="DEP-7788",
+        (
+            date(2026, 2, 1),
+            Entry(
+                amount=Decimal("3400.50"),
+                name="Customer payment",
+                reference="DEP-7788",
+            ),
         ),
-        Entry(
-            date=date(2026, 2, 14),
-            amount=Decimal("-89.99"),
-            name="Office supplies",
-            memo="Paper and toner",
-            reference="RCP-0456",
+        (
+            date(2026, 2, 14),
+            Entry(
+                amount=Decimal("-89.99"),
+                name="Office supplies",
+                memo="Paper and toner",
+                reference="RCP-0456",
+            ),
         ),
-        Entry(date=date(2026, 3, 1), amount=Decimal("2750.00"), name="Customer payment"),
+        (
+            date(2026, 3, 1),
+            Entry(amount=Decimal("2750.00"), name="Customer payment"),
+        ),
     ],
     "Sales Revenue": [
-        Entry(
-            date=date(2026, 1, 20),
-            amount=Decimal("4200.00"),
-            name="Consulting invoice #101",
-            reference="INV-101",
+        (
+            date(2026, 1, 20),
+            Entry(
+                amount=Decimal("4200.00"),
+                name="Consulting invoice #101",
+                reference="INV-101",
+            ),
         ),
-        Entry(
-            date=date(2026, 2, 10),
-            amount=Decimal("1800.25"),
-            name="Consulting invoice #102",
-            memo="Half-day workshop",
-            reference="INV-102",
+        (
+            date(2026, 2, 10),
+            Entry(
+                amount=Decimal("1800.25"),
+                name="Consulting invoice #102",
+                memo="Half-day workshop",
+                reference="INV-102",
+            ),
         ),
-        Entry(
-            date=date(2026, 3, 5),
-            amount=Decimal("950.00"),
-            name="Retainer",
-            reference="RET-0305",
+        (
+            date(2026, 3, 5),
+            Entry(
+                amount=Decimal("950.00"),
+                name="Retainer",
+                reference="RET-0305",
+            ),
         ),
     ],
     "Rent Expense": [
-        Entry(
-            date=date(2026, 1, 15),
-            amount=Decimal("1200.00"),
-            name="January rent",
-            reference="CHK-1042",
+        (
+            date(2026, 1, 15),
+            Entry(
+                amount=Decimal("1200.00"),
+                name="January rent",
+                reference="CHK-1042",
+            ),
         ),
-        Entry(
-            date=date(2026, 2, 15),
-            amount=Decimal("1200.00"),
-            name="February rent",
-            reference="CHK-1077",
+        (
+            date(2026, 2, 15),
+            Entry(
+                amount=Decimal("1200.00"),
+                name="February rent",
+                reference="CHK-1077",
+            ),
         ),
-        Entry(
-            date=date(2026, 3, 15),
-            amount=Decimal("1200.00"),
-            name="March rent",
-            memo="Increased by lease amendment",
+        (
+            date(2026, 3, 15),
+            Entry(
+                amount=Decimal("1200.00"),
+                name="March rent",
+                memo="Increased by lease amendment",
+            ),
         ),
     ],
 }

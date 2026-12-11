@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
-from app.core.schema import Account, Entry
+from app.core.schema import Account, Entry, Transaction
 from app.core.types import Cents
 
 
@@ -33,21 +33,23 @@ def fetch_entries(
     The running balance is computed in SQL with a window function over
     the account's full history; the date range then brackets which of
     those rows are visible. Each row therefore carries the balance as of
-    its own date, including entries hidden by the filter.
+    its own date, including entries hidden by the filter. Dates come from
+    each entry's transaction.
     """
     windowed = (
         select(
+            Transaction.date,
             Entry.id,
-            Entry.date,
             Entry.name,
             Entry.memo,
             Entry.reference,
             Entry.amount,
             func.sum(Entry.amount)
-            .over(order_by=[Entry.date, Entry.id])
+            .over(order_by=[Transaction.date, Entry.id])
             .cast(Cents())
             .label("running_balance"),
         )
+        .join(Transaction, Entry.transaction_id == Transaction.id)
         .where(Entry.account_id == account_id)
         .subquery()
     )
@@ -73,8 +75,9 @@ def fetch_entries(
     ]
 
 
-class UnassignedEntryRow(NamedTuple):
-    """One entry not part of a transaction, as plain display values."""
+class UnbalancedEntryRow(NamedTuple):
+    """One entry belonging to an unbalanced transaction, as plain display
+    values."""
 
     date: date
     account_name: str
@@ -85,16 +88,25 @@ class UnassignedEntryRow(NamedTuple):
     amount: Decimal
 
 
-def fetch_unassigned_entries() -> list[UnassignedEntryRow]:
-    """All entries that are not part of a transaction, oldest first.
+def fetch_unbalanced_entries() -> list[UnbalancedEntryRow]:
+    """All entries whose transaction does not sum to zero, oldest first.
 
-    These are the daybook's raw material: entries awaiting assignment to
-    a balanced transaction. Each row carries its account's name so the
-    view can show where the entry came from.
+    Every entry belongs to a transaction; the ones whose transaction is
+    not yet balanced are the daybook's raw material, awaiting counterpart
+    entries. Each row carries its account's name so the view can show
+    where the entry came from.
     """
+    unbalanced_ids = (
+        select(Entry.transaction_id)
+        .group_by(Entry.transaction_id)
+        # Decimal, not int: the amount column is a Cents type, whose
+        # process_bind_param expects a Decimal and would reject a bare 0.
+        .having(func.sum(Entry.amount) != Decimal(0))
+        .scalar_subquery()
+    )
     query = (
         select(
-            Entry.date,
+            Transaction.date,
             Account.name,
             Entry.account_id,
             Entry.name,
@@ -102,15 +114,16 @@ def fetch_unassigned_entries() -> list[UnassignedEntryRow]:
             Entry.reference,
             Entry.amount,
         )
+        .join(Transaction, Entry.transaction_id == Transaction.id)
         .join(Account, Entry.account_id == Account.id)
-        .where(Entry.transaction_id.is_(None))
-        .order_by(Entry.date, Entry.id)
+        .where(Entry.transaction_id.in_(unbalanced_ids))
+        .order_by(Transaction.date, Entry.id)
     )
     with session_scope() as session:
         rows = session.execute(query).all()
     full_names = fetch_account_full_names()
     return [
-        UnassignedEntryRow(
+        UnbalancedEntryRow(
             date=d,
             account_name=acct,
             account_full_name=full_names.get(acct_id, acct),

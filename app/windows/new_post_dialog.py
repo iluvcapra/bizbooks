@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import UnassignedEntryRow
+from app.core.fetch import UnbalancedEntryRow
 from app.util import money_item, show_wip_dialog
 
 
@@ -25,13 +25,13 @@ class NewPostDialog(QDialog):
     """Modal dialog listing the daybook entries selected for posting."""
 
     def __init__(
-        self, entries: Sequence[UnassignedEntryRow], parent: QWidget | None = None
+        self, entries: Sequence[UnbalancedEntryRow], parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("New Post")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
-        self._entries: list[UnassignedEntryRow] = list(entries)
+        self._entries: list[UnbalancedEntryRow] = list(entries)
 
         layout = QVBoxLayout(self)
         table = QTableWidget(len(self._entries), 5, self)
