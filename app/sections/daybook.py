@@ -57,14 +57,15 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
     COL_REF = 1
     COL_NAME = 2
     COL_MEMO = 3
-    COL_STATUS = 4
-    COL_AMOUNT = 5
+    COL_ATTACHMENT = 4
+    COL_STATUS = 5
+    COL_AMOUNT = 6
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setColumnCount(6)
+        self.setColumnCount(7)
         self.setHorizontalHeaderLabels(
-            ["Date", "Ref", "Name", "Memo", "C", "Amount"]
+            ["Date", "Ref", "Name", "Memo", "📎", "C", "Amount"]
         )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -75,7 +76,7 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         self.verticalHeader().setVisible(False)
 
         header = self.horizontalHeader()
-        for column in (self.COL_DATE, self.COL_AMOUNT):
+        for column in (self.COL_DATE, self.COL_ATTACHMENT, self.COL_AMOUNT):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
@@ -102,6 +103,7 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
 
     def load_entries(self, rows: Sequence[DaybookRow]) -> None:
         self._rows = list(rows)
+        self._refresh_attachment_ids()
         self._repaint()
 
     def selected_entries(self) -> list[DaybookRow]:
@@ -206,6 +208,7 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
                 QTableWidgetItem(row.reference or ""),
                 QTableWidgetItem(row.name or ""),
                 QTableWidgetItem(row.memo or ""),
+                self._attachment_item(row.transaction_id),
                 status_item(row.status, row.fitid),
                 money_item(row.amount),
             )
@@ -225,11 +228,12 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
             self.setItem(sub, self.COL_NAME, account_item)
             self.setSpan(sub, self.COL_NAME, 1, 2)
             # Empty, unselectable cells so a click anywhere on the sub-row
-            # — including its empty date, ref, status, and amount cells —
-            # never selects it.
+            # — including its empty date, ref, attachment, status, and
+            # amount cells — never selects it.
             for column in (
                 self.COL_DATE,
                 self.COL_REF,
+                self.COL_ATTACHMENT,
                 self.COL_STATUS,
                 self.COL_AMOUNT,
             ):

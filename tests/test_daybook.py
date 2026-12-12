@@ -281,6 +281,27 @@ def test_daybook_attach_document_cancelled(qtbot, daybook_db, monkeypatch):
         assert session.scalars(select(Attachment)).all() == []
 
 
+def test_daybook_attachment_indicator(qtbot, daybook_db):
+    rows = fetch_unbalanced_transactions()
+    # Attach to the oldest transaction (the Jan 2 revenue credit).
+    first = rows[0]
+    with daybook_db.db.session_scope() as session:
+        session.add(
+            Attachment(
+                content=b"data",
+                mime_type="text/plain",
+                title="note",
+                owner_id=first.transaction_id,
+                owner_type="Transaction",
+            )
+        )
+    table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
+    # The Jan 2 entry's main row shows the paperclip.
+    assert table.item(0, DaybookTable.COL_ATTACHMENT).text() == "📎"
+    # The Feb 1 entry's main row (row 2) has no attachment.
+    assert table.item(2, DaybookTable.COL_ATTACHMENT).text() == ""
+
+
 def test_daybook_balance_action_books_entry(qtbot, daybook_db):
     rows = fetch_unbalanced_transactions()
     table = _table_with_rows(qtbot, rows)

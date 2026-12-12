@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.database import default_database, session_scope
+from app.core.fetch import fetch_transaction_ids_with_attachments
 from app.core.mutate import set_entry_status
 from app.core.schema import Attachment
 
@@ -112,14 +113,23 @@ class StatusToggleMixin:
 
 
 class AttachmentMixin:
-    """Context-menu behavior for attaching documents to transactions.
+    """Attachment behavior for tables that display transactions.
 
     Mixed into QTableWidget subclasses that display transactions. The
     host table resolves the transaction id for the row under the cursor
     and offers the 'Add attachment...' action via
     _add_attachment_action(); this mixin provides the shared file-picking
-    and persistence logic.
+    and persistence logic, plus the paperclip indicator shown in the
+    attachment column.
     """
+
+    # Transaction ids that currently have an attachment; the host table
+    # refreshes this on load via _refresh_attachment_ids().
+    _attachment_ids: set[int]
+
+    def _refresh_attachment_ids(self) -> None:
+        """Record which transactions currently have attachments."""
+        self._attachment_ids = fetch_transaction_ids_with_attachments()
 
     def _attach_document(self, transaction_id: int) -> None:
         """Prompt for a file and attach it to the given transaction."""
@@ -159,6 +169,14 @@ class AttachmentMixin:
         action.triggered.connect(
             lambda checked=False, tid=transaction_id: self._attach_document(tid)
         )
+
+    def _attachment_item(self, transaction_id: int) -> QTableWidgetItem:
+        """The attachment-column cell: a paperclip when the transaction has one."""
+        item = QTableWidgetItem("📎" if transaction_id in self._attachment_ids else "")
+        item.setData(
+            Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignCenter)
+        )
+        return item
 
 
 def show_wip_dialog(parent: QWidget, title: str) -> None:

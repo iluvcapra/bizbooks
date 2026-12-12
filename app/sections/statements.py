@@ -57,15 +57,16 @@ class EntryTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
     COL_REF = 1
     COL_NAME = 2
     COL_MEMO = 3
-    COL_STATUS = 4
-    COL_AMOUNT = 5
-    COL_BALANCE = 6
+    COL_ATTACHMENT = 4
+    COL_STATUS = 5
+    COL_AMOUNT = 6
+    COL_BALANCE = 7
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setColumnCount(7)
+        self.setColumnCount(8)
         self.setHorizontalHeaderLabels(
-            ["Date", "Ref", "Name", "Memo", "C", "Amount", "Balance"]
+            ["Date", "Ref", "Name", "Memo", "📎", "C", "Amount", "Balance"]
         )
         self.setSortingEnabled(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -76,7 +77,12 @@ class EntryTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         self.setAlternatingRowColors(True)
 
         header = self.horizontalHeader()
-        for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_BALANCE):
+        for column in (
+            self.COL_DATE,
+            self.COL_ATTACHMENT,
+            self.COL_AMOUNT,
+            self.COL_BALANCE,
+        ):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         for column in (self.COL_NAME, self.COL_MEMO):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
@@ -100,6 +106,7 @@ class EntryTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
 
     def load_entries(self, rows: Sequence[EntryRow]) -> None:
         self._rows = list(rows)
+        self._refresh_attachment_ids()
         self._repaint()
 
     def _show_context_menu(self, pos: QPoint) -> None:
@@ -173,6 +180,9 @@ class EntryTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
             self.setItem(i, self.COL_REF, QTableWidgetItem(row.reference or ""))
             self.setItem(i, self.COL_NAME, QTableWidgetItem(row.name or ""))
             self.setItem(i, self.COL_MEMO, QTableWidgetItem(row.memo or ""))
+            self.setItem(
+                i, self.COL_ATTACHMENT, self._attachment_item(row.transaction_id)
+            )
             status = status_item(row.status, row.fitid)
             status.setData(Qt.ItemDataRole.UserRole, row)
             self.setItem(i, self.COL_STATUS, status)

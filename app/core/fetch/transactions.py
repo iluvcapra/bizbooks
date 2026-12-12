@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide
 
 
@@ -86,3 +86,18 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
         )
         for txn_id, entry_id, d, acct, acct_id, side, n, m, r, f, s, a in rows
     ]
+
+
+def fetch_transaction_ids_with_attachments() -> set[int]:
+    """The ids of transactions that have at least one attachment.
+
+    Attachments use a generic owner reference, so this selects the distinct
+    owner ids among rows owned by a Transaction.
+    """
+    with session_scope() as session:
+        rows = session.execute(
+            select(Attachment.owner_id)
+            .where(Attachment.owner_type == "Transaction")
+            .distinct()
+        ).all()
+    return {owner_id for (owner_id,) in rows}

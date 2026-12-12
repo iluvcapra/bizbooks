@@ -354,6 +354,30 @@ def test_entry_table_attach_document(qtbot, seeded_db, monkeypatch, tmp_path):
         assert attachment.owner_type == "Transaction"
 
 
+def test_entry_table_attachment_indicator(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    entries = fetch_entries(cash_id)
+    # Attach to the oldest entry's transaction (the Jan 2 entry, first row).
+    first = entries[0]
+    with seeded_db.session_scope() as session:
+        session.add(
+            Attachment(
+                content=b"data",
+                mime_type="text/plain",
+                title="note",
+                owner_id=first.transaction_id,
+                owner_type="Transaction",
+            )
+        )
+    table = EntryTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+    # The first row's transaction has the attachment.
+    assert table.item(0, EntryTable.COL_ATTACHMENT).text() == "📎"
+    # The second row's transaction has no attachment.
+    assert table.item(1, EntryTable.COL_ATTACHMENT).text() == ""
+
+
 # --- Import flow ---
 
 
