@@ -16,7 +16,8 @@ from app.core.database import initialize
 from app.core.fetch import fetch_unbalanced_transactions
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide
-from app.sections.daybook import DaybookSourceItem, DaybookTable
+from app.sections.daybook import DaybookSourceItem
+from app.transaction_table import TransactionTable
 
 
 @pytest.fixture
@@ -80,8 +81,8 @@ def daybook_db(tmp_path):
     )
 
 
-def _table_with_rows(qtbot, rows) -> DaybookTable:
-    table = DaybookTable()
+def _table_with_rows(qtbot, rows) -> TransactionTable:
+    table = TransactionTable()
     qtbot.addWidget(table)
     table.load_entries(rows)
     return table
@@ -98,26 +99,26 @@ def test_daybook_renders_two_rows_per_entry(qtbot, daybook_db):
     assert table.rowCount() == 4
 
     # Oldest transaction first: the Jan 2 revenue credit.
-    assert table.item(0, DaybookTable.COL_DATE).text() == "2026-01-02"
-    assert table.item(0, DaybookTable.COL_NAME).text() == "Consulting invoice"
-    assert table.item(0, DaybookTable.COL_MEMO).text() == ""
-    assert table.item(0, DaybookTable.COL_STATUS).text() == " "
-    assert table.item(0, DaybookTable.COL_AMOUNT).text() == "5,000.00"
+    assert table.item(0, TransactionTable.COL_DATE).text() == "2026-01-02"
+    assert table.item(0, TransactionTable.COL_NAME).text() == "Consulting invoice"
+    assert table.item(0, TransactionTable.COL_MEMO).text() == ""
+    assert table.item(0, TransactionTable.COL_STATUS).text() == " "
+    assert table.item(0, TransactionTable.COL_AMOUNT).text() == "5,000.00"
 
     # The sub-row shows the entry's account under the name column.
-    sub = table.item(1, DaybookTable.COL_NAME)
+    sub = table.item(1, TransactionTable.COL_NAME)
     assert sub
     assert sub.text() == "Sales Revenue"
     assert sub.toolTip() == "Sales Revenue"
 
     # The Feb 1 cash debit carries its memo and reference.
     assert table
-    assert table.item(2, DaybookTable.COL_DATE).text() == "2026-02-01" 
-    assert table.item(2, DaybookTable.COL_NAME).text() == "Office supplies"
-    assert table.item(2, DaybookTable.COL_MEMO).text() == "Paper and toner"
-    assert table.item(2, DaybookTable.COL_REF).text() == "RCP-0456"
-    assert table.item(2, DaybookTable.COL_AMOUNT).text() == "-89.99"
-    assert table.item(3, DaybookTable.COL_NAME).text() == "Cash"
+    assert table.item(2, TransactionTable.COL_DATE).text() == "2026-02-01" 
+    assert table.item(2, TransactionTable.COL_NAME).text() == "Office supplies"
+    assert table.item(2, TransactionTable.COL_MEMO).text() == "Paper and toner"
+    assert table.item(2, TransactionTable.COL_REF).text() == "RCP-0456"
+    assert table.item(2, TransactionTable.COL_AMOUNT).text() == "-89.99"
+    assert table.item(3, TransactionTable.COL_NAME).text() == "Cash"
 
 
 def test_daybook_paint_event(qtbot, daybook_db):
@@ -157,15 +158,15 @@ def test_daybook_sort_by_amount_toggles(qtbot, daybook_db):
     header = table.horizontalHeader()
 
     # Default: date ascending, so the Jan 2 revenue credit leads.
-    assert table.item(0, DaybookTable.COL_DATE).text() == "2026-01-02"
+    assert table.item(0, TransactionTable.COL_DATE).text() == "2026-01-02"
 
-    header.sectionClicked.emit(DaybookTable.COL_AMOUNT)
+    header.sectionClicked.emit(TransactionTable.COL_AMOUNT)
     # Amount ascending: -89.99 before 5,000.00.
-    assert table.item(0, DaybookTable.COL_AMOUNT).text() == "-89.99"
+    assert table.item(0, TransactionTable.COL_AMOUNT).text() == "-89.99"
 
-    header.sectionClicked.emit(DaybookTable.COL_AMOUNT)
+    header.sectionClicked.emit(TransactionTable.COL_AMOUNT)
     # Same column again flips to descending.
-    assert table.item(0, DaybookTable.COL_AMOUNT).text() == "5,000.00"
+    assert table.item(0, TransactionTable.COL_AMOUNT).text() == "5,000.00"
 
 
 def test_daybook_sort_by_other_columns(qtbot, daybook_db):
@@ -173,20 +174,20 @@ def test_daybook_sort_by_other_columns(qtbot, daybook_db):
     header = table.horizontalHeader()
 
     # Name: "Consulting invoice" sorts before "Office supplies".
-    header.sectionClicked.emit(DaybookTable.COL_NAME)
-    assert table.item(0, DaybookTable.COL_NAME).text() == "Consulting invoice"
+    header.sectionClicked.emit(TransactionTable.COL_NAME)
+    assert table.item(0, TransactionTable.COL_NAME).text() == "Consulting invoice"
 
     # Ref: the revenue entry has no reference, so its empty cell leads.
-    header.sectionClicked.emit(DaybookTable.COL_REF)
-    assert table.item(0, DaybookTable.COL_REF).text() == ""
+    header.sectionClicked.emit(TransactionTable.COL_REF)
+    assert table.item(0, TransactionTable.COL_REF).text() == ""
 
     # Status: both entries are unset, so the stable order is unchanged.
-    header.sectionClicked.emit(DaybookTable.COL_STATUS)
-    assert table.item(0, DaybookTable.COL_DATE).text() == "2026-01-02"
+    header.sectionClicked.emit(TransactionTable.COL_STATUS)
+    assert table.item(0, TransactionTable.COL_DATE).text() == "2026-01-02"
 
     # Memo: the empty memo sorts before "Paper and toner".
-    header.sectionClicked.emit(DaybookTable.COL_MEMO)
-    assert table.item(0, DaybookTable.COL_MEMO).text() == ""
+    header.sectionClicked.emit(TransactionTable.COL_MEMO)
+    assert table.item(0, TransactionTable.COL_MEMO).text() == ""
 
 
 # --- Context menu and balancing ---
@@ -297,9 +298,9 @@ def test_daybook_attachment_indicator(qtbot, daybook_db):
         )
     table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
     # The Jan 2 entry's main row shows the paperclip.
-    assert table.item(0, DaybookTable.COL_ATTACHMENT).text() == "📎"
+    assert table.item(0, TransactionTable.COL_ATTACHMENT).text() == "📎"
     # The Feb 1 entry's main row (row 2) has no attachment.
-    assert table.item(2, DaybookTable.COL_ATTACHMENT).text() == ""
+    assert table.item(2, TransactionTable.COL_ATTACHMENT).text() == ""
 
 
 def test_daybook_balance_action_books_entry(qtbot, daybook_db):
@@ -324,12 +325,12 @@ def test_daybook_sync_ref_width(qtbot, daybook_db):
     table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
     header = table.horizontalHeader()
 
-    header.sectionResized.emit(DaybookTable.COL_DATE, 100, 123)
-    assert table.columnWidth(DaybookTable.COL_REF) == 123
+    header.sectionResized.emit(TransactionTable.COL_DATE, 100, 123)
+    assert table.columnWidth(TransactionTable.COL_REF) == 123
 
     # Resizing other columns leaves the Ref column alone.
-    header.sectionResized.emit(DaybookTable.COL_NAME, 50, 200)
-    assert table.columnWidth(DaybookTable.COL_REF) == 123
+    header.sectionResized.emit(TransactionTable.COL_NAME, 50, 200)
+    assert table.columnWidth(TransactionTable.COL_REF) == 123
 
 
 # --- The detail view ---
@@ -339,7 +340,7 @@ def test_daybook_detail_split_button(qtbot, daybook_db, monkeypatch):
     container = DaybookSourceItem().detail()
     qtbot.addWidget(container)
 
-    table = container.findChild(DaybookTable)
+    table = container.findChild(TransactionTable)
     assert table is not None
     assert table.rowCount() == 4
 
@@ -377,8 +378,8 @@ def test_daybook_status_toggle(qtbot, daybook_db):
     table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
 
     # Clicking the status cell flips " " to "C" and persists it.
-    table._on_cell_clicked(0, DaybookTable.COL_STATUS)
-    assert table.item(0, DaybookTable.COL_STATUS).text() == "C"
+    table._on_cell_clicked(0, TransactionTable.COL_STATUS)
+    assert table.item(0, TransactionTable.COL_STATUS).text() == "C"
 
     rows = fetch_unbalanced_transactions()
     assert rows[0].status == "C"

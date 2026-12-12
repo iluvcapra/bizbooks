@@ -5,6 +5,7 @@ import copy
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QDate, QPoint, QRect, Qt
@@ -21,8 +22,11 @@ import app.sections.statements as statements_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_accounts, fetch_entries
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
-from app.core.schema import Account, Attachment
-from app.sections.statements import EntryTable, StatementsSourceItem
+from app.core.schema import Account, Attachment, Entry, Transaction
+from app.core.types import AccountSide
+from app.sections.statements import StatementsSourceItem
+from app.transaction_table import TransactionTable
+from app.util import money_item
 
 QFX_PATH = str(Path(__file__).parent / "test_files" / "sample-bank-statement.qfx")
 
@@ -41,6 +45,61 @@ def seeded_db(tmp_path):
     )
 
 
+@pytest.fixture
+def counterparty_db(tmp_path):
+    """A database exercising the three counterparty cases.
+
+    Cash holds one entry in each of three transactions: a two-leg
+    transfer (counterparty is the other account), a three-leg split
+    (counterparty is "(Split)"), and a single-leg entry (counterparty
+    is "(None)").
+    """
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Savings", side=AccountSide.DEBIT),
+            Account(name="Expenses", side=AccountSide.DEBIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        savings = session.scalars(
+            select(Account).where(Account.name == "Savings")
+        ).one()
+        expenses = session.scalars(
+            select(Account).where(Account.name == "Expenses")
+        ).one()
+        cash_id = cash.id
+        # Two-leg transfer: the Cash entry's counterparty is Savings.
+        session.add(Transaction(
+            date=date(2026, 1, 1),
+            entries=[
+                Entry(amount=Decimal("100.00"), account=cash, name="Transfer in"),
+                Entry(amount=Decimal("-100.00"), account=savings, name="Transfer out"),
+            ],
+        ))
+        # Three-leg split: the Cash entry's counterparty is "(Split)".
+        session.add(Transaction(
+            date=date(2026, 2, 1),
+            entries=[
+                Entry(amount=Decimal("100.00"), account=cash, name="Split in"),
+                Entry(amount=Decimal("-50.00"), account=savings, name="Split part 1"),
+                Entry(amount=Decimal("-50.00"), account=expenses, name="Split part 2"),
+            ],
+        ))
+        # Single-leg entry: the Cash entry's counterparty is "(None)".
+        session.add(Transaction(
+            date=date(2026, 3, 1),
+            entries=[
+                Entry(amount=Decimal("100.00"), account=cash, name="Unbalanced"),
+            ],
+        ))
+    return SimpleNamespace(db=db, cash_id=cash_id)
+
+
 def _account_id(db, name: str) -> int:
     with db.session_scope() as session:
         return session.scalars(
@@ -56,6 +115,15 @@ def _cash_detail(qtbot, seeded_db):
     container = item.detail()
     qtbot.addWidget(container)
     return container, cash_id
+
+
+def _statements_table():
+    """An empty TransactionTable for the entry-table tests."""
+    return TransactionTable(
+        show_balance=True,
+        two_row_entries=False,
+        balance_with_accounts=False,
+    )
 
 
 def _import_button(container):
@@ -101,7 +169,7 @@ def test_statements_detail_populates_accounts(qtbot, seeded_db):
     qtbot.addWidget(container)
 
     combo = container.findChild(QComboBox)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
 
     # One combo entry per account, in chart order; the first is the
     # "Assets" root, which holds no entries.
@@ -114,10 +182,10 @@ def test_statements_request_account_preselects(qtbot, seeded_db):
     container, cash_id = _cash_detail(qtbot, seeded_db)
 
     combo = container.findChild(QComboBox)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
     assert combo.currentData() == cash_id
-    # Cash carries the five sample entries.
-    assert table.rowCount() == 5
+    # Cash carries the five sample entries; each occupies two rows.
+    assert table.rowCount() == 10
 
 
 def test_statements_restores_saved_settings(qtbot, seeded_db):
@@ -129,7 +197,7 @@ def test_statements_restores_saved_settings(qtbot, seeded_db):
     # Switching accounts records the setting via the reload it triggers.
     combo = container.findChild(QComboBox)
     combo.setCurrentIndex(combo.findData(cash_id))
-    assert container.findChild(EntryTable).rowCount() == 5
+    assert container.findChild(TransactionTable).rowCount() == 10
 
     # A rebuilt view restores the Cash selection.
     second = item.detail()
@@ -142,50 +210,50 @@ def test_statements_restores_saved_settings(qtbot, seeded_db):
 
 def test_statements_date_filter(qtbot, seeded_db):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
     start_edit, end_edit = container.findChildren(QDateEdit)
     start_check, end_check = container.findChildren(QCheckBox)
 
-    assert table.rowCount() == 5
+    assert table.rowCount() == 10
 
     # Filter from 2026-02-01 onward: the Feb 1, Feb 14, and Mar 1 entries.
     start_edit.setDate(QDate(2026, 2, 1))
     start_check.setChecked(True)
-    assert table.rowCount() == 3
+    assert table.rowCount() == 6
     # Balances span the full history, so the first visible row still
     # shows the running balance as of Feb 1 (5000 - 1200 + 3400.50).
-    assert table.item(0, EntryTable.COL_BALANCE).text() == "7,200.50"
+    assert table.item(0, TransactionTable.COL_BALANCE).text() == "7,200.50"
 
     # Add an end filter through 2026-02-28: only Feb 1 and Feb 14 remain.
     end_edit.setDate(QDate(2026, 2, 28))
     end_check.setChecked(True)
-    assert table.rowCount() == 2
+    assert table.rowCount() == 4
 
 
 def test_statements_date_change_while_active_reloads(qtbot, seeded_db):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
     start_edit, end_edit = container.findChildren(QDateEdit)
     start_check, end_check = container.findChildren(QCheckBox)
 
     # Activate the start filter, then move its date: the table reloads.
     start_edit.setDate(QDate(2026, 2, 1))
     start_check.setChecked(True)
-    assert table.rowCount() == 3
+    assert table.rowCount() == 6
     start_edit.setDate(QDate(2026, 3, 1))
-    assert table.rowCount() == 1
+    assert table.rowCount() == 2
 
     # Same for the end filter.
     end_edit.setDate(QDate(2026, 3, 15))
     end_check.setChecked(True)
-    assert table.rowCount() == 1
+    assert table.rowCount() == 2
     end_edit.setDate(QDate(2026, 2, 1))
     assert table.rowCount() == 0
 
 
 def test_statements_range_menu(qtbot, seeded_db):
     container, cash_id = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
     range_button = next(
         button
         for button in container.findChildren(QPushButton)
@@ -199,11 +267,46 @@ def test_statements_range_menu(qtbot, seeded_db):
     expected = fetch_entries(
         cash_id, date(today.year(), 1, 1), date(today.year(), 12, 31)
     )
-    assert table.rowCount() == len(expected)
+    assert table.rowCount() == len(expected) * 2
 
     # "All Entries" clears the filters and shows everything again.
     actions["All Entries"].trigger()
-    assert table.rowCount() == 5
+    assert table.rowCount() == 10
+
+
+# --- Counterparty ---
+
+
+def test_statements_counterparty(counterparty_db):
+    entries = fetch_entries(counterparty_db.cash_id)
+    by_date = {entry.date: entry for entry in entries}
+
+    # Two-leg transfer: the counterparty is the other account.
+    transfer = by_date[date(2026, 1, 1)]
+    assert transfer.counterparty_display == "Savings"
+    assert transfer.counterparty_tooltip == "Savings"
+
+    # Three-leg split: the counterparty is "(Split)".
+    split = by_date[date(2026, 2, 1)]
+    assert split.counterparty_display == "(Split)"
+    assert split.counterparty_tooltip is None
+
+    # Single-leg entry: the counterparty is "(None)".
+    single_leg = by_date[date(2026, 3, 1)]
+    assert single_leg.counterparty_display == "(None)"
+    assert single_leg.counterparty_tooltip is None
+
+
+def test_statements_sub_row_shows_counterparty(qtbot, counterparty_db):
+    table = TransactionTable(show_balance=True, balance_with_accounts=False)
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(counterparty_db.cash_id))
+    # Two-row layout: the first entry (Jan 1, a balanced two-leg transfer)
+    # occupies rows 0-1; its sub-row shows the counterparty account and
+    # carries the full name as a tooltip.
+    sub = table.item(1, TransactionTable.COL_NAME)
+    assert sub.text() == "Savings"
+    assert sub.toolTip() == "Savings"
 
 
 # --- The entry table ---
@@ -211,50 +314,50 @@ def test_statements_range_menu(qtbot, seeded_db):
 
 def test_entry_table_balance_column_tracks_sort(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
 
     # Default date-ascending sort shows the running Balance column.
-    assert not table.isColumnHidden(EntryTable.COL_BALANCE)
-    assert table.item(0, EntryTable.COL_BALANCE).text() == "5,000.00"
+    assert not table.isColumnHidden(TransactionTable.COL_BALANCE)
+    assert table.item(0, TransactionTable.COL_BALANCE).text() == "5,000.00"
 
     # Sorting by amount hides the Balance column and reorders rows.
-    table.horizontalHeader().sectionClicked.emit(EntryTable.COL_AMOUNT)
-    assert table.isColumnHidden(EntryTable.COL_BALANCE)
-    assert table.item(0, EntryTable.COL_AMOUNT).text() == "-1,200.00"
+    table.horizontalHeader().sectionClicked.emit(TransactionTable.COL_AMOUNT)
+    assert table.isColumnHidden(TransactionTable.COL_BALANCE)
+    assert table.item(0, TransactionTable.COL_AMOUNT).text() == "-1,200.00"
 
     # Clicking the Balance column itself is a no-op.
-    table.horizontalHeader().sectionClicked.emit(EntryTable.COL_BALANCE)
-    assert table.isColumnHidden(EntryTable.COL_BALANCE)
+    table.horizontalHeader().sectionClicked.emit(TransactionTable.COL_BALANCE)
+    assert table.isColumnHidden(TransactionTable.COL_BALANCE)
 
 
 def test_entry_table_sort_keys(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
     header = table.horizontalHeader()
 
     # Name: "Customer payment" sorts before "Office supplies".
-    header.sectionClicked.emit(EntryTable.COL_NAME)
-    assert table.item(0, EntryTable.COL_NAME).text() == "Customer payment"
+    header.sectionClicked.emit(TransactionTable.COL_NAME)
+    assert table.item(0, TransactionTable.COL_NAME).text() == "Customer payment"
 
     # Ref: the entry without a reference sorts first.
-    header.sectionClicked.emit(EntryTable.COL_REF)
-    assert table.item(0, EntryTable.COL_REF).text() == ""
+    header.sectionClicked.emit(TransactionTable.COL_REF)
+    assert table.item(0, TransactionTable.COL_REF).text() == ""
 
     # Status: all entries are unset, so the stable order is unchanged.
-    header.sectionClicked.emit(EntryTable.COL_STATUS)
-    assert table.item(0, EntryTable.COL_DATE).text() == "2026-01-02"
+    header.sectionClicked.emit(TransactionTable.COL_STATUS)
+    assert table.item(0, TransactionTable.COL_DATE).text() == "2026-01-02"
 
     # Memo: the empty memo sorts before the populated ones.
-    header.sectionClicked.emit(EntryTable.COL_MEMO)
-    assert table.item(0, EntryTable.COL_MEMO).text() == ""
+    header.sectionClicked.emit(TransactionTable.COL_MEMO)
+    assert table.item(0, TransactionTable.COL_MEMO).text() == ""
 
 
 def test_entry_table_money_item():
-    item = EntryTable._money_item(Decimal("1234.5"))
+    item = money_item(Decimal("1234.5"))
     assert item.text() == "1,234.50"
     assert item.data(Qt.ItemDataRole.TextAlignmentRole) == int(
         Qt.AlignmentFlag.AlignRight
@@ -263,7 +366,7 @@ def test_entry_table_money_item():
 
 def test_entry_table_paint_event(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
     table.resize(500, 200)
@@ -273,26 +376,26 @@ def test_entry_table_paint_event(qtbot, seeded_db):
 
 def test_entry_table_sort_toggle(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
     header = table.horizontalHeader()
 
-    header.sectionClicked.emit(EntryTable.COL_AMOUNT)
-    assert table.item(0, EntryTable.COL_AMOUNT).text() == "-1,200.00"
+    header.sectionClicked.emit(TransactionTable.COL_AMOUNT)
+    assert table.item(0, TransactionTable.COL_AMOUNT).text() == "-1,200.00"
     # Clicking the same column again flips the direction.
-    header.sectionClicked.emit(EntryTable.COL_AMOUNT)
-    assert table.item(0, EntryTable.COL_AMOUNT).text() == "5,000.00"
+    header.sectionClicked.emit(TransactionTable.COL_AMOUNT)
+    assert table.item(0, TransactionTable.COL_AMOUNT).text() == "5,000.00"
 
 
 def test_entry_table_paint_event_skips_hidden_columns(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
     # Sorting by amount hides the Balance column.
-    table.horizontalHeader().sectionClicked.emit(EntryTable.COL_AMOUNT)
-    assert table.isColumnHidden(EntryTable.COL_BALANCE)
+    table.horizontalHeader().sectionClicked.emit(TransactionTable.COL_AMOUNT)
+    assert table.isColumnHidden(TransactionTable.COL_BALANCE)
     table.resize(500, 200)
     # Painting must skip the hidden column without raising.
     table.paintEvent(QPaintEvent(QRect(0, 0, 500, 200)))
@@ -303,7 +406,7 @@ def test_entry_table_paint_event_skips_hidden_columns(qtbot, seeded_db):
 
 def test_entry_table_entry_at(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     entries = fetch_entries(cash_id)
     table.load_entries(entries)
@@ -316,7 +419,7 @@ def test_entry_table_entry_at(qtbot, seeded_db):
 
 def test_entry_table_context_menu_offers_attachment(qtbot, seeded_db):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     entries = fetch_entries(cash_id)
     table.load_entries(entries)
@@ -327,7 +430,7 @@ def test_entry_table_context_menu_offers_attachment(qtbot, seeded_db):
 
 def test_entry_table_attach_document(qtbot, seeded_db, monkeypatch, tmp_path):
     cash_id = _account_id(seeded_db, "Cash")
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     entries = fetch_entries(cash_id)
     table.load_entries(entries)
@@ -369,13 +472,13 @@ def test_entry_table_attachment_indicator(qtbot, seeded_db):
                 owner_type="Transaction",
             )
         )
-    table = EntryTable()
+    table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
     # The first row's transaction has the attachment.
-    assert table.item(0, EntryTable.COL_ATTACHMENT).text() == "📎"
+    assert table.item(0, TransactionTable.COL_ATTACHMENT).text() == "📎"
     # The second row's transaction has no attachment.
-    assert table.item(1, EntryTable.COL_ATTACHMENT).text() == ""
+    assert table.item(1, TransactionTable.COL_ATTACHMENT).text() == ""
 
 
 # --- Import flow ---
@@ -383,20 +486,20 @@ def test_entry_table_attachment_indicator(qtbot, seeded_db):
 
 def test_statements_import_qfx(qtbot, seeded_db, monkeypatch):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
-    assert table.rowCount() == 5
+    table = container.findChild(TransactionTable)
+    assert table.rowCount() == 10
 
     messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
     _import_button(container).click()
 
     # The 20 sample transactions land in Cash on top of the 5 samples.
-    assert table.rowCount() == 25
+    assert table.rowCount() == 50
     assert ("information", "Imported 20 transactions.") in messages
 
 
 def test_statements_import_reports_skipped_duplicates(qtbot, seeded_db, monkeypatch):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
 
     messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
     _import_button(container).click()
@@ -408,12 +511,12 @@ def test_statements_import_reports_skipped_duplicates(qtbot, seeded_db, monkeypa
         "information",
         "Imported 0 transactions, skipped 20 duplicates.",
     ) in messages
-    assert table.rowCount() == 25
+    assert table.rowCount() == 50
 
 
 def test_statements_import_unsupported_type(qtbot, seeded_db, monkeypatch):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
 
     messages = _patch_import_dialogs(monkeypatch, "notes.txt")
     _import_button(container).click()
@@ -422,7 +525,7 @@ def test_statements_import_unsupported_type(qtbot, seeded_db, monkeypatch):
         level == "warning" and "Unsupported file type" in text
         for level, text in messages
     )
-    assert table.rowCount() == 5
+    assert table.rowCount() == 10
 
 
 def test_statements_import_no_database(qtbot, seeded_db, monkeypatch):
@@ -440,25 +543,25 @@ def test_statements_import_no_database(qtbot, seeded_db, monkeypatch):
 
 def test_statements_import_cancelled(qtbot, seeded_db, monkeypatch):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
     # An empty path means the user cancelled the file picker.
     messages = _patch_import_dialogs(monkeypatch, "")
     _import_button(container).click()
 
     assert messages == []
-    assert table.rowCount() == 5
+    assert table.rowCount() == 10
 
 
 def test_statements_import_qif(qtbot, seeded_db, monkeypatch):
     container, _ = _cash_detail(qtbot, seeded_db)
-    table = container.findChild(EntryTable)
+    table = container.findChild(TransactionTable)
     qif_path = str(
         Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
     )
     messages = _patch_import_dialogs(monkeypatch, qif_path)
     _import_button(container).click()
 
-    assert table.rowCount() == 25
+    assert table.rowCount() == 50
     assert ("information", "Imported 20 transactions.") in messages
 
 

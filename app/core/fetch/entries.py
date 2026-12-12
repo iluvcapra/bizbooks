@@ -7,7 +7,8 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.schema import Entry, Transaction
+from app.core.fetch.accounts import fetch_account_full_names
+from app.core.schema import Account, Entry, Transaction
 from app.core.types import Cents
 
 
@@ -24,6 +25,16 @@ class EntryRow(NamedTuple):
     status: str
     amount: Decimal
     balance: Decimal  # running balance as of this entry, over full history
+    counterparty_display: str  # sub-row text: counterparty, "(Split)", or "(None)"
+    counterparty_tooltip: str | None  # counterparty's full name path, when known
+
+
+class _TransactionLeg(NamedTuple):
+    """One leg of a transaction, as fetched for counterparty computation."""
+
+    entry_id: int
+    account_id: int
+    account_name: str
 
 
 def fetch_entries(
@@ -38,6 +49,11 @@ def fetch_entries(
     those rows are visible. Each row therefore carries the balance as of
     its own date, including entries hidden by the filter. Dates and
     transaction ids come from each entry's transaction.
+
+    Each row also carries the transaction's counterparty for the
+    statements sub-row: the other account's name for a two-leg
+    transaction, "(Split)" for one with more legs, or "(None)" for a
+    single-leg transaction.
     """
     windowed = (
         select(
@@ -79,18 +95,73 @@ def fetch_entries(
         rows = session.execute(
             query.order_by(windowed.c.date, windowed.c.id)
         ).all()
+    counterparties = _counterparties({row.transaction_id for row in rows})
     return [
         EntryRow(
-            entry_id=eid,
-            transaction_id=tid,
-            date=d,
-            name=n,
-            memo=m,
-            reference=r,
-            fitid=f,
-            status=s,
-            amount=a,
-            balance=b,
+            entry_id=row.id,
+            transaction_id=row.transaction_id,
+            date=row.date,
+            name=row.name,
+            memo=row.memo,
+            reference=row.reference,
+            fitid=row.fitid,
+            status=row.status,
+            amount=row.amount,
+            balance=row.running_balance,
+            counterparty_display=counterparties[(row.transaction_id, row.id)][0],
+            counterparty_tooltip=counterparties[(row.transaction_id, row.id)][1],
         )
-        for eid, tid, d, n, m, r, f, s, a, b in rows
+        for row in rows
     ]
+
+
+def _counterparties(
+    transaction_ids: set[int],
+) -> dict[tuple[int, int], tuple[str, str | None]]:
+    """Map each entry to its transaction's counterparty, as (display, tooltip).
+
+    The counterparty depends only on how many legs the transaction has:
+    a single leg has no counterpart ("(None)"), two legs show the other
+    account's name, and more than two legs show "(Split)". The tooltip is
+    the counterparty account's full name path when there is one.
+    """
+    if not transaction_ids:
+        return {}
+    stmt = (
+        select(
+            Entry.transaction_id,
+            Entry.id,
+            Entry.account_id,
+            Account.name,
+        )
+        .join(Account, Entry.account_id == Account.id)
+        .where(Entry.transaction_id.in_(transaction_ids))
+    )
+    with session_scope() as session:
+        rows = session.execute(stmt).all()
+    legs_by_transaction: dict[int, list[_TransactionLeg]] = {}
+    for row in rows:
+        legs_by_transaction.setdefault(row.transaction_id, []).append(
+            _TransactionLeg(
+                entry_id=row.id,
+                account_id=row.account_id,
+                account_name=row.name,
+            )
+        )
+    full_names = fetch_account_full_names()
+    counterparties: dict[tuple[int, int], tuple[str, str | None]] = {}
+    for transaction_id, legs in legs_by_transaction.items():
+        if len(legs) == 1:
+            for leg in legs:
+                counterparties[(transaction_id, leg.entry_id)] = ("(None)", None)
+        elif len(legs) == 2:
+            for leg in legs:
+                other = next(o for o in legs if o.entry_id != leg.entry_id)
+                counterparties[(transaction_id, leg.entry_id)] = (
+                    other.account_name,
+                    full_names.get(other.account_id),
+                )
+        else:
+            for leg in legs:
+                counterparties[(transaction_id, leg.entry_id)] = ("(Split)", None)
+    return counterparties
