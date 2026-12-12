@@ -97,12 +97,15 @@ class Entry(Base):
     memo: Mapped[str | None] = mapped_column(Text)
     fitid: Mapped[str | None] = mapped_column(String(255))
     reference: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(1), default=" ")
 
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     account: Mapped[Account] = relationship(back_populates="entries")
 
     transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id"))
     transaction: Mapped[Transaction] = relationship(back_populates="entries")
+
+    __table_args__ = (CheckConstraint(status.in_([" ", "C", "R"])),)
 
 
 def _transaction_is_balanced_sql(cls):

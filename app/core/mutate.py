@@ -66,3 +66,16 @@ def add_balancing_entry(
             )
         )
     return amount
+
+
+def set_entry_status(entry_id: int, status: str) -> None:
+    """Set an entry's status flag.
+
+    The status is a single character: " " (unset), "C" (cleared), or
+    "R" (reconciled). Raises ValueError if the entry id is unknown.
+    """
+    with session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        if entry is None:
+            raise ValueError(f"Entry {entry_id!r} was not found")
+        entry.status = status

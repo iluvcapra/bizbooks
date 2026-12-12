@@ -17,6 +17,7 @@ class DaybookRow(NamedTuple):
     values."""
 
     transaction_id: int
+    entry_id: int
     date: date
     account_name: str
     account_full_name: str
@@ -24,6 +25,7 @@ class DaybookRow(NamedTuple):
     name: str | None
     memo: str | None
     reference: str | None
+    status: str
     amount: Decimal
 
 
@@ -46,6 +48,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
     query = (
         select(
             Transaction.id,
+            Entry.id,
             Transaction.date,
             Account.name,
             Entry.account_id,
@@ -53,6 +56,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
             Entry.name,
             Entry.memo,
             Entry.reference,
+            Entry.status,
             Entry.amount,
         )
         .join(Transaction, Entry.transaction_id == Transaction.id)
@@ -66,6 +70,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
     return [
         DaybookRow(
             transaction_id=txn_id,
+            entry_id=entry_id,
             date=d,
             account_name=acct,
             account_full_name=full_names.get(acct_id, acct),
@@ -73,7 +78,8 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
             name=n,
             memo=m,
             reference=r,
+            status=s,
             amount=a,
         )
-        for txn_id, d, acct, acct_id, side, n, m, r, a in rows
+        for txn_id, entry_id, d, acct, acct_id, side, n, m, r, s, a in rows
     ]

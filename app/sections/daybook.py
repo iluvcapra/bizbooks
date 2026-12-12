@@ -31,9 +31,15 @@ from app.core.fetch import (
     fetch_accounts,
     fetch_unbalanced_transactions,
 )
-from app.core.mutate import add_balancing_entry
+from app.core.mutate import add_balancing_entry, set_entry_status
 from app.source_item import SourceItem
-from app.util import GRIDLINE_COLOR, money_item
+from app.util import (
+    GRIDLINE_COLOR,
+    STATUS_COLUMN_WIDTH,
+    money_item,
+    status_item,
+    toggle_status,
+)
 from app.windows.new_post_dialog import NewPostDialog
 
 
@@ -50,12 +56,15 @@ class DaybookTable(QTableWidget):
     COL_REF = 1
     COL_NAME = 2
     COL_MEMO = 3
-    COL_AMOUNT = 4
+    COL_STATUS = 4
+    COL_AMOUNT = 5
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setColumnCount(5)
-        self.setHorizontalHeaderLabels(["Date", "Ref", "Name", "Memo", "Amount"])
+        self.setColumnCount(6)
+        self.setHorizontalHeaderLabels(
+            ["Date", "Ref", "Name", "Memo", "C", "Amount"]
+        )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         # Native gridlines are off: Qt cannot recolor them or limit them
@@ -73,6 +82,9 @@ class DaybookTable(QTableWidget):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
         # Ref is fixed and tracks the Date column's width.
         header.setSectionResizeMode(self.COL_REF, QHeaderView.ResizeMode.Fixed)
+        # Status is a narrow fixed column.
+        header.setSectionResizeMode(self.COL_STATUS, QHeaderView.ResizeMode.Fixed)
+        self.setColumnWidth(self.COL_STATUS, STATUS_COLUMN_WIDTH)
         header.sectionResized.connect(self._sync_ref_width)
         header.sectionClicked.connect(self._on_section_clicked)
         self._header = header
@@ -85,6 +97,7 @@ class DaybookTable(QTableWidget):
 
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
+        self.cellClicked.connect(self._on_cell_clicked)
 
     def load_entries(self, rows: Sequence[DaybookRow]) -> None:
         self._rows = list(rows)
@@ -113,6 +126,31 @@ class DaybookTable(QTableWidget):
             else Qt.SortOrder.DescendingOrder
         )
         self._header.setSortIndicator(column, order)
+        self._repaint()
+
+    def _on_cell_clicked(self, row: int, column: int) -> None:
+        """Toggle the status of the entry whose status cell was clicked.
+
+        Clicking alternates " " and "C"; an "R" (reconciled) entry is
+        left unchanged. The sub-row's status cell is a placeholder and
+        carries no entry, so it is ignored.
+        """
+        if column != self.COL_STATUS:
+            return
+        item = self.item(row, self.COL_STATUS)
+        if item is None:
+            return
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(entry, DaybookRow):
+            return
+        new_status = toggle_status(entry.status)
+        if new_status is None:
+            return
+        set_entry_status(entry.entry_id, new_status)
+        for i, current in enumerate(self._rows):
+            if current is entry:
+                self._rows[i] = entry._replace(status=new_status)
+                break
         self._repaint()
 
     def _show_context_menu(self, pos: QPoint) -> None:
@@ -170,6 +208,8 @@ class DaybookTable(QTableWidget):
             return (row.name or "").casefold()
         if self._sort_column == self.COL_REF:
             return (row.reference or "").casefold()
+        if self._sort_column == self.COL_STATUS:
+            return row.status
         return (row.memo or "").casefold()
 
     def _sync_ref_width(self, logical: int, old_size: int, new_size: int) -> None:
@@ -188,6 +228,7 @@ class DaybookTable(QTableWidget):
                 QTableWidgetItem(row.reference or ""),
                 QTableWidgetItem(row.name or ""),
                 QTableWidgetItem(row.memo or ""),
+                status_item(row.status),
                 money_item(row.amount),
             )
             for column, item in enumerate(main_items):
@@ -206,9 +247,14 @@ class DaybookTable(QTableWidget):
             self.setItem(sub, self.COL_NAME, account_item)
             self.setSpan(sub, self.COL_NAME, 1, 2)
             # Empty, unselectable cells so a click anywhere on the sub-row
-            # — including its empty date, ref, and amount cells — never
-            # selects it.
-            for column in (self.COL_DATE, self.COL_REF, self.COL_AMOUNT):
+            # — including its empty date, ref, status, and amount cells —
+            # never selects it.
+            for column in (
+                self.COL_DATE,
+                self.COL_REF,
+                self.COL_STATUS,
+                self.COL_AMOUNT,
+            ):
                 placeholder = QTableWidgetItem()
                 placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
                 self.setItem(sub, column, placeholder)

@@ -14,10 +14,12 @@ from app.core.types import Cents
 class EntryRow(NamedTuple):
     """One entry as plain display values, safe outside a session."""
 
+    entry_id: int
     date: date
     name: str | None
     memo: str | None
     reference: str | None
+    status: str
     amount: Decimal
     balance: Decimal  # running balance as of this entry, over full history
 
@@ -42,6 +44,7 @@ def fetch_entries(
             Entry.name,
             Entry.memo,
             Entry.reference,
+            Entry.status,
             Entry.amount,
             func.sum(Entry.amount)
             .over(order_by=[Transaction.date, Entry.id])
@@ -53,10 +56,12 @@ def fetch_entries(
         .subquery()
     )
     query = select(
+        windowed.c.id,
         windowed.c.date,
         windowed.c.name,
         windowed.c.memo,
         windowed.c.reference,
+        windowed.c.status,
         windowed.c.amount,
         windowed.c.running_balance,
     )
@@ -69,6 +74,15 @@ def fetch_entries(
             query.order_by(windowed.c.date, windowed.c.id)
         ).all()
     return [
-        EntryRow(date=d, name=n, memo=m, reference=r, amount=a, balance=b)
-        for d, n, m, r, a, b in rows
+        EntryRow(
+            entry_id=eid,
+            date=d,
+            name=n,
+            memo=m,
+            reference=r,
+            status=s,
+            amount=a,
+            balance=b,
+        )
+        for eid, d, n, m, r, s, a, b in rows
     ]
