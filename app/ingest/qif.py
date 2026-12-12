@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, Transaction
+from app.ingest.result import ImportResult
 
 
 class QifTransaction(NamedTuple):
@@ -69,13 +70,16 @@ def parse_qif(path: str | Path) -> list[QifTransaction]:
     return transactions
 
 
-def import_qif(path: str | Path, account: Account, db: Database) -> int:
+def import_qif(
+    path: str | Path, account: Account, db: Database
+) -> ImportResult:
     """Import the transactions in a QIF file into the database.
 
     Each parsed transaction becomes a Transaction carrying the date, with
     a single Entry holding the remaining fields, attached to *account*.
     The account must already be persisted in *db*; everything is added in
-    a single session. Returns the number of transactions imported.
+    a single session. QIF carries no FITID, so nothing can be matched as
+    a duplicate; Returns an ImportResult with every transaction imported.
     """
     transactions = parse_qif(path)
     with db.session_scope() as session:
@@ -96,4 +100,4 @@ def import_qif(path: str | Path, account: Account, db: Database) -> int:
             )
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)
-    return len(transactions)
+    return ImportResult(imported=len(transactions), skipped=0)

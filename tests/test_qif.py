@@ -182,8 +182,8 @@ def test_import_qif_persists_entries(tmp_path):
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
 
-    count = import_qif(path, cash, db)
-    assert count == 2
+    result = import_qif(path, cash, db)
+    assert (result.imported, result.skipped) == (2, 0)
 
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
@@ -203,8 +203,8 @@ def test_import_qif_real_file_persists_entries(tmp_path):
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
 
-    count = import_qif(BANK_QIF, cash, db)
-    assert count == 20
+    result = import_qif(BANK_QIF, cash, db)
+    assert (result.imported, result.skipped) == (20, 0)
 
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()

@@ -7,9 +7,11 @@ from typing import NamedTuple
 
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString
+from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, Transaction
+from app.ingest.result import ImportResult
 
 
 class QfxTransaction(NamedTuple):
@@ -78,13 +80,19 @@ def parse_qfx(path: str | Path) -> list[QfxTransaction]:
     return transactions
 
 
-def import_qfx(path: str | Path, account: Account, db: Database) -> int:
+def import_qfx(
+    path: str | Path, account: Account, db: Database
+) -> ImportResult:
     """Import the transactions in a QFX file into the database.
 
     Each parsed transaction becomes a Transaction carrying the date, with
     a single Entry holding the remaining fields, attached to *account*.
-    The account must already be persisted in *db*; everything is added in
-    a single session. Returns the number of transactions imported.
+    Transactions whose FITID is already present on the account — or that
+    repeat a FITID earlier in the same file — are skipped, so re-importing
+    a statement does not duplicate it. Transactions without a FITID cannot
+    be matched and are always imported. The account must already be
+    persisted in *db*; everything is added in a single session. Returns an
+    ImportResult counting what was imported and skipped.
     """
     transactions = parse_qfx(path)
     with db.session_scope() as session:
@@ -95,7 +103,22 @@ def import_qfx(path: str | Path, account: Account, db: Database) -> int:
             raise ValueError(
                 f"Account {account.id!r} was not found in the database"
             )
+        known_fitids = set(
+            session.scalars(
+                select(Entry.fitid).where(
+                    Entry.account_id == target.id,
+                    Entry.fitid.is_not(None),
+                )
+            )
+        )
+        imported = 0
+        skipped = 0
         for txn in transactions:
+            if txn.fitid is not None:
+                if txn.fitid in known_fitids:
+                    skipped += 1
+                    continue
+                known_fitids.add(txn.fitid)
             entry = Entry(
                 amount=txn.amount,
                 name=txn.name,
@@ -106,4 +129,5 @@ def import_qfx(path: str | Path, account: Account, db: Database) -> int:
             )
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)
-    return len(transactions)
+            imported += 1
+    return ImportResult(imported=imported, skipped=skipped)

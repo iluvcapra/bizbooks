@@ -103,8 +103,9 @@ def test_import_qfx_persists_entries(tmp_path):
             select(Account).where(Account.name == "Cash")
         ).one()
 
-    count = import_qfx(BANK_QFX, cash, db)
-    assert count == 20
+    result = import_qfx(BANK_QFX, cash, db)
+    assert result.imported == 20
+    assert result.skipped == 0
 
     with db.session_scope() as session:
         cash = session.scalars(
@@ -124,6 +125,49 @@ def test_import_qfx_persists_entries(tmp_path):
         assert rent.reference == "1042"
         # Imported transactions are marked cleared.
         assert all(e.status == "C" for e in cash.entries)
+
+
+def test_import_qfx_skips_fitids_already_in_database(tmp_path):
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+
+    first = import_qfx(BANK_QFX, cash, db)
+    assert (first.imported, first.skipped) == (20, 0)
+    # Re-importing the same statement adds nothing: every FITID is known.
+    second = import_qfx(BANK_QFX, cash, db)
+    assert (second.imported, second.skipped) == (0, 20)
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        assert len(cash.entries) == 20
+
+
+def test_import_qfx_skips_duplicate_fitids_within_the_file(tmp_path):
+    # A file whose second record repeats the first record's FITID.
+    duplicated = Path(tmp_path / "dup.qfx")
+    duplicated.write_text(
+        BANK_QFX.read_text(encoding="utf-8").replace(
+            "35lhct0j8so00", "3hdsutd88xk00"
+        ),
+        encoding="utf-8",
+    )
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+
+    result = import_qfx(duplicated, cash, db)
+    assert (result.imported, result.skipped) == (19, 1)
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        assert len(cash.entries) == 19
 
 
 def test_import_qfx_rejects_unpersisted_account(tmp_path):

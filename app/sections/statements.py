@@ -336,16 +336,21 @@ class StatementsSourceItem(SourceItem):
                 )
                 return
             try:
-                count = importer(path, account, db)
+                result = importer(path, account, db)
             except (OSError, ValueError, ArithmeticError) as exc:
                 QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
                 return
             reload_entries()
-            QMessageBox.information(
-                container,
-                "Import",
-                f"Imported {count} transaction{'s' if count != 1 else ''}.",
+            message = (
+                f"Imported {result.imported}"
+                f" transaction{'' if result.imported == 1 else 's'}"
             )
+            if result.skipped:
+                message += (
+                    f", skipped {result.skipped}"
+                    f" duplicate{'' if result.skipped == 1 else 's'}"
+                )
+            QMessageBox.information(container, "Import", message + ".")
 
         # Default filter: "All Entries" (no date filters active). Settings
         # saved from an earlier visit take precedence.

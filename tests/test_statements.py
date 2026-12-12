@@ -314,6 +314,23 @@ def test_statements_import_qfx(qtbot, seeded_db, monkeypatch):
     assert ("information", "Imported 20 transactions.") in messages
 
 
+def test_statements_import_reports_skipped_duplicates(qtbot, seeded_db, monkeypatch):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _import_button(container).click()
+    assert ("information", "Imported 20 transactions.") in messages
+
+    # Importing the same file again skips every transaction as a duplicate.
+    _import_button(container).click()
+    assert (
+        "information",
+        "Imported 0 transactions, skipped 20 duplicates.",
+    ) in messages
+    assert table.rowCount() == 25
+
+
 def test_statements_import_unsupported_type(qtbot, seeded_db, monkeypatch):
     container, _ = _cash_detail(qtbot, seeded_db)
     table = container.findChild(EntryTable)
