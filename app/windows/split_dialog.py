@@ -29,7 +29,7 @@ class SplitDialog(QDialog):
         self, entries: Sequence[DaybookRow], parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("New Split Transaction")
+        self.setWindowTitle("Split Transaction")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         self._entries: list[DaybookRow] = list(entries)
