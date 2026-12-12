@@ -25,16 +25,16 @@ from app.core.database import default_database
 from app.core.fetch import DaybookRow, fetch_accounts
 from app.core.mutate import SplitLeg, add_split_entries
 from app.core.types import AccountSide
-from app.util import money_item
 
 
 @dataclass
 class _SplitLeg:
     """A split row the user adds by hand, edited in place in the table.
 
-    Unlike a DaybookRow, a leg has no database identity yet, its account
-    comes from the chart popup, and its amount is typed straight onto the
-    ledger scale: debits positive, credits negative.
+    Unlike a DaybookRow, a leg has no database identity yet and its
+    account comes from the chart popup. Its amount rides the ledger
+    scale — positive debits, negative credits — and shows in the
+    Debit/Credit column pair.
     """
 
     date: date
@@ -46,13 +46,50 @@ class _SplitLeg:
     account_id: int | None = None
 
 
-# Table columns 1-4 map onto the leg's fields.
-_LEG_TEXT_FIELDS = {1: "reference", 2: "account_name", 3: "name", 4: "memo"}
+# Table columns.
+_DATE_COLUMN = 0
+_REF_COLUMN = 1
+_ACCOUNT_COLUMN = 2
+_NAME_COLUMN = 3
+_MEMO_COLUMN = 4
+_DEBIT_COLUMN = 5
+_CREDIT_COLUMN = 6
+_COLUMN_COUNT = 7
+
+# The text columns map onto the leg's fields.
+_LEG_TEXT_FIELDS = {
+    _REF_COLUMN: "reference",
+    _ACCOUNT_COLUMN: "account_name",
+    _NAME_COLUMN: "name",
+    _MEMO_COLUMN: "memo",
+}
 
 
 def _readonly(item: QTableWidgetItem) -> QTableWidgetItem:
     """Lock an item against editing; only added rows are editable."""
     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+    return item
+
+
+def _money_pair(amount: Decimal) -> tuple[str, str]:
+    """Split a ledger-scale amount into (debit, credit) display strings.
+
+    Debits show positive, credits their magnitude; a zero amount shows
+    in neither column.
+    """
+    if amount > 0:
+        return f"{amount:,.2f}", ""
+    if amount < 0:
+        return "", f"{-amount:,.2f}"
+    return "", ""
+
+
+def _money_cell(text: str) -> QTableWidgetItem:
+    """A right-aligned currency cell; empty text leaves it blank."""
+    item = QTableWidgetItem(text)
+    item.setData(
+        Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
+    )
     return item
 
 
@@ -71,9 +108,9 @@ class SplitDialog(QDialog):
         self._repainting = False
 
         layout = QVBoxLayout(self)
-        table = QTableWidget(len(self._entries), 6, self)
+        table = QTableWidget(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
-            ["Date", "Ref", "Account", "Name", "Memo", "Amount"]
+            ["Date", "Ref", "Account", "Name", "Memo", "Debit", "Credit"]
         )
         # Editing is allowed at the view level; individual items decide
         # whether they accept it (daybook rows opt out in _repaint).
@@ -86,11 +123,16 @@ class SplitDialog(QDialog):
         self._table = table
 
         header = table.horizontalHeader()
-        for column in (0, 2, 5):
+        for column in (
+            _DATE_COLUMN,
+            _ACCOUNT_COLUMN,
+            _DEBIT_COLUMN,
+            _CREDIT_COLUMN,
+        ):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
-        for column in (3, 4):
+        for column in (_NAME_COLUMN, _MEMO_COLUMN):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
 
         layout.addWidget(table)
@@ -131,45 +173,76 @@ class SplitDialog(QDialog):
         self._repaint()
         self._update_totals()
 
-        self.resize(640, 360)
+        self.resize(760, 360)
 
     def _repaint(self) -> None:
         table = self._table
+        amounts = self._ledger_amounts()
         self._repainting = True
         try:
             table.setRowCount(len(self._entries) + len(self._added_legs))
             for i, entry in enumerate(self._entries):
                 table.setItem(
-                    i, 0, _readonly(QTableWidgetItem(entry.date.isoformat()))
+                    i,
+                    _DATE_COLUMN,
+                    _readonly(QTableWidgetItem(entry.date.isoformat())),
                 )
                 table.setItem(
-                    i, 1, _readonly(QTableWidgetItem(entry.reference or ""))
+                    i,
+                    _REF_COLUMN,
+                    _readonly(QTableWidgetItem(entry.reference or "")),
                 )
                 # Show the short account name; the full path goes on a
                 # hover tooltip, mirroring the daybook table.
-                account_item = _readonly(QTableWidgetItem(entry.account_name))
+                account_item = _readonly(
+                    QTableWidgetItem(entry.account_name)
+                )
                 account_item.setToolTip(entry.account_full_name)
-                table.setItem(i, 2, account_item)
+                table.setItem(i, _ACCOUNT_COLUMN, account_item)
                 table.setItem(
-                    i, 3, _readonly(QTableWidgetItem(entry.name or ""))
+                    i,
+                    _NAME_COLUMN,
+                    _readonly(QTableWidgetItem(entry.name or "")),
                 )
                 table.setItem(
-                    i, 4, _readonly(QTableWidgetItem(entry.memo or ""))
+                    i,
+                    _MEMO_COLUMN,
+                    _readonly(QTableWidgetItem(entry.memo or "")),
                 )
-                table.setItem(i, 5, _readonly(money_item(entry.amount)))
+                debit_text, credit_text = _money_pair(amounts[i])
+                table.setItem(
+                    i, _DEBIT_COLUMN, _readonly(_money_cell(debit_text))
+                )
+                table.setItem(
+                    i, _CREDIT_COLUMN, _readonly(_money_cell(credit_text))
+                )
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
-                table.setItem(i, 0, QTableWidgetItem(leg.date.isoformat()))
-                table.setItem(i, 1, QTableWidgetItem(leg.reference))
+                table.setItem(
+                    i, _DATE_COLUMN, QTableWidgetItem(leg.date.isoformat())
+                )
+                table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
                 # Accounts come from the chart popup, not free typing.
                 account_item = _readonly(QTableWidgetItem(leg.account_name))
                 account_item.setToolTip("Double-click to choose an account")
-                table.setItem(i, 2, account_item)
-                table.setItem(i, 3, QTableWidgetItem(leg.name))
-                table.setItem(i, 4, QTableWidgetItem(leg.memo))
-                table.setItem(i, 5, money_item(leg.amount))
+                table.setItem(i, _ACCOUNT_COLUMN, account_item)
+                table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
+                table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
+                debit_text, credit_text = _money_pair(amounts[i])
+                table.setItem(i, _DEBIT_COLUMN, _money_cell(debit_text))
+                table.setItem(i, _CREDIT_COLUMN, _money_cell(credit_text))
         finally:
             self._repainting = False
+
+    def _ledger_amounts(self) -> list[Decimal]:
+        """Every row's amount on the debit-positive ledger scale."""
+        amounts = [
+            entry.amount if entry.side == AccountSide.DEBIT else -entry.amount
+            for entry in self._entries
+        ]
+        # Added legs carry their ledger-scale amount directly.
+        amounts.extend(leg.amount for leg in self._added_legs)
+        return amounts
 
     def _update_totals(self) -> None:
         # An entry's amount is signed relative to its account's natural
@@ -177,12 +250,7 @@ class SplitDialog(QDialog):
         # every leg on one scale (debits positive, credits negative);
         # equal totals mean the selection balances, flagged green, while
         # mismatched totals are shown in red.
-        ledger_amounts = [
-            entry.amount if entry.side == AccountSide.DEBIT else -entry.amount
-            for entry in self._entries
-        ]
-        # Added legs are typed already signed on the ledger scale.
-        ledger_amounts.extend(leg.amount for leg in self._added_legs)
+        ledger_amounts = self._ledger_amounts()
         total_debits = sum((a for a in ledger_amounts if a > 0), Decimal(0))
         total_credits = sum((-a for a in ledger_amounts if a < 0), Decimal(0))
         balanced = total_debits == total_credits
@@ -200,8 +268,17 @@ class SplitDialog(QDialog):
             bool(self._entries or self._added_legs) and balanced
         )
 
+    def _balance_amount(self) -> Decimal:
+        """The ledger-scale amount that would balance the table now."""
+        amount = -sum(self._ledger_amounts(), Decimal(0))
+        # Negating a zero sum would yield a negative zero, which renders
+        # as "-0.00".
+        return amount if amount else Decimal(0)
+
     def _add_split_row(self) -> None:
-        self._added_legs.append(_SplitLeg(date=date.today()))
+        self._added_legs.append(
+            _SplitLeg(date=date.today(), amount=self._balance_amount())
+        )
         self._repaint()
         self._update_totals()
         self._table.selectRow(len(self._entries) + len(self._added_legs) - 1)
@@ -209,7 +286,7 @@ class SplitDialog(QDialog):
     def _on_cell_double_clicked(self, row: int, column: int) -> None:
         # Only an added row's Account cell opens the chart popup; the
         # daybook rows' accounts are fixed.
-        if column == 2 and row >= len(self._entries):
+        if column == _ACCOUNT_COLUMN and row >= len(self._entries):
             self._open_account_menu(row - len(self._entries))
 
     def _account_menu(self, leg_index: int) -> QMenu:
@@ -227,7 +304,9 @@ class SplitDialog(QDialog):
     def _open_account_menu(self, leg_index: int) -> None:
         menu = self._account_menu(leg_index)
         row = len(self._entries) + leg_index
-        rect = self._table.visualRect(self._table.model().index(row, 2))
+        rect = self._table.visualRect(
+            self._table.model().index(row, _ACCOUNT_COLUMN)
+        )
         menu.exec(self._table.viewport().mapToGlobal(rect.bottomLeft()))
 
     def _assign_account(
@@ -238,11 +317,9 @@ class SplitDialog(QDialog):
         # fetch_accounts indents by depth for the menu; the cell shows
         # the bare name.
         leg.account_name = display_name.strip()
-        item = self._table.item(len(self._entries) + leg_index, 2)
+        item = self._table.item(len(self._entries) + leg_index, _ACCOUNT_COLUMN)
         if item is not None:
-            self._repainting = True
-            item.setText(leg.account_name)
-            self._repainting = False
+            self._set_cell_text(item, leg.account_name)
 
     def _post_split(self) -> None:
         """Book the added legs onto the selected transaction."""
@@ -303,31 +380,61 @@ class SplitDialog(QDialog):
         if item is None:
             return
         text = item.text().strip()
-        try:
-            if column == 0:
+        if column == _DATE_COLUMN:
+            try:
                 leg.date = date.fromisoformat(text)
-            elif column == 5:
-                leg.amount = Decimal(text.replace(",", "").lstrip("$"))
-            else:
-                setattr(leg, _LEG_TEXT_FIELDS[column], text)
-        except (ValueError, InvalidOperation):
-            self._restore_cell(leg, row, column)
-            return
+            except ValueError:
+                self._restore_cell(leg, row, column)
+                return
+        elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
+            try:
+                amount = Decimal(text.replace(",", "").lstrip("$"))
+            except InvalidOperation:
+                self._restore_cell(leg, row, column)
+                return
+            # The column picks the side, so a negative magnitude does
+            # not belong in either one.
+            if amount < 0:
+                self._restore_cell(leg, row, column)
+                return
+            leg.amount = amount if column == _DEBIT_COLUMN else -amount
+            # Re-render the pair: the edited column takes the formatted
+            # magnitude and the other one clears.
+            self._render_money_cells(row, leg)
+        else:
+            setattr(leg, _LEG_TEXT_FIELDS[column], text)
         self._update_totals()
+
+    def _render_money_cells(self, row: int, leg: _SplitLeg) -> None:
+        """Write the leg's amount into its Debit/Credit cell pair."""
+        debit_text, credit_text = _money_pair(leg.amount)
+        table = self._table
+        for column, text in (
+            (_DEBIT_COLUMN, debit_text),
+            (_CREDIT_COLUMN, credit_text),
+        ):
+            item = table.item(row, column)
+            if item is not None:
+                self._set_cell_text(item, text)
+
+    def _set_cell_text(self, item: QTableWidgetItem, text: str) -> None:
+        """Write cell text without echoing back through cellChanged."""
+        self._repainting = True
+        item.setText(text)
+        self._repainting = False
 
     def _restore_cell(self, leg: _SplitLeg, row: int, column: int) -> None:
         """Snap an invalid edit back to the leg's last valid value."""
-        if column == 0:
+        if column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
+            self._render_money_cells(row, leg)
+            return
+        if column == _DATE_COLUMN:
             text = leg.date.isoformat()
-        elif column == 5:
-            text = f"{leg.amount:,.2f}"
         else:
             text = getattr(leg, _LEG_TEXT_FIELDS[column])
-        self._repainting = True
         item = self._table.item(row, column)
         if item is not None:
-            item.setText(text)
-        self._repainting = False
+            self._set_cell_text(item, text)
 
     def _remove_selected(self) -> None:
         rows = sorted(
