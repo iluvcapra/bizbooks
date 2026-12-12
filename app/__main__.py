@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QApplication
 
 from app.core.database import initialize
 from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.main_window import (
+from app.windows.main_window import (
     MainWindow,
     prompt_for_database,
     prompt_for_new_database,

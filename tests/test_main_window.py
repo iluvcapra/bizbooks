@@ -8,15 +8,15 @@ from sqlalchemy import select
 
 from app.core.database import session_scope
 from app.core.schema import Account
-from app.main_window import (
+from app.sections.chart_of_accounts import ChartOfAccountsItem
+from app.sections.statements import StatementsSourceItem
+from app.windows.main_window import (
     MainWindow,
     _ensure_document_extension,
     prompt_for_database,
     prompt_for_new_database,
     prompt_for_startup_choice,
 )
-from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.statements import StatementsSourceItem
 
 
 def test_main_window_builds_with_all_sources(qtbot, initialized_db):
@@ -86,7 +86,7 @@ def test_prompt_for_new_database_appends_extension(monkeypatch):
         def getSaveFileName(*args, **kwargs):
             return ("/tmp/ledger", "")
 
-    monkeypatch.setattr("app.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_new_database() == "/tmp/ledger.books"
 
 
@@ -96,7 +96,7 @@ def test_prompt_for_new_database_cancelled(monkeypatch):
         def getSaveFileName(*args, **kwargs):
             return ("", "")
 
-    monkeypatch.setattr("app.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_new_database() is None
 
 
@@ -106,7 +106,7 @@ def test_prompt_for_database_returns_path(monkeypatch):
         def getOpenFileName(*args, **kwargs):
             return ("/tmp/ledger.books", "")
 
-    monkeypatch.setattr("app.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_database() == "/tmp/ledger.books"
 
 
@@ -116,7 +116,7 @@ def test_prompt_for_database_cancelled(monkeypatch):
         def getOpenFileName(*args, **kwargs):
             return ("", "")
 
-    monkeypatch.setattr("app.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_database() is None
 
 
@@ -178,7 +178,7 @@ def test_on_new_database_activates_document(
 
     path = tmp_path / "ledger.books"
     monkeypatch.setattr(
-        "app.main_window.prompt_for_new_database", lambda parent=None: str(path)
+        "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
     )
     window._on_new_database()
 
@@ -190,7 +190,7 @@ def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
     window = MainWindow()
     qtbot.addWidget(window)
     monkeypatch.setattr(
-        "app.main_window.prompt_for_new_database", lambda parent=None: None
+        "app.windows.main_window.prompt_for_new_database", lambda parent=None: None
     )
     window._on_new_database()
     assert window.windowTitle() == "Qt Test"
@@ -204,7 +204,7 @@ def test_on_open_database_activates_document(
 
     path = tmp_path / "existing.books"
     monkeypatch.setattr(
-        "app.main_window.prompt_for_database", lambda parent=None: str(path)
+        "app.windows.main_window.prompt_for_database", lambda parent=None: str(path)
     )
     window._on_open_database()
 
@@ -216,7 +216,7 @@ def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
     window = MainWindow()
     qtbot.addWidget(window)
     monkeypatch.setattr(
-        "app.main_window.prompt_for_database", lambda parent=None: None
+        "app.windows.main_window.prompt_for_database", lambda parent=None: None
     )
     window._on_open_database()
     assert window.windowTitle() == "Qt Test"

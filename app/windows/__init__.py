@@ -1,3 +1,3 @@
-"""Modal windows shown on top of the main window."""
+"""Application windows and dialogs."""
 
 from __future__ import annotations
