@@ -207,10 +207,10 @@ class StatementsSourceItem(SourceItem):
                 f"Imported {result.imported}"
                 f" transaction{'' if result.imported == 1 else 's'}"
             )
-            if result.skipped:
+            if result.matched:
                 message += (
-                    f", skipped {result.skipped}"
-                    f" duplicate{'' if result.skipped == 1 else 's'}"
+                    f", matched {result.matched}"
+                    f" duplicate{'' if result.matched == 1 else 's'}"
                 )
             QMessageBox.information(container, "Import", message + ".")
 

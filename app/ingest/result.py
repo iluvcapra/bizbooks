@@ -7,9 +7,9 @@ class ImportResult(NamedTuple):
     """The outcome of importing one file.
 
     ``imported`` counts the transactions added to the database;
-    ``skipped`` counts those deliberately left out, such as duplicates
-    matched by FITID.
+    ``matched`` counts those left out because they matched an existing
+    transaction, such as duplicates by FITID.
     """
 
     imported: int
-    skipped: int
+    matched: int

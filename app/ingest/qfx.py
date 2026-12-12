@@ -88,11 +88,12 @@ def import_qfx(
     Each parsed transaction becomes a Transaction carrying the date, with
     a single Entry holding the remaining fields, attached to *account*.
     Transactions whose FITID is already present on the account — or that
-    repeat a FITID earlier in the same file — are skipped, so re-importing
-    a statement does not duplicate it. Transactions without a FITID cannot
-    be matched and are always imported. The account must already be
-    persisted in *db*; everything is added in a single session. Returns an
-    ImportResult counting what was imported and skipped.
+    repeat a FITID earlier in the same file — match an existing transaction
+    and are left out, so re-importing a statement does not duplicate it.
+    Transactions without a FITID cannot be matched and are always imported.
+    The account must already be persisted in *db*; everything is added in a
+    single session. Returns an ImportResult counting what was imported and
+    matched.
     """
     transactions = parse_qfx(path)
     with db.session_scope() as session:
@@ -112,11 +113,11 @@ def import_qfx(
             )
         )
         imported = 0
-        skipped = 0
+        matched = 0
         for txn in transactions:
             if txn.fitid is not None:
                 if txn.fitid in known_fitids:
-                    skipped += 1
+                    matched += 1
                     continue
                 known_fitids.add(txn.fitid)
             entry = Entry(
@@ -130,4 +131,4 @@ def import_qfx(
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)
             imported += 1
-    return ImportResult(imported=imported, skipped=skipped)
+    return ImportResult(imported=imported, matched=matched)

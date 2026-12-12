@@ -105,7 +105,7 @@ def test_import_qfx_persists_entries(tmp_path):
 
     result = import_qfx(BANK_QFX, cash, db)
     assert result.imported == 20
-    assert result.skipped == 0
+    assert result.matched == 0
 
     with db.session_scope() as session:
         cash = session.scalars(
@@ -135,10 +135,10 @@ def test_import_qfx_skips_fitids_already_in_database(tmp_path):
         ).one()
 
     first = import_qfx(BANK_QFX, cash, db)
-    assert (first.imported, first.skipped) == (20, 0)
+    assert (first.imported, first.matched) == (20, 0)
     # Re-importing the same statement adds nothing: every FITID is known.
     second = import_qfx(BANK_QFX, cash, db)
-    assert (second.imported, second.skipped) == (0, 20)
+    assert (second.imported, second.matched) == (0, 20)
     with db.session_scope() as session:
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
@@ -162,7 +162,7 @@ def test_import_qfx_skips_duplicate_fitids_within_the_file(tmp_path):
         ).one()
 
     result = import_qfx(duplicated, cash, db)
-    assert (result.imported, result.skipped) == (19, 1)
+    assert (result.imported, result.matched) == (19, 1)
     with db.session_scope() as session:
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
