@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
 
 from app.core.database import default_database, session_scope
 from app.core.fetch import EntryRow, fetch_accounts, fetch_entries
-from app.core.mutate import set_entry_status
 from app.core.schema import Account
 from app.ingest.qfx import import_qfx
 from app.ingest.qif import import_qif
@@ -37,13 +36,13 @@ from app.source_item import SourceItem
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
+    StatusToggleMixin,
     qdate_to_date,
     status_item,
-    toggle_status,
 )
 
 
-class EntryTable(QTableWidget):
+class EntryTable(StatusToggleMixin, QTableWidget):
     """Sortable table of account entries.
 
     Sorting is manual rather than built-in so the Balance column can
@@ -114,30 +113,6 @@ class EntryTable(QTableWidget):
             else Qt.SortOrder.DescendingOrder
         )
         self._header.setSortIndicator(column, order)
-        self._repaint()
-
-    def _on_cell_clicked(self, row: int, column: int) -> None:
-        """Toggle the status of the entry whose status cell was clicked.
-
-        Clicking alternates " " and "C"; an "R" (reconciled) entry is
-        left unchanged.
-        """
-        if column != self.COL_STATUS:
-            return
-        item = self.item(row, self.COL_STATUS)
-        if item is None:
-            return
-        entry = item.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(entry, EntryRow):
-            return
-        new_status = toggle_status(entry.status)
-        if new_status is None:
-            return
-        set_entry_status(entry.entry_id, new_status)
-        for i, current in enumerate(self._rows):
-            if current is entry:
-                self._rows[i] = entry._replace(status=new_status)
-                break
         self._repaint()
 
     def _sort_key(self, row: EntryRow) -> date | Decimal | str:

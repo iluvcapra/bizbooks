@@ -31,19 +31,19 @@ from app.core.fetch import (
     fetch_accounts,
     fetch_unbalanced_transactions,
 )
-from app.core.mutate import add_balancing_entry, set_entry_status
+from app.core.mutate import add_balancing_entry
 from app.source_item import SourceItem
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
+    StatusToggleMixin,
     money_item,
     status_item,
-    toggle_status,
 )
 from app.windows.new_post_dialog import NewPostDialog
 
 
-class DaybookTable(QTableWidget):
+class DaybookTable(StatusToggleMixin, QTableWidget):
     """Table of entries belonging to transactions that are not yet balanced.
 
     Each entry occupies two rows: the main row carries the date, name,
@@ -126,31 +126,6 @@ class DaybookTable(QTableWidget):
             else Qt.SortOrder.DescendingOrder
         )
         self._header.setSortIndicator(column, order)
-        self._repaint()
-
-    def _on_cell_clicked(self, row: int, column: int) -> None:
-        """Toggle the status of the entry whose status cell was clicked.
-
-        Clicking alternates " " and "C"; an "R" (reconciled) entry is
-        left unchanged. The sub-row's status cell is a placeholder and
-        carries no entry, so it is ignored.
-        """
-        if column != self.COL_STATUS:
-            return
-        item = self.item(row, self.COL_STATUS)
-        if item is None:
-            return
-        entry = item.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(entry, DaybookRow):
-            return
-        new_status = toggle_status(entry.status)
-        if new_status is None:
-            return
-        set_entry_status(entry.entry_id, new_status)
-        for i, current in enumerate(self._rows):
-            if current is entry:
-                self._rows[i] = entry._replace(status=new_status)
-                break
         self._repaint()
 
     def _show_context_menu(self, pos: QPoint) -> None:
