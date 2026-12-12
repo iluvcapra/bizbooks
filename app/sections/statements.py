@@ -347,8 +347,8 @@ class StatementsSourceItem(SourceItem):
                 f"Imported {count} transaction{'s' if count != 1 else ''}.",
             )
 
-        # Default filter: this month to date, active. Settings saved from
-        # an earlier visit take precedence.
+        # Default filter: "All Entries" (no date filters active). Settings
+        # saved from an earlier visit take precedence.
         today = QDate.currentDate()
         first_of_month = QDate(today.year(), today.month(), 1)
         last_of_month = first_of_month.addMonths(1).addDays(-1)
@@ -359,10 +359,8 @@ class StatementsSourceItem(SourceItem):
             start_check.setChecked(saved.start_active)
             end_check.setChecked(saved.end_active)
         else:
-            start_edit.setDate(first_of_month)
-            end_edit.setDate(today)
-            start_check.setChecked(True)
-            end_check.setChecked(True)
+            start_check.setChecked(False)
+            end_check.setChecked(False)
 
         range_menu.addAction("All Entries", lambda: apply_range(None, None))
         range_menu.addAction(

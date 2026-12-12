@@ -105,6 +105,10 @@ class ChartOfAccountsItem(SourceItem):
             lambda pos: self._show_context_menu(tree, pos)
         )
 
+        # Double-clicking an account opens its statement, matching the
+        # "View statement" context-menu action.
+        tree.itemDoubleClicked.connect(self._on_item_double_clicked)
+
         # Create a main container widget to hold the tree and the button.
         container = QWidget()
         # Use a vertical layout for the container.
@@ -134,6 +138,13 @@ class ChartOfAccountsItem(SourceItem):
         return container
 
         
+    def _on_item_double_clicked(
+        self, item: QTreeWidgetItem, _column: int
+    ) -> None:
+        """Treat a double-click on an account row as "View statement"."""
+        account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+        self._request_statement(account_id)
+
     def _show_context_menu(self, tree: ChartOfAccountsTree, pos: QPoint) -> None:
         """Show the per-account context menu at a viewport position."""
         item = tree.itemAt(pos)
