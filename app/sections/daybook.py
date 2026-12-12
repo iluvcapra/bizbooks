@@ -5,7 +5,14 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QFont, QPalette
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPaintEvent,
+    QPalette,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -26,7 +33,7 @@ from app.core.fetch import (
 )
 from app.core.mutate import add_balancing_entry
 from app.source_item import SourceItem
-from app.util import money_item
+from app.util import GRIDLINE_COLOR, money_item
 from app.windows.new_post_dialog import NewPostDialog
 
 
@@ -51,6 +58,10 @@ class DaybookTable(QTableWidget):
         self.setHorizontalHeaderLabels(["Date", "Ref", "Name", "Memo", "Amount"])
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        # Native gridlines are off: Qt cannot recolor them or limit them
+        # to vertical lines, so paintEvent draws light separators itself.
+        self.setShowGrid(False)
+        self.setAlternatingRowColors(True)
         self.verticalHeader().setVisible(False)
 
         header = self.horizontalHeader()
@@ -202,6 +213,18 @@ class DaybookTable(QTableWidget):
                 placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
                 self.setItem(sub, column, placeholder)
         self.setColumnWidth(self.COL_REF, self.sizeHintForColumn(self.COL_DATE))
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Draw light vertical separators between the columns."""
+        super().paintEvent(event)
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(QColor(GRIDLINE_COLOR)))
+        bottom = self.viewport().height()
+        for column in range(1, self.columnCount()):
+            if self.isColumnHidden(column):
+                continue
+            x = self.columnViewportPosition(column)
+            painter.drawLine(x, 0, x, bottom)
 
     def _subtle_font(self) -> QFont:
         font = self.font()

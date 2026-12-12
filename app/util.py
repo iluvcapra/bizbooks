@@ -13,6 +13,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+# Light gray for the tables' vertical column separators.
+GRIDLINE_COLOR = "#dcdcdc"
+
 
 def qdate_to_date(qdate: QDate) -> date:
     """Convert a QDate to a datetime.date.

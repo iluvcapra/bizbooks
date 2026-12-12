@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -32,7 +33,7 @@ from app.core.schema import Account
 from app.ingest.qfx import import_qfx
 from app.ingest.qif import import_qif
 from app.source_item import SourceItem
-from app.util import qdate_to_date
+from app.util import GRIDLINE_COLOR, qdate_to_date
 
 
 class EntryTable(QTableWidget):
@@ -61,6 +62,10 @@ class EntryTable(QTableWidget):
         self.setSortingEnabled(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        # Native gridlines are off: Qt cannot recolor them or limit them
+        # to vertical lines, so paintEvent draws light separators itself.
+        self.setShowGrid(False)
+        self.setAlternatingRowColors(True)
 
         header = self.horizontalHeader()
         for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_BALANCE):
@@ -130,6 +135,18 @@ class EntryTable(QTableWidget):
             if show_totals:
                 self.setItem(i, self.COL_BALANCE, self._money_item(row.balance))
         self.setColumnWidth(self.COL_REF, self.sizeHintForColumn(self.COL_DATE))
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Draw light vertical separators between the columns."""
+        super().paintEvent(event)
+        painter = QPainter(self.viewport())
+        painter.setPen(QPen(QColor(GRIDLINE_COLOR)))
+        bottom = self.viewport().height()
+        for column in range(1, self.columnCount()):
+            if self.isColumnHidden(column):
+                continue
+            x = self.columnViewportPosition(column)
+            painter.drawLine(x, 0, x, bottom)
 
     @staticmethod
     def _money_item(amount: Decimal) -> QTableWidgetItem:
