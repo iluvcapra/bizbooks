@@ -11,8 +11,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import DaybookRow, fetch_unbalanced_transactions
-from app.source_item import SourceItem
-from app.transaction_table import TransactionTable
+from app.views.source_item import SourceItem
+from app.views.transaction_table import TransactionTable
 from app.windows.split_dialog import SplitDialog
 
 

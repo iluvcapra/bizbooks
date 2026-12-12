@@ -24,9 +24,9 @@ from app.core.fetch import fetch_accounts, fetch_entries
 from app.core.schema import Account
 from app.ingest.qfx import import_qfx
 from app.ingest.qif import import_qif
-from app.source_item import SourceItem
-from app.transaction_table import TransactionTable
 from app.util import qdate_to_date
+from app.views.source_item import SourceItem
+from app.views.transaction_table import TransactionTable
 
 
 class _ViewSettings(NamedTuple):

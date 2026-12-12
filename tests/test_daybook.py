@@ -17,7 +17,7 @@ from app.core.fetch import fetch_unbalanced_transactions
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide
 from app.sections.daybook import DaybookSourceItem
-from app.transaction_table import TransactionTable
+from app.views.transaction_table import TransactionTable
 
 
 @pytest.fixture

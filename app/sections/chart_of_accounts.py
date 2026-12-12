@@ -18,8 +18,8 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import fetch_account_rows
 from app.core.types import AccountSide
-from app.source_item import SourceItem
 from app.util import show_wip_dialog
+from app.views.source_item import SourceItem
 
 # Marker glyph and color shown per account side.
 _SIDE_MARKERS: dict[AccountSide, tuple[str, QColor]] = {

@@ -25,8 +25,8 @@ from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide
 from app.sections.statements import StatementsSourceItem
-from app.transaction_table import TransactionTable
 from app.util import money_item
+from app.views.transaction_table import TransactionTable
 
 QFX_PATH = str(Path(__file__).parent / "test_files" / "sample-bank-statement.qfx")
 

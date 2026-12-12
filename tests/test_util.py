@@ -1,0 +1,320 @@
+# pyright: reportOptionalMemberAccess=false
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QWidget,
+)
+from sqlalchemy import select
+
+from app.core.database import initialize
+from app.core.fetch import fetch_unbalanced_transactions
+from app.core.schema import Account, Attachment, Entry, Transaction
+from app.core.types import AccountSide
+from app.util import show_wip_dialog, toggle_status
+from app.views.transaction_table import TransactionTable
+
+
+@pytest.fixture
+def util_db(tmp_path):
+    """A default database with two unbalanced transactions.
+
+    The Jan 2 revenue credit is unset and carries an attachment; the
+    Feb 1 cash debit is reconciled ("R") and locked against toggling.
+    """
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        session.add(
+            Transaction(
+                date=date(2026, 1, 2),
+                entries=[
+                    Entry(
+                        amount=Decimal("5000.00"),
+                        account=revenue,
+                        name="Consulting invoice",
+                    )
+                ],
+            )
+        )
+        session.add(
+            Transaction(
+                date=date(2026, 2, 1),
+                entries=[
+                    Entry(
+                        amount=Decimal("-89.99"),
+                        account=cash,
+                        name="Office supplies",
+                        status="R",
+                    )
+                ],
+            )
+        )
+    # Attach a document to the oldest (Jan 2) transaction.
+    rows = fetch_unbalanced_transactions()
+    with db.session_scope() as session:
+        session.add(
+            Attachment(
+                title="receipt.pdf",
+                content=b"%PDF-1.4 fake",
+                mime_type="application/pdf",
+                owner_id=rows[0].transaction_id,
+                owner_type="Transaction",
+            )
+        )
+    return db
+
+
+def _table(qtbot, rows):
+    table = TransactionTable()
+    qtbot.addWidget(table)
+    table.load_entries(rows)
+    return table
+
+
+def _patch_file_dialog(monkeypatch, path):
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (path, "")
+
+    monkeypatch.setattr("app.util.QFileDialog", FakeFileDialog)
+
+
+def _patch_message_box(monkeypatch):
+    """Stub QMessageBox.warning; return the list that collects the texts."""
+    messages = []
+
+    class FakeMessageBox:
+        @staticmethod
+        def warning(parent, title, text, *args, **kwargs):
+            messages.append(text)
+
+    monkeypatch.setattr("app.util.QMessageBox", FakeMessageBox)
+    return messages
+
+
+def _patch_desktop_services(monkeypatch):
+    """Stub QDesktopServices.openUrl; return the list that collects URLs."""
+    opened = []
+
+    class FakeDesktopServices:
+        @staticmethod
+        def openUrl(url):
+            opened.append(url)
+
+    monkeypatch.setattr("app.util.QDesktopServices", FakeDesktopServices)
+    return opened
+
+
+# --- toggle_status ---
+
+
+def test_toggle_status_locks_reconciled():
+    assert toggle_status("R") is None
+
+
+def test_toggle_status_alternates_unset_and_cleared():
+    assert toggle_status(" ") == "C"
+    assert toggle_status("C") == " "
+
+
+# --- StatusToggleMixin._on_cell_clicked ---
+
+
+def test_status_click_ignores_other_columns(qtbot, util_db):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    table._on_cell_clicked(0, TransactionTable.COL_DATE)
+    assert table.item(0, TransactionTable.COL_STATUS).text() == " "
+
+
+def test_status_click_ignores_cell_without_item(qtbot):
+    table = TransactionTable()
+    qtbot.addWidget(table)
+    # No rows are loaded, so the status cell holds no item at all.
+    table._on_cell_clicked(0, TransactionTable.COL_STATUS)
+
+
+def test_status_click_ignores_sub_row_placeholder(qtbot, util_db):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    # Row 1 is the sub-row under the Jan 2 entry; its status cell is a
+    # placeholder carrying no entry.
+    table._on_cell_clicked(1, TransactionTable.COL_STATUS)
+    assert table.item(0, TransactionTable.COL_STATUS).text() == " "
+
+
+def test_status_click_leaves_reconciled_entry_locked(qtbot, util_db):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    # Row 2 is the Feb 1 entry, reconciled.
+    table._on_cell_clicked(2, TransactionTable.COL_STATUS)
+    assert table.item(2, TransactionTable.COL_STATUS).text() == "R"
+    rows = fetch_unbalanced_transactions()
+    assert rows[1].status == "R"
+
+
+def test_status_click_toggles_and_persists(qtbot, util_db):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+
+    # " " flips to "C" and persists.
+    table._on_cell_clicked(0, TransactionTable.COL_STATUS)
+    assert table.item(0, TransactionTable.COL_STATUS).text() == "C"
+    assert fetch_unbalanced_transactions()[0].status == "C"
+
+    # "C" flips back to " ".
+    table._on_cell_clicked(0, TransactionTable.COL_STATUS)
+    assert table.item(0, TransactionTable.COL_STATUS).text() == " "
+    assert fetch_unbalanced_transactions()[0].status == " "
+
+
+# --- AttachmentMixin._attach_document error paths ---
+
+
+def test_attach_document_warns_on_unreadable_file(
+    qtbot, util_db, monkeypatch, tmp_path
+):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    _patch_file_dialog(monkeypatch, str(tmp_path / "missing.pdf"))
+    messages = _patch_message_box(monkeypatch)
+
+    table._attach_document(1)
+
+    assert len(messages) == 1
+    assert messages[0].startswith("Could not read file:")
+    # Only the fixture's receipt.pdf exists; the failed read added nothing.
+    with util_db.session_scope() as session:
+        titles = [a.title for a in session.scalars(select(Attachment))]
+    assert titles == ["receipt.pdf"]
+
+
+def test_attach_document_warns_without_database(qtbot, monkeypatch, tmp_path):
+    table = TransactionTable()
+    qtbot.addWidget(table)
+    doc = tmp_path / "note.txt"
+    doc.write_text("hello")
+    _patch_file_dialog(monkeypatch, str(doc))
+    messages = _patch_message_box(monkeypatch)
+
+    table._attach_document(1)
+
+    assert messages == ["No database is open."]
+
+
+# --- AttachmentMixin._on_attachment_cell_clicked ---
+
+
+def test_attachment_click_ignores_other_columns(qtbot, util_db, monkeypatch):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    opened = _patch_desktop_services(monkeypatch)
+    table._on_attachment_cell_clicked(0, TransactionTable.COL_NAME)
+    assert opened == []
+
+
+def test_attachment_click_ignores_cell_without_item(qtbot, monkeypatch):
+    table = TransactionTable()
+    qtbot.addWidget(table)
+    opened = _patch_desktop_services(monkeypatch)
+    table._on_attachment_cell_clicked(0, TransactionTable.COL_ATTACHMENT)
+    assert opened == []
+
+
+def test_attachment_click_ignores_sub_row_placeholder(qtbot, util_db, monkeypatch):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    opened = _patch_desktop_services(monkeypatch)
+    # Row 1 is the sub-row; its attachment cell is a placeholder.
+    table._on_attachment_cell_clicked(1, TransactionTable.COL_ATTACHMENT)
+    assert opened == []
+
+
+def test_attachment_click_opens_document(qtbot, util_db, monkeypatch):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    opened = _patch_desktop_services(monkeypatch)
+    table._on_attachment_cell_clicked(0, TransactionTable.COL_ATTACHMENT)
+    assert len(opened) == 1
+    path = Path(opened[0].toLocalFile())
+    assert path.name == "receipt.pdf"
+    assert path.read_bytes() == b"%PDF-1.4 fake"
+
+
+# --- AttachmentMixin._open_attachment ---
+
+
+def test_open_attachment_without_attachment_does_nothing(qtbot, util_db, monkeypatch):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    opened = _patch_desktop_services(monkeypatch)
+    rows = fetch_unbalanced_transactions()
+    # The Feb 1 transaction has no attachment.
+    table._open_attachment(rows[1].transaction_id)
+    assert opened == []
+
+
+def test_open_attachment_prefers_the_oldest(qtbot, util_db, monkeypatch):
+    table = _table(qtbot, fetch_unbalanced_transactions())
+    opened = _patch_desktop_services(monkeypatch)
+    rows = fetch_unbalanced_transactions()
+    txn_id = rows[0].transaction_id
+    # A second attachment on the same transaction; the first (receipt.pdf)
+    # has the lower id and must win.
+    with util_db.session_scope() as session:
+        session.add(
+            Attachment(
+                title="second.txt",
+                content=b"second",
+                mime_type="text/plain",
+                owner_id=txn_id,
+                owner_type="Transaction",
+            )
+        )
+    table._open_attachment(txn_id)
+    assert len(opened) == 1
+    assert Path(opened[0].toLocalFile()).name == "receipt.pdf"
+
+
+# --- show_wip_dialog ---
+
+
+def test_show_wip_dialog(qtbot, monkeypatch):
+    captured = []
+
+    def fake_exec(self):
+        captured.append(self)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    show_wip_dialog(parent, "New Account")
+
+    assert len(captured) == 1
+    dialog = captured[0]
+    # The dialog is a transient child of *parent*; it is not registered with
+    # qtbot because its Python reference (captured) dies with this function,
+    # and pytest-qt would then try to close an already-deleted C++ object.
+    assert dialog.windowTitle() == "New Account"
+    assert dialog.parent() is parent
+    assert [label.text() for label in dialog.findChildren(QLabel)] == [
+        "This feature is a work in progress."
+    ]
+    boxes = dialog.findChildren(QDialogButtonBox)
+    assert len(boxes) == 1
+    ok_button = boxes[0].button(QDialogButtonBox.StandardButton.Ok)
+    assert ok_button is not None
+    # Pressing OK accepts the dialog.
+    ok_button.click()
+    assert dialog.result() == QDialog.DialogCode.Accepted
