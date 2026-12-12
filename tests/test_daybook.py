@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.fetch import fetch_unbalanced_transactions
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide
 from app.sections.daybook import DaybookSourceItem, DaybookTable
 
@@ -208,7 +208,7 @@ def test_daybook_context_menu_lists_accounts(qtbot, daybook_db):
     table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
     menu = table._context_menu_for(fetch_unbalanced_transactions()[0])
 
-    assert len(menu.actions()) == 1
+    # The first action is the "Balance With" submenu.
     balance_menu = menu.actions()[0].menu()
     assert balance_menu.title() == "Balance With"  # pyright: ignore[reportAttributeAccessIssue]
     assert {action.text() for action in balance_menu.actions()} == {  # pyright: ignore[reportAttributeAccessIssue]
@@ -216,6 +216,8 @@ def test_daybook_context_menu_lists_accounts(qtbot, daybook_db):
         "Rent Expense",
         "Sales Revenue",
     }
+    # "Add attachment..." is offered alongside it.
+    assert any(action.text() == "Add attachment..." for action in menu.actions())
 
 
 def test_daybook_show_context_menu(qtbot, daybook_db, monkeypatch):
@@ -235,6 +237,48 @@ def test_daybook_show_context_menu(qtbot, daybook_db, monkeypatch):
     monkeypatch.setattr(table, "_context_menu_for", lambda entry: FakeMenu())
     table._show_context_menu(QPoint(5, table.rowViewportPosition(0)))
     assert executed["pos"] is not None
+
+
+def test_daybook_attach_document(qtbot, daybook_db, monkeypatch, tmp_path):
+    table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
+    entry = fetch_unbalanced_transactions()[0]
+
+    doc = tmp_path / "receipt.pdf"
+    doc.write_bytes(b"%PDF-1.4 fake")
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(doc), "")
+
+    monkeypatch.setattr("app.util.QFileDialog", FakeFileDialog)
+    table._attach_document(entry.transaction_id)
+
+    # The attachment landed on the entry's transaction.
+    with daybook_db.db.session_scope() as session:
+        attachment = session.scalars(
+            select(Attachment).where(Attachment.owner_id == entry.transaction_id)
+        ).one()
+        assert attachment.title == "receipt.pdf"
+        assert attachment.mime_type == "application/pdf"
+        assert attachment.content == b"%PDF-1.4 fake"
+        assert attachment.owner_type == "Transaction"
+
+
+def test_daybook_attach_document_cancelled(qtbot, daybook_db, monkeypatch):
+    table = _table_with_rows(qtbot, fetch_unbalanced_transactions())
+    entry = fetch_unbalanced_transactions()[0]
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return ("", "")
+
+    monkeypatch.setattr("app.util.QFileDialog", FakeFileDialog)
+    table._attach_document(entry.transaction_id)
+
+    with daybook_db.db.session_scope() as session:
+        assert session.scalars(select(Attachment)).all() == []
 
 
 def test_daybook_balance_action_books_entry(qtbot, daybook_db):

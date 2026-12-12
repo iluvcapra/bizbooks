@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, QPoint, Qt
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -36,13 +36,14 @@ from app.source_item import SourceItem
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
+    AttachmentMixin,
     StatusToggleMixin,
     qdate_to_date,
     status_item,
 )
 
 
-class EntryTable(StatusToggleMixin, QTableWidget):
+class EntryTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
     """Sortable table of account entries.
 
     Sorting is manual rather than built-in so the Balance column can
@@ -94,10 +95,38 @@ class EntryTable(StatusToggleMixin, QTableWidget):
         header.setSortIndicatorShown(True)
         header.setSortIndicator(self._sort_column, Qt.SortOrder.AscendingOrder)
         self.cellClicked.connect(self._on_cell_clicked)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_context_menu)
 
     def load_entries(self, rows: Sequence[EntryRow]) -> None:
         self._rows = list(rows)
         self._repaint()
+
+    def _show_context_menu(self, pos: QPoint) -> None:
+        """Show the per-entry context menu at a viewport position."""
+        entry = self._entry_at(pos)
+        if entry is None:
+            return
+        menu = self._context_menu_for(entry)
+        menu.exec(self.viewport().mapToGlobal(pos))
+
+    def _entry_at(self, pos: QPoint) -> EntryRow | None:
+        """The entry under a viewport position, or None if there is none."""
+        row = self.rowAt(pos.y())
+        if row < 0:
+            return None
+        # The row's entry is tagged on its status cell.
+        item = self.item(row, self.COL_STATUS)
+        if item is None:
+            return None
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        return entry if isinstance(entry, EntryRow) else None
+
+    def _context_menu_for(self, entry: EntryRow) -> QMenu:
+        """Build the context menu offered for one statement entry."""
+        menu = QMenu(self)
+        self._add_attachment_action(menu, entry.transaction_id)
+        return menu
 
     def _on_section_clicked(self, column: int) -> None:
         if column == self.COL_BALANCE:

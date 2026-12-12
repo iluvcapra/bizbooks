@@ -15,6 +15,7 @@ class EntryRow(NamedTuple):
     """One entry as plain display values, safe outside a session."""
 
     entry_id: int
+    transaction_id: int
     date: date
     name: str | None
     memo: str | None
@@ -35,11 +36,12 @@ def fetch_entries(
     The running balance is computed in SQL with a window function over
     the account's full history; the date range then brackets which of
     those rows are visible. Each row therefore carries the balance as of
-    its own date, including entries hidden by the filter. Dates come from
-    each entry's transaction.
+    its own date, including entries hidden by the filter. Dates and
+    transaction ids come from each entry's transaction.
     """
     windowed = (
         select(
+            Transaction.id.label("transaction_id"),
             Transaction.date,
             Entry.id,
             Entry.name,
@@ -59,6 +61,7 @@ def fetch_entries(
     )
     query = select(
         windowed.c.id,
+        windowed.c.transaction_id,
         windowed.c.date,
         windowed.c.name,
         windowed.c.memo,
@@ -79,6 +82,7 @@ def fetch_entries(
     return [
         EntryRow(
             entry_id=eid,
+            transaction_id=tid,
             date=d,
             name=n,
             memo=m,
@@ -88,5 +92,5 @@ def fetch_entries(
             amount=a,
             balance=b,
         )
-        for eid, d, n, m, r, f, s, a, b in rows
+        for eid, tid, d, n, m, r, f, s, a, b in rows
     ]

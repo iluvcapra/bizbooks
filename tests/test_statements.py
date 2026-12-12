@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QDate, QRect, Qt
+from PySide6.QtCore import QDate, QPoint, QRect, Qt
 from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -21,7 +21,7 @@ import app.sections.statements as statements_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_accounts, fetch_entries
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
-from app.core.schema import Account
+from app.core.schema import Account, Attachment
 from app.sections.statements import EntryTable, StatementsSourceItem
 
 QFX_PATH = str(Path(__file__).parent / "test_files" / "sample-bank-statement.qfx")
@@ -296,6 +296,62 @@ def test_entry_table_paint_event_skips_hidden_columns(qtbot, seeded_db):
     table.resize(500, 200)
     # Painting must skip the hidden column without raising.
     table.paintEvent(QPaintEvent(QRect(0, 0, 500, 200)))
+
+
+# --- Attachments ---
+
+
+def test_entry_table_entry_at(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    entries = fetch_entries(cash_id)
+    table.load_entries(entries)
+
+    # Default date-ascending sort matches the fetch order.
+    assert table._entry_at(QPoint(0, table.rowViewportPosition(0))) is entries[0]
+    # Below the last row there is no entry.
+    assert table._entry_at(QPoint(0, 99999)) is None
+
+
+def test_entry_table_context_menu_offers_attachment(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    entries = fetch_entries(cash_id)
+    table.load_entries(entries)
+
+    menu = table._context_menu_for(entries[0])
+    assert {action.text() for action in menu.actions()} == {"Add attachment..."}
+
+
+def test_entry_table_attach_document(qtbot, seeded_db, monkeypatch, tmp_path):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    entries = fetch_entries(cash_id)
+    table.load_entries(entries)
+    entry = entries[0]
+
+    doc = tmp_path / "statement.pdf"
+    doc.write_bytes(b"%PDF-1.4 fake")
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(doc), "")
+
+    monkeypatch.setattr("app.util.QFileDialog", FakeFileDialog)
+    table._attach_document(entry.transaction_id)
+
+    # The attachment landed on the entry's transaction.
+    with seeded_db.session_scope() as session:
+        attachment = session.scalars(
+            select(Attachment).where(Attachment.owner_id == entry.transaction_id)
+        ).one()
+        assert attachment.title == "statement.pdf"
+        assert attachment.mime_type == "application/pdf"
+        assert attachment.owner_type == "Transaction"
 
 
 # --- Import flow ---

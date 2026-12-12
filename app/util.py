@@ -1,20 +1,28 @@
 from __future__ import annotations
 
+import mimetypes
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
+from typing import cast
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QLabel,
+    QMenu,
+    QMessageBox,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from app.core.database import default_database, session_scope
 from app.core.mutate import set_entry_status
+from app.core.schema import Attachment
 
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"
@@ -101,6 +109,56 @@ class StatusToggleMixin:
                 self._rows[i] = entry._replace(status=new_status)
                 break
         self._repaint()
+
+
+class AttachmentMixin:
+    """Context-menu behavior for attaching documents to transactions.
+
+    Mixed into QTableWidget subclasses that display transactions. The
+    host table resolves the transaction id for the row under the cursor
+    and offers the 'Add attachment...' action via
+    _add_attachment_action(); this mixin provides the shared file-picking
+    and persistence logic.
+    """
+
+    def _attach_document(self, transaction_id: int) -> None:
+        """Prompt for a file and attach it to the given transaction."""
+        # The mixin is mixed into a QTableWidget, so self is a QWidget at
+        # runtime; the cast lets the type checker see that here.
+        parent = cast(QWidget, self)
+        path, _ = QFileDialog.getOpenFileName(
+            parent, "Add attachment", "", "All files (*)"
+        )
+        if not path:
+            return
+        try:
+            content = Path(path).read_bytes()
+        except OSError as exc:
+            QMessageBox.warning(
+                parent, "Add attachment", f"Could not read file:\n{exc}"
+            )
+            return
+        mime_type, _ = mimetypes.guess_type(path)
+        if default_database() is None:
+            QMessageBox.warning(parent, "Add attachment", "No database is open.")
+            return
+        with session_scope() as session:
+            session.add(
+                Attachment(
+                    title=Path(path).name,
+                    content=content,
+                    mime_type=mime_type or "application/octet-stream",
+                    owner_id=transaction_id,
+                    owner_type="Transaction",
+                )
+            )
+
+    def _add_attachment_action(self, menu: QMenu, transaction_id: int) -> None:
+        """Add the 'Add attachment...' action to *menu* for a transaction."""
+        action = menu.addAction("Add attachment...")
+        action.triggered.connect(
+            lambda checked=False, tid=transaction_id: self._attach_document(tid)
+        )
 
 
 def show_wip_dialog(parent: QWidget, title: str) -> None:

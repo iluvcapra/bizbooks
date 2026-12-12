@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import gzip
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, auto
 
 from sqlalchemy import Integer
 from sqlalchemy.engine import Dialect
-from sqlalchemy.types import TypeDecorator
+from sqlalchemy.types import LargeBinary, TypeDecorator
 
 
 class AccountSide(Enum):
@@ -39,3 +40,29 @@ class Cents(TypeDecorator):
         if value is None:
             return None
         return Decimal(value).scaleb(-2)
+
+
+class Gzip(TypeDecorator):
+    """Stores binary content gzipped in the database.
+
+    Application code sees and sets plain bytes; the database stores the
+    gzip-compressed form, so bulky attachments (PDFs, images) take less
+    space on disk. Decompression happens transparently on read.
+    """
+
+    impl = LargeBinary
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: bytes | None, dialect: Dialect
+    ) -> bytes | None:
+        if value is None:
+            return None
+        return gzip.compress(value)
+
+    def process_result_value(
+        self, value: bytes | None, dialect: Dialect
+    ) -> bytes | None:
+        if value is None:
+            return None
+        return gzip.decompress(value)

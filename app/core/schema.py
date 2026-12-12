@@ -1,9 +1,18 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, Text, case, func, select
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    case,
+    func,
+    select,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import (
@@ -13,7 +22,7 @@ from sqlalchemy.orm import (
     relationship,
 )
 
-from app.core.types import AccountSide, Cents
+from app.core.types import AccountSide, Cents, Gzip
 
 
 class Base(DeclarativeBase):
@@ -171,3 +180,40 @@ class Transaction(Base):
 
     # Attach the SQL expression to the hybrid, mirroring Account.balance.
     is_balanced = is_balanced.expression(_transaction_is_balanced_sql)
+
+
+class Attachment(Base):
+    """Binary content attached to another entity.
+
+    One row per attachment. The title is a human-readable label. The
+    content lives in a BLOB column and is stored gzipped (see
+    the Gzip type), so application code reads and writes plain bytes
+    while the database holds the compressed form. The mime type records
+    what the bytes are (e.g. ``application/pdf``, ``image/png``,
+    ``text/plain``) and created_at records when the attachment was added.
+
+    Attachments link to their owner through the generic owner_id /
+    owner_type pair rather than a concrete foreign key, so any entity —
+    an Account, a Transaction, an Entry — can carry attachments without
+    the schema needing a relationship per owner.
+    """
+
+    __tablename__ = "attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(255))
+    content: Mapped[bytes] = mapped_column(Gzip())
+    mime_type: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC)
+    )
+
+    # Generic (polymorphic) owner reference: owner_type names the owning
+    # entity's class (e.g. "Account") and owner_id is its primary key.
+    # There is no foreign key, so the application resolves the owner.
+    owner_id: Mapped[int] = mapped_column()
+    owner_type: Mapped[str] = mapped_column(String(255))
+
+    # Non-unique index: speeds up "all attachments for this owner" lookups
+    # while still allowing any number of attachments per owner.
+    __table_args__ = (Index("ix_attachments_owner", "owner_type", "owner_id"),)

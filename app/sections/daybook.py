@@ -36,6 +36,7 @@ from app.source_item import SourceItem
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
+    AttachmentMixin,
     StatusToggleMixin,
     money_item,
     status_item,
@@ -43,7 +44,7 @@ from app.util import (
 from app.windows.new_split_dialog import NewSplitDialog
 
 
-class DaybookTable(StatusToggleMixin, QTableWidget):
+class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
     """Table of entries belonging to transactions that are not yet balanced.
 
     Each entry occupies two rows: the main row carries the date, name,
@@ -160,6 +161,8 @@ class DaybookTable(StatusToggleMixin, QTableWidget):
                 lambda checked=False, ent=entry, aid=account_id:
                 self._balance_transaction_with(ent, aid)
             )
+        menu.addSeparator()
+        self._add_attachment_action(menu, entry.transaction_id)
         return menu
 
     def _balance_transaction_with(
