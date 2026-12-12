@@ -6,7 +6,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from app.core.database import initialize
-from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
+from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.main_window import (
     MainWindow,
     prompt_for_database,

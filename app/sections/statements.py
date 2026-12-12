@@ -63,9 +63,7 @@ class EntryTable(QTableWidget):
 
         header = self.horizontalHeader()
         for column in (self.COL_DATE, self.COL_AMOUNT, self.COL_BALANCE):
-            header.setSectionResizeMode(
-                column, QHeaderView.ResizeMode.ResizeToContents
-            )
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         for column in (self.COL_NAME, self.COL_MEMO):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
         # Ref is fixed and tracks the Date column's width.
@@ -232,7 +230,7 @@ class StatementsSourceItem(SourceItem):
                 end_check.setChecked(True)
             else:
                 end_check.setChecked(False)
-                
+
             start_edit.blockSignals(False)
             end_edit.blockSignals(False)
             start_check.blockSignals(False)
@@ -295,22 +293,22 @@ class StatementsSourceItem(SourceItem):
         start_check.setChecked(True)
         end_check.setChecked(True)
 
+        range_menu.addAction("All Entries", lambda: apply_range(None, None))
         range_menu.addAction(
             "This Month", lambda: apply_range(first_of_month, last_of_month)
         )
         range_menu.addAction(
             "This Month to Date", lambda: apply_range(first_of_month, today)
         )
-        range_menu.addAction("This Year",
-            lambda: apply_range(QDate(today.year(), 1, 1), QDate(today.year(), 12, 31))
+        range_menu.addAction(
+            "This Year",
+            lambda: apply_range(QDate(today.year(), 1, 1), QDate(today.year(), 12, 31)),
         )
         range_menu.addAction(
             "This Year to Date",
             lambda: apply_range(QDate(today.year(), 1, 1), today),
         )
-        range_menu.addAction("Custom",
-            lambda: apply_range(None, None)
-        )
+        range_menu.addAction("Custom", lambda: apply_range(None, None))
         account_combo.currentIndexChanged.connect(reload_entries)
         import_button.clicked.connect(run_import)
         start_edit.dateChanged.connect(on_start_date_changed)
