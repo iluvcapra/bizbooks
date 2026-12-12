@@ -122,6 +122,8 @@ def test_import_qfx_persists_entries(tmp_path):
             e for e in cash.entries if e.name == "Oakwood Property Management"
         )
         assert rent.reference == "1042"
+        # Imported transactions are marked cleared.
+        assert all(e.status == "C" for e in cash.entries)
 
 
 def test_import_qfx_rejects_unpersisted_account(tmp_path):

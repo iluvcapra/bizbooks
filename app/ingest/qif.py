@@ -92,6 +92,7 @@ def import_qif(path: str | Path, account: Account, db: Database) -> int:
                 name=txn.name,
                 memo=txn.memo,
                 reference=txn.reference,
+                status="C",
             )
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)

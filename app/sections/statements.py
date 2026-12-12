@@ -144,7 +144,7 @@ class EntryTable(StatusToggleMixin, QTableWidget):
             self.setItem(i, self.COL_REF, QTableWidgetItem(row.reference or ""))
             self.setItem(i, self.COL_NAME, QTableWidgetItem(row.name or ""))
             self.setItem(i, self.COL_MEMO, QTableWidgetItem(row.memo or ""))
-            status = status_item(row.status)
+            status = status_item(row.status, row.fitid)
             status.setData(Qt.ItemDataRole.UserRole, row)
             self.setItem(i, self.COL_STATUS, status)
             self.setItem(i, self.COL_AMOUNT, self._money_item(row.amount))

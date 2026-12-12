@@ -194,6 +194,8 @@ def test_import_qif_persists_entries(tmp_path):
         assert by_name["no fitid here"].reference is None
         assert by_name["refund"].memo == "came back"
         assert by_name["refund"].reference == "2048"
+        # Imported transactions are marked cleared.
+        assert all(e.status == "C" for e in cash.entries)
 
 
 def test_import_qif_real_file_persists_entries(tmp_path):

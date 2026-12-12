@@ -203,7 +203,7 @@ class DaybookTable(StatusToggleMixin, QTableWidget):
                 QTableWidgetItem(row.reference or ""),
                 QTableWidgetItem(row.name or ""),
                 QTableWidgetItem(row.memo or ""),
-                status_item(row.status),
+                status_item(row.status, row.fitid),
                 money_item(row.amount),
             )
             for column, item in enumerate(main_items):
@@ -270,7 +270,7 @@ class DaybookSourceItem(SourceItem):
         table = DaybookTable()
         layout.addWidget(table)
 
-        post_button = QPushButton("Post...")
+        post_button = QPushButton("Split...")
         post_button.setEnabled(False)
 
         def sync_post_button() -> None:

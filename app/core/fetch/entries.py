@@ -19,6 +19,7 @@ class EntryRow(NamedTuple):
     name: str | None
     memo: str | None
     reference: str | None
+    fitid: str | None
     status: str
     amount: Decimal
     balance: Decimal  # running balance as of this entry, over full history
@@ -44,6 +45,7 @@ def fetch_entries(
             Entry.name,
             Entry.memo,
             Entry.reference,
+            Entry.fitid,
             Entry.status,
             Entry.amount,
             func.sum(Entry.amount)
@@ -61,6 +63,7 @@ def fetch_entries(
         windowed.c.name,
         windowed.c.memo,
         windowed.c.reference,
+        windowed.c.fitid,
         windowed.c.status,
         windowed.c.amount,
         windowed.c.running_balance,
@@ -80,9 +83,10 @@ def fetch_entries(
             name=n,
             memo=m,
             reference=r,
+            fitid=f,
             status=s,
             amount=a,
             balance=b,
         )
-        for eid, d, n, m, r, s, a, b in rows
+        for eid, d, n, m, r, f, s, a, b in rows
     ]

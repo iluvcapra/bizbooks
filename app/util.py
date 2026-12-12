@@ -39,10 +39,15 @@ def money_item(amount: Decimal) -> QTableWidgetItem:
     return item
 
 
-def status_item(status: str) -> QTableWidgetItem:
-    """A centered table item showing an entry's single-char status."""
+def status_item(status: str, fitid: str | None = None) -> QTableWidgetItem:
+    """A centered table item showing an entry's single-char status.
+
+    When the entry has a FITID, hovering the cell shows it as a tooltip.
+    """
     item = QTableWidgetItem(status)
     item.setData(Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignCenter))
+    if fitid:
+        item.setToolTip(f"FITID: {fitid}")
     return item
 
 

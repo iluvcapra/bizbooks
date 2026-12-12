@@ -102,6 +102,7 @@ def import_qfx(path: str | Path, account: Account, db: Database) -> int:
                 memo=txn.memo,
                 fitid=txn.fitid,
                 reference=txn.reference,
+                status="C",
             )
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)
