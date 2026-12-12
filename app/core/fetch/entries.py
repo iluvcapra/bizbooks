@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import Cents
+from app.core.types import Cents, EntryStatus
 
 
 class EntryRow(NamedTuple):
@@ -22,7 +22,7 @@ class EntryRow(NamedTuple):
     memo: str | None
     reference: str | None
     fitid: str | None
-    status: str
+    status: EntryStatus
     amount: Decimal
     balance: Decimal  # running balance as of this entry, over full history
     counterparty_display: str  # sub-row text: counterparty, "(Split)", or "(None)"
@@ -105,7 +105,7 @@ def fetch_entries(
             memo=row.memo,
             reference=row.reference,
             fitid=row.fitid,
-            status=row.status,
+            status=EntryStatus(row.status),
             amount=row.amount,
             balance=row.running_balance,
             counterparty_display=counterparties[(row.transaction_id, row.id)][0],

@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QPushButton
 
 from app.core.fetch import DaybookRow
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 from app.windows.split_dialog import SplitDialog
 
 
@@ -27,7 +27,7 @@ def _entry(
         "memo": "Morning fuel",
         "reference": "RCP-0001",
         "fitid": None,
-        "status": " ",
+        "status": EntryStatus.UNSET,
         "amount": amount,
     }
     fields.update(overrides)
@@ -51,7 +51,7 @@ def _button(dialog: SplitDialog, text: str) -> QPushButton:
 
 def test_dialog_window_properties(qtbot):
     dialog = _dialog(qtbot, [])
-    assert dialog.windowTitle() == "New Split Transaction"
+    assert dialog.windowTitle() == "Split Transaction"
     assert dialog.windowModality() == Qt.WindowModality.ApplicationModal
 
 

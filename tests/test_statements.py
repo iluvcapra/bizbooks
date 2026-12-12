@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from PySide6.QtCore import QDate, QPoint, QRect, Qt
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
+    QMenu,
     QPushButton,
 )
 from sqlalchemy import select
@@ -328,7 +330,9 @@ def test_statements_balance_with_books_entry(qtbot, counterparty_db):
     # account the statement is showing.
     expenses_id = _account_id(db, "Expenses")
     action = next(
-        a for a in balance_menu.menu().actions() if a.data() == expenses_id
+        a
+        for a in cast(QMenu, balance_menu.menu()).actions()
+        if a.data() == expenses_id
     )
     action.trigger()
 
@@ -545,7 +549,7 @@ def test_statements_import_reports_skipped_duplicates(qtbot, seeded_db, monkeypa
     _import_button(container).click()
     assert (
         "information",
-        "Imported 0 transactions, skipped 20 duplicates.",
+        "Imported 0 transactions, matched 20 duplicates.",
     ) in messages
     assert table.rowCount() == 50
 

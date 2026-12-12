@@ -27,6 +27,7 @@ from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
 from app.core.mutate import set_entry_status
 from app.core.schema import Attachment
+from app.core.types import EntryStatus
 
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"
@@ -51,7 +52,7 @@ def money_item(amount: Decimal) -> QTableWidgetItem:
     return item
 
 
-def status_item(status: str, fitid: str | None = None) -> QTableWidgetItem:
+def status_item(status: EntryStatus, fitid: str | None = None) -> QTableWidgetItem:
     """A centered table item showing an entry's single-char status.
 
     When the entry has a FITID, hovering the cell shows it as a tooltip.
@@ -63,15 +64,15 @@ def status_item(status: str, fitid: str | None = None) -> QTableWidgetItem:
     return item
 
 
-def toggle_status(current: str) -> str | None:
+def toggle_status(current: EntryStatus) -> EntryStatus | None:
     """The status a click on the status cell should set, or None for none.
 
-    Clicking alternates between " " (unset) and "C" (cleared); an entry
-    that is "R" (reconciled) is locked and returns None.
+    Clicking alternates between UNSET and CLEARED; an entry that is
+    RECONCILED is locked and returns None.
     """
-    if current == "R":
+    if current == EntryStatus.RECONCILED:
         return None
-    return "C" if current == " " else " "
+    return EntryStatus.UNSET if current == EntryStatus.CLEARED else EntryStatus.CLEARED
 
 
 class StatusToggleMixin:

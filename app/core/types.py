@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import gzip
 from decimal import ROUND_HALF_UP, Decimal
-from enum import Enum, auto
+from enum import Enum, StrEnum, auto
 
 from sqlalchemy import Integer
 from sqlalchemy.engine import Dialect
@@ -14,6 +14,20 @@ class AccountSide(Enum):
 
     DEBIT = auto()
     CREDIT = auto()
+
+
+class EntryStatus(StrEnum):
+    """The single-character flag tracking an entry's clearing progress.
+
+    Stored as one character on Entry.status: an entry starts UNSET, is
+    marked CLEARED once the bank confirms it, and becomes RECONCILED
+    when it matches the statement. RECONCILED entries are locked against
+    further toggling.
+    """
+
+    UNSET = " "
+    CLEARED = "C"
+    RECONCILED = "R"
 
 
 class Cents(TypeDecorator):

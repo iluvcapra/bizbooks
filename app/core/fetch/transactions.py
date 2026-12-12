@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
 from app.core.schema import Account, Attachment, Entry, Transaction
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 
 
 class DaybookRow(NamedTuple):
@@ -26,7 +26,7 @@ class DaybookRow(NamedTuple):
     memo: str | None
     reference: str | None
     fitid: str | None
-    status: str
+    status: EntryStatus
     amount: Decimal
 
 
@@ -81,7 +81,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
             memo=m,
             reference=r,
             fitid=f,
-            status=s,
+            status=EntryStatus(s),
             amount=a,
         )
         for txn_id, entry_id, d, acct, acct_id, side, n, m, r, f, s, a in rows

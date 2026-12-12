@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, Transaction
+from app.core.types import EntryStatus
 from app.ingest.result import ImportResult
 
 
@@ -126,7 +127,7 @@ def import_qfx(
                 memo=txn.memo,
                 fitid=txn.fitid,
                 reference=txn.reference,
-                status="C",
+                status=EntryStatus.CLEARED,
             )
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)

@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 
 
 def add_balancing_entry(
@@ -68,11 +68,11 @@ def add_balancing_entry(
     return amount
 
 
-def set_entry_status(entry_id: int, status: str) -> None:
+def set_entry_status(entry_id: int, status: EntryStatus) -> None:
     """Set an entry's status flag.
 
-    The status is a single character: " " (unset), "C" (cleared), or
-    "R" (reconciled). Raises ValueError if the entry id is unknown.
+    The status is an EntryStatus: UNSET, CLEARED, or RECONCILED. Raises
+    ValueError if the entry id is unknown.
     """
     with session_scope() as session:
         entry = session.get(Entry, entry_id)
