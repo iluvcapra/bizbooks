@@ -1,3 +1,5 @@
+# pyright: reportOptionalMemberAccess=false
+ 
 from __future__ import annotations
 
 from datetime import date
@@ -104,11 +106,13 @@ def test_daybook_renders_two_rows_per_entry(qtbot, daybook_db):
 
     # The sub-row shows the entry's account under the name column.
     sub = table.item(1, DaybookTable.COL_NAME)
+    assert sub
     assert sub.text() == "Sales Revenue"
     assert sub.toolTip() == "Sales Revenue"
 
     # The Feb 1 cash debit carries its memo and reference.
-    assert table.item(2, DaybookTable.COL_DATE).text() == "2026-02-01"
+    assert table
+    assert table.item(2, DaybookTable.COL_DATE).text() == "2026-02-01" 
     assert table.item(2, DaybookTable.COL_NAME).text() == "Office supplies"
     assert table.item(2, DaybookTable.COL_MEMO).text() == "Paper and toner"
     assert table.item(2, DaybookTable.COL_REF).text() == "RCP-0456"
@@ -206,8 +210,8 @@ def test_daybook_context_menu_lists_accounts(qtbot, daybook_db):
 
     assert len(menu.actions()) == 1
     balance_menu = menu.actions()[0].menu()
-    assert balance_menu.title() == "Balance With"
-    assert {action.text() for action in balance_menu.actions()} == {
+    assert balance_menu.title() == "Balance With"  # pyright: ignore[reportAttributeAccessIssue]
+    assert {action.text() for action in balance_menu.actions()} == {  # pyright: ignore[reportAttributeAccessIssue]
         "Cash",
         "Rent Expense",
         "Sales Revenue",
