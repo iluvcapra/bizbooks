@@ -22,14 +22,14 @@ from app.core.types import AccountSide
 from app.util import money_item, show_wip_dialog
 
 
-class NewPostDialog(QDialog):
+class NewSplitDialog(QDialog):
     """Modal dialog listing the daybook entries selected for posting."""
 
     def __init__(
         self, entries: Sequence[DaybookRow], parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("New Post")
+        self.setWindowTitle("New Split Transaction")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         self._entries: list[DaybookRow] = list(entries)
@@ -67,9 +67,9 @@ class NewPostDialog(QDialog):
         remove_button.setEnabled(False)
         remove_button.clicked.connect(self._remove_selected)
 
-        post_transaction_button = QPushButton("Post Transaction...")
+        post_transaction_button = QPushButton("Post Split...")
         post_transaction_button.clicked.connect(
-            lambda: show_wip_dialog(self, "Post Transaction")
+            lambda: show_wip_dialog(self, "Post Split")
         )
         self._post_button = post_transaction_button
 

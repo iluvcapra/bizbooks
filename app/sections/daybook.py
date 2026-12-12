@@ -40,7 +40,7 @@ from app.util import (
     money_item,
     status_item,
 )
-from app.windows.new_post_dialog import NewPostDialog
+from app.windows.new_split_dialog import NewSplitDialog
 
 
 class DaybookTable(StatusToggleMixin, QTableWidget):
@@ -279,7 +279,7 @@ class DaybookSourceItem(SourceItem):
         table.itemSelectionChanged.connect(sync_post_button)
 
         def open_new_post_dialog() -> None:
-            NewPostDialog(table.selected_entries(), container).exec()
+            NewSplitDialog(table.selected_entries(), container).exec()
 
         post_button.clicked.connect(open_new_post_dialog)
 
