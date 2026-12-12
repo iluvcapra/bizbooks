@@ -6,6 +6,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
+from sqlalchemy import select
+
 from app.core.database import Database
 from app.core.schema import Account, Entry, Transaction
 from app.ingest.result import ImportResult
@@ -77,9 +79,12 @@ def import_qif(
 
     Each parsed transaction becomes a Transaction carrying the date, with
     a single Entry holding the remaining fields, attached to *account*.
-    The account must already be persisted in *db*; everything is added in
-    a single session. QIF carries no FITID, so nothing can be matched as
-    a duplicate; Returns an ImportResult with every transaction imported.
+    QIF carries no FITID, so duplicates are matched on the combination of
+    account, date, amount, reference, and name: a transaction matching one
+    already on the account — or repeating an earlier one in the same file —
+    is skipped. The account must already be persisted in *db*; everything
+    is added in a single session. Returns an ImportResult counting what
+    was imported and skipped.
     """
     transactions = parse_qif(path)
     with db.session_scope() as session:
@@ -90,7 +95,24 @@ def import_qif(
             raise ValueError(
                 f"Account {account.id!r} was not found in the database"
             )
+        # Duplicate key: (amount, date, reference, name); the account is
+        # fixed by the query's filter.
+        known = {
+            (amount, txn_date, ref, name)
+            for amount, txn_date, ref, name in session.execute(
+                select(Entry.amount, Transaction.date, Entry.reference, Entry.name)
+                .join(Transaction, Entry.transaction_id == Transaction.id)
+                .where(Entry.account_id == target.id)
+            )
+        }
+        imported = 0
+        skipped = 0
         for txn in transactions:
+            key = (txn.amount, txn.date, txn.reference, txn.name)
+            if key in known:
+                skipped += 1
+                continue
+            known.add(key)
             entry = Entry(
                 amount=txn.amount,
                 name=txn.name,
@@ -100,4 +122,5 @@ def import_qif(
             )
             entry.transaction = Transaction(date=txn.date)
             target.entries.append(entry)
-    return ImportResult(imported=len(transactions), skipped=0)
+            imported += 1
+    return ImportResult(imported=imported, skipped=skipped)

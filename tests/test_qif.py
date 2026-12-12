@@ -214,6 +214,39 @@ def test_import_qif_real_file_persists_entries(tmp_path):
         assert rent.memo == "January rent"
 
 
+def test_import_qif_skips_duplicates_already_in_database(tmp_path):
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+
+    first = import_qif(BANK_QIF, cash, db)
+    assert (first.imported, first.skipped) == (20, 0)
+    # Re-importing the same statement adds nothing: every transaction
+    # matches one already on the account.
+    second = import_qif(BANK_QIF, cash, db)
+    assert (second.imported, second.skipped) == (0, 20)
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        assert len(cash.entries) == 20
+
+
+def test_import_qif_skips_duplicate_transactions_within_the_file(tmp_path):
+    record = (
+        "D3/1/2026\n"
+        "T-10.00\n"
+        "P coffee shop\n"
+        "N1234\n"
+        "^\n"
+    )
+    path = _write_qif(tmp_path, "!Type:Bank\n" + record + record)
+    db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+
+    result = import_qif(path, cash, db)
+    assert (result.imported, result.skipped) == (1, 1)
+
+
 def test_import_qif_rejects_unpersisted_account(tmp_path):
     path = _write_qif(tmp_path, "!Type:Bank\nD1/1/2026\nT5.00\nP x\n^\n")
     db = Database.create(tmp_path / "test.books")
