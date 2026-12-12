@@ -118,7 +118,7 @@ def fetch_entries(
 def _counterparties(
     transaction_ids: set[int],
 ) -> dict[tuple[int, int], tuple[str, str | None]]:
-    """Map each entry to its transaction's counterparty, as (display, tooltip).
+    """Map each entry to its transaction's counterparty, as a mapping (transaction_id, entry_id) -> (account_name, full_name).
 
     The counterparty depends only on how many legs the transaction has:
     a single leg has no counterpart ("(None)"), two legs show the other
