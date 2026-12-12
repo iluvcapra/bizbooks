@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import mimetypes
+import tempfile
 from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import cast
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -19,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy import select
 
 from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
@@ -120,8 +123,14 @@ class AttachmentMixin:
     and offers the 'Add attachment...' action via
     _add_attachment_action(); this mixin provides the shared file-picking
     and persistence logic, plus the paperclip indicator shown in the
-    attachment column.
+    attachment column. Clicking the paperclip unzips the attachment to a
+    temp file and opens it with the system's default application.
     """
+
+    # Interface the host table must supply; declared here so the mixin
+    # type-checks on its own.
+    COL_ATTACHMENT: int
+    item: Callable[[int, int], QTableWidgetItem | None]
 
     # Transaction ids that currently have an attachment; the host table
     # refreshes this on load via _refresh_attachment_ids().
@@ -173,10 +182,51 @@ class AttachmentMixin:
     def _attachment_item(self, transaction_id: int) -> QTableWidgetItem:
         """The attachment-column cell: a paperclip when the transaction has one."""
         item = QTableWidgetItem("📎" if transaction_id in self._attachment_ids else "")
+        # Carry the transaction id so a click on this cell can open it.
+        item.setData(Qt.ItemDataRole.UserRole, transaction_id)
         item.setData(
             Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignCenter)
         )
         return item
+
+    def _on_attachment_cell_clicked(self, row: int, column: int) -> None:
+        """Open the attachment when the paperclip cell is clicked."""
+        if column != self.COL_ATTACHMENT:
+            return
+        item = self.item(row, self.COL_ATTACHMENT)
+        if item is None:
+            return
+        transaction_id = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(transaction_id, int):
+            return
+        self._open_attachment(transaction_id)
+
+    def _open_attachment(self, transaction_id: int) -> None:
+        """Unzip the transaction's attachment to a temp file and open it.
+
+        The content is stored gzipped but the ORM decompresses it on read,
+        so what is written out is the original bytes. The file keeps the
+        attachment's title so the system opens it with the right app. When
+        a transaction has several attachments, the oldest one is opened.
+        """
+        with session_scope() as session:
+            attachment = session.execute(
+                select(Attachment)
+                .where(
+                    Attachment.owner_id == transaction_id,
+                    Attachment.owner_type == "Transaction",
+                )
+                .order_by(Attachment.id)
+                .limit(1)
+            ).scalar_one_or_none()
+            if attachment is None:
+                return
+            title = attachment.title
+            content = attachment.content
+        temp_dir = tempfile.mkdtemp()
+        file_path = Path(temp_dir) / Path(title).name
+        file_path.write_bytes(content)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(file_path)))
 
 
 def show_wip_dialog(parent: QWidget, title: str) -> None:

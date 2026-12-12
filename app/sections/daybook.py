@@ -100,6 +100,7 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
         self.cellClicked.connect(self._on_cell_clicked)
+        self.cellClicked.connect(self._on_attachment_cell_clicked)
 
     def load_entries(self, rows: Sequence[DaybookRow]) -> None:
         self._rows = list(rows)
@@ -214,8 +215,13 @@ class DaybookTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
             )
             for column, item in enumerate(main_items):
                 # Tag every cell of the main row with its entry so the
-                # selection can be mapped back to entries later.
-                item.setData(Qt.ItemDataRole.UserRole, row)
+                # selection can be mapped back to entries later. The
+                # attachment cell instead carries the transaction id so a
+                # click on it can open the attachment.
+                item.setData(
+                    Qt.ItemDataRole.UserRole,
+                    row.transaction_id if column == self.COL_ATTACHMENT else row,
+                )
                 self.setItem(main, column, item)
 
             account_item = QTableWidgetItem(row.account_name)

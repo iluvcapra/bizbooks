@@ -103,6 +103,7 @@ class EntryTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         self.cellClicked.connect(self._on_cell_clicked)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._show_context_menu)
+        self.cellClicked.connect(self._on_attachment_cell_clicked)
 
     def load_entries(self, rows: Sequence[EntryRow]) -> None:
         self._rows = list(rows)
