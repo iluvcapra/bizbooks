@@ -5,9 +5,10 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QDialog, QPushButton
 
 from app.core.fetch import DaybookRow
+from app.core.mutate import SplitLeg
 from app.core.types import AccountSide, EntryStatus
 from app.windows.split_dialog import SplitDialog
 
@@ -141,6 +142,153 @@ def test_dialog_unbalanced_totals_disable_post(qtbot):
     assert not dialog._post_button.isEnabled()
 
 
+# --- Adding split rows ---
+
+
+def test_add_split_appends_editable_row(qtbot):
+    dialog = _dialog(qtbot, [_entry(Decimal("100.00"))])
+    table = dialog._table
+
+    _button(dialog, "Add Split...").click()
+
+    assert table.rowCount() == 2
+    # The new row is dated today and starts empty apart from the amount.
+    assert table.item(1, 0).text() == date.today().isoformat()
+    assert table.item(1, 2).text() == ""
+    assert table.item(1, 5).text() == "0.00"
+    # Added rows accept edits; daybook rows do not.
+    assert table.item(1, 3).flags() & Qt.ItemFlag.ItemIsEditable
+    assert not table.item(0, 3).flags() & Qt.ItemFlag.ItemIsEditable
+
+
+def test_added_amount_edits_update_totals(qtbot):
+    dialog = _dialog(qtbot, [_entry(Decimal("100.00"))])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+
+    table.item(1, 5).setText("-100.00")
+
+    assert "green" in dialog._debits_label.text()
+    assert "green" in dialog._credits_label.text()
+    assert dialog._post_button.isEnabled()
+
+
+def test_text_edits_reach_the_leg(qtbot):
+    dialog = _dialog(qtbot, [])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+
+    table.item(0, 1).setText("RCP-0002")
+    table.item(0, 4).setText("Lunch")
+
+    leg = dialog._added_legs[0]
+    assert leg.reference == "RCP-0002"
+    assert leg.memo == "Lunch"
+
+
+def test_invalid_amount_snaps_back(qtbot):
+    dialog = _dialog(qtbot, [])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+
+    table.item(0, 5).setText("abc")
+
+    assert table.item(0, 5).text() == "0.00"
+    assert dialog._added_legs[0].amount == Decimal(0)
+
+
+def test_invalid_date_snaps_back(qtbot):
+    dialog = _dialog(qtbot, [])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+
+    table.item(0, 0).setText("not-a-date")
+
+    assert table.item(0, 0).text() == date.today().isoformat()
+
+
+def test_remove_added_row(qtbot):
+    dialog = _dialog(qtbot, [_entry(Decimal("100.00"))])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+    table.selectRow(1)
+
+    _button(dialog, "Remove").click()
+
+    assert table.rowCount() == 1
+    assert dialog._added_legs == []
+    assert [entry.amount for entry in dialog._entries] == [Decimal("100.00")]
+
+
+# --- Account picker ---
+
+
+def _patch_accounts(monkeypatch, accounts):
+    monkeypatch.setattr(
+        "app.windows.split_dialog.fetch_accounts", lambda: accounts
+    )
+
+
+def test_account_menu_lists_chart(qtbot, monkeypatch):
+    _patch_accounts(
+        monkeypatch, [(1, "Assets"), (2, "  Cash"), (3, "Expenses")]
+    )
+    dialog = _dialog(qtbot, [])
+    _button(dialog, "Add Split...").click()
+
+    menu = dialog._account_menu(0)
+
+    assert [action.text() for action in menu.actions()] == [
+        "Assets",
+        "  Cash",
+        "Expenses",
+    ]
+    assert [action.data() for action in menu.actions()] == [1, 2, 3]
+
+
+def test_account_menu_assigns_account(qtbot, monkeypatch):
+    _patch_accounts(monkeypatch, [(1, "Assets"), (2, "  Cash")])
+    dialog = _dialog(qtbot, [])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+
+    dialog._account_menu(0).actions()[1].trigger()
+
+    # The indent is menu dressing; the cell holds the bare name.
+    assert dialog._added_legs[0].account_id == 2
+    assert dialog._added_legs[0].account_name == "Cash"
+    assert table.item(0, 2).text() == "Cash"
+
+
+def test_double_click_opens_account_menu_for_added_rows(qtbot, monkeypatch):
+    _patch_accounts(monkeypatch, [(1, "Cash")])
+    dialog = _dialog(qtbot, [_entry(Decimal("100.00"))])
+    _button(dialog, "Add Split...").click()
+
+    opened = []
+    monkeypatch.setattr(
+        dialog, "_open_account_menu", lambda leg_index: opened.append(leg_index)
+    )
+
+    # An added row's Account cell opens the picker for that leg.
+    dialog._table.cellDoubleClicked.emit(1, 2)
+    assert opened == [0]
+
+    # Daybook rows and other columns are ignored.
+    dialog._table.cellDoubleClicked.emit(0, 2)
+    dialog._table.cellDoubleClicked.emit(1, 3)
+    assert opened == [0]
+
+
+def test_added_account_cell_is_not_free_text(qtbot):
+    dialog = _dialog(qtbot, [])
+    _button(dialog, "Add Split...").click()
+
+    item = dialog._table.item(0, 2)
+    assert not item.flags() & Qt.ItemFlag.ItemIsEditable
+    assert "account" in item.toolTip().lower()
+
+
 # --- Removing entries ---
 
 
@@ -187,22 +335,193 @@ def test_dialog_remove_multiple_rows(qtbot):
 # --- Posting ---
 
 
-def test_dialog_post_button_shows_wip(qtbot, monkeypatch):
+def _open_db(monkeypatch):
+    """Pretend a database is active, for the posting tests."""
+    monkeypatch.setattr(
+        "app.windows.split_dialog.default_database", lambda: object()
+    )
+
+
+def _record_messages(monkeypatch):
+    """Capture QMessageBox warnings/criticals shown by the dialog."""
+    messages: list[tuple[str, str]] = []
+
+    class FakeBox:
+        @staticmethod
+        def warning(parent, title, text):
+            messages.append(("warning", text))
+
+        @staticmethod
+        def critical(parent, title, text):
+            messages.append(("critical", text))
+
+    monkeypatch.setattr("app.windows.split_dialog.QMessageBox", FakeBox)
+    return messages
+
+
+def _record_posts(monkeypatch):
+    """Record add_split_entries calls instead of touching a database."""
+    calls: list[tuple[int, list[SplitLeg]]] = []
+    monkeypatch.setattr(
+        "app.windows.split_dialog.add_split_entries",
+        lambda txn_id, legs: calls.append((txn_id, list(legs))),
+    )
+    return calls
+
+
+def test_post_split_books_added_legs(qtbot, monkeypatch):
+    _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
+    _open_db(monkeypatch)
+    entries = [_entry(Decimal("-89.99"))]
+    dialog = _dialog(qtbot, entries)
+    _button(dialog, "Add Split...").click()
+    dialog._table.item(1, 5).setText("89.99")
+    dialog._account_menu(0).actions()[0].trigger()
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "Post Split...").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    txn_id, legs = calls[0]
+    assert txn_id == entries[0].transaction_id
+    assert legs == [
+        SplitLeg(
+            account_id=7,
+            amount=Decimal("89.99"),
+            name=None,
+            memo=None,
+            reference=None,
+        )
+    ]
+
+
+def test_post_split_carries_leg_text_fields(qtbot, monkeypatch):
+    _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
+    _open_db(monkeypatch)
+    dialog = _dialog(qtbot, [_entry(Decimal("-89.99"))])
+    table = dialog._table
+    _button(dialog, "Add Split...").click()
+    table.item(1, 1).setText("RCP-0456")
+    table.item(1, 3).setText("Office supplies")
+    table.item(1, 4).setText("Paper and toner")
+    table.item(1, 5).setText("89.99")
+    dialog._account_menu(0).actions()[0].trigger()
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "Post Split...").click()
+
+    assert calls[0][1] == [
+        SplitLeg(
+            account_id=7,
+            amount=Decimal("89.99"),
+            name="Office supplies",
+            memo="Paper and toner",
+            reference="RCP-0456",
+        )
+    ]
+
+
+def test_post_split_requires_a_leg(qtbot, monkeypatch):
+    _open_db(monkeypatch)
+    entries = [
+        _entry(Decimal("100.00")),
+        _entry(Decimal("100.00"), side=AccountSide.CREDIT),
+    ]
+    dialog = _dialog(qtbot, entries)
+    messages = _record_messages(monkeypatch)
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "Post Split...").click()
+
+    assert calls == []
+    assert messages[0][0] == "warning"
+    assert "split row" in messages[0][1]
+
+
+def test_post_split_requires_daybook_entries(qtbot, monkeypatch):
+    _open_db(monkeypatch)
+    dialog = _dialog(qtbot, [])
+    _button(dialog, "Add Split...").click()
+    messages = _record_messages(monkeypatch)
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "Post Split...").click()
+
+    assert calls == []
+    assert messages[0][0] == "warning"
+    assert "daybook entry" in messages[0][1]
+
+
+def test_post_split_rejects_multiple_transactions(qtbot, monkeypatch):
+    _open_db(monkeypatch)
     entries = [
         _entry(Decimal("100.00")),
         _entry(
             Decimal("100.00"),
             side=AccountSide.CREDIT,
-            account_name="Sales Revenue",
+            transaction_id=2,
         ),
     ]
     dialog = _dialog(qtbot, entries)
-    calls = []
-    monkeypatch.setattr(
-        "app.windows.split_dialog.show_wip_dialog",
-        lambda parent, title: calls.append((parent, title)),
-    )
+    # A zero-amount leg keeps the totals balanced so posting reaches
+    # the multi-transaction check.
+    _button(dialog, "Add Split...").click()
+    messages = _record_messages(monkeypatch)
+    calls = _record_posts(monkeypatch)
 
     _button(dialog, "Post Split...").click()
 
-    assert calls == [(dialog, "Post Split")]
+    assert calls == []
+    assert messages[0][0] == "warning"
+    assert "transaction" in messages[0][1]
+
+
+def test_post_split_requires_an_account_on_every_leg(qtbot, monkeypatch):
+    _open_db(monkeypatch)
+    dialog = _dialog(qtbot, [_entry(Decimal("-89.99"))])
+    _button(dialog, "Add Split...").click()
+    dialog._table.item(1, 5).setText("89.99")  # balanced, but no account
+    messages = _record_messages(monkeypatch)
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "Post Split...").click()
+
+    assert calls == []
+    assert messages[0][0] == "warning"
+    assert "account" in messages[0][1]
+
+
+def test_post_split_reports_failure(qtbot, monkeypatch):
+    _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
+    _open_db(monkeypatch)
+    dialog = _dialog(qtbot, [_entry(Decimal("-89.99"))])
+    _button(dialog, "Add Split...").click()
+    dialog._table.item(1, 5).setText("89.99")
+    dialog._account_menu(0).actions()[0].trigger()
+    messages = _record_messages(monkeypatch)
+
+    def boom(txn_id, legs):
+        raise ValueError("Account 7 was not found")
+
+    monkeypatch.setattr("app.windows.split_dialog.add_split_entries", boom)
+
+    _button(dialog, "Post Split...").click()
+
+    assert messages[0][0] == "critical"
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_post_split_without_database_warns(qtbot, monkeypatch):
+    # No initialize() and no patch: default_database() is None.
+    entries = [
+        _entry(Decimal("100.00")),
+        _entry(Decimal("100.00"), side=AccountSide.CREDIT),
+    ]
+    dialog = _dialog(qtbot, entries)
+    messages = _record_messages(monkeypatch)
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "Post Split...").click()
+
+    assert calls == []
+    assert messages == [("warning", "No database is open.")]

@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import cast
 
 from PySide6.QtWidgets import (
+    QDialog,
     QHBoxLayout,
     QPushButton,
     QStyle,
@@ -44,7 +45,12 @@ class DaybookSourceItem(SourceItem):
         def open_new_post_dialog() -> None:
             # The daybook table only ever holds DaybookRow entries.
             entries = cast(list[DaybookRow], table.selected_entries())
-            SplitDialog(entries, container).exec()
+            if SplitDialog(entries, container).exec() == (
+                QDialog.DialogCode.Accepted
+            ):
+                # A posted split balances its transaction, which leaves
+                # the daybook; reload so the posted rows drop off.
+                table.load_entries(fetch_unbalanced_transactions())
 
         post_button.clicked.connect(open_new_post_dialog)
 

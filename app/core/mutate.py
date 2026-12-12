@@ -2,11 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
+from typing import NamedTuple
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountSide, EntryStatus
+
+
+class SplitLeg(NamedTuple):
+    """One manually-entered counterpart leg, as plain values.
+
+    The amount rides the debit-positive scale used by
+    Transaction.is_balanced; add_split_entries converts it to the
+    per-account natural-balance sign before storing.
+    """
+
+    account_id: int
+    amount: Decimal
+    name: str | None = None
+    memo: str | None = None
+    reference: str | None = None
 
 
 def add_balancing_entry(
@@ -66,6 +83,42 @@ def add_balancing_entry(
             )
         )
     return amount
+
+
+def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
+    """Book *legs* as new entries on *transaction_id*.
+
+    Each leg's amount is given on the debit-positive scale used by
+    Transaction.is_balanced: amounts on credit-side accounts run opposite
+    to debits, so their stored sign flips. Raises ValueError if the
+    transaction or any account is unknown.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        for leg in legs:
+            account = session.get(Account, leg.account_id)
+            if account is None:
+                raise ValueError(f"Account {leg.account_id!r} was not found")
+            # The stored amount must contribute leg.amount on the
+            # debit-positive scale; credit-side accounts store the
+            # opposite sign.
+            amount = (
+                leg.amount
+                if account.side == AccountSide.DEBIT
+                else -leg.amount
+            )
+            session.add(
+                Entry(
+                    amount=amount,
+                    name=leg.name,
+                    memo=leg.memo,
+                    reference=leg.reference,
+                    account=account,
+                    transaction=txn,
+                )
+            )
 
 
 def set_entry_status(entry_id: int, status: EntryStatus) -> None:

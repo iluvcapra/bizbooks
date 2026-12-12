@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QPaintEvent
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import QDialog, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
@@ -372,6 +372,61 @@ def test_daybook_detail_split_button(qtbot, daybook_db, monkeypatch):
     split_button.click()
     assert opened["entries"] == selected
     assert opened.get("executed")
+
+
+def _split_button(container):
+    buttons = [
+        button
+        for button in container.findChildren(QPushButton)
+        if button.text() == "Split..."
+    ]
+    assert len(buttons) == 1
+    return buttons[0]
+
+
+def test_daybook_detail_reloads_after_post(qtbot, daybook_db, monkeypatch):
+    container = DaybookSourceItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(TransactionTable)
+
+    class AcceptedDialog:
+        def __init__(self, entries, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr("app.sections.daybook.SplitDialog", AcceptedDialog)
+    # A posted split balances its transaction, which leaves the daybook.
+    monkeypatch.setattr(
+        "app.sections.daybook.fetch_unbalanced_transactions", list
+    )
+
+    table.selectRow(0)
+    _split_button(container).click()
+
+    assert table.rowCount() == 0
+
+
+def test_daybook_detail_keeps_rows_when_cancelled(qtbot, daybook_db, monkeypatch):
+    container = DaybookSourceItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(TransactionTable)
+
+    class CancelledDialog:
+        def __init__(self, entries, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.daybook.SplitDialog", CancelledDialog)
+
+    table.selectRow(0)
+    _split_button(container).click()
+
+    # No reload happened: the unbalanced entries are still on display.
+    assert table.rowCount() == 4
 
 
 def test_daybook_status_toggle(qtbot, daybook_db):

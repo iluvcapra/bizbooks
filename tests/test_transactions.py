@@ -9,9 +9,13 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
 from app.core.fetch import fetch_unbalanced_transactions
-from app.core.mutate import add_balancing_entry
+from app.core.mutate import (
+    SplitLeg,
+    add_balancing_entry,
+    add_split_entries,
+)
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 
 
 def _make_db(tmp_path) -> Database:
@@ -419,3 +423,119 @@ def test_add_balancing_entry_copies_name_and_writes_memo(tmp_path):
         assert legs["Cash"].name == "Loan draw"
         # Debit leg -> "From" the account being balanced against.
         assert legs["Cash"].memo == "To Loan Payable"
+
+
+def test_add_split_entries_books_legs_with_side_signs(tmp_path):
+    # A cash debit awaiting a credit leg; the posted revenue leg rides
+    # the debit-positive scale, so its stored sign flips with the side.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        txn = Transaction(
+            date=date(2026, 2, 1),
+            entries=[Entry(amount=Decimal("-89.99"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        revenue_id, txn_id = revenue.id, txn.id
+
+    add_split_entries(
+        txn_id,
+        [
+            SplitLeg(
+                account_id=revenue_id,
+                amount=Decimal("89.99"),
+                name="Office supplies",
+                reference="RCP-0456",
+            ),
+        ],
+    )
+
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert txn.is_balanced
+        leg = session.scalars(
+            select(Entry).where(Entry.account_id == revenue_id)
+        ).one()
+        # Credit-side account: the ledger-scale +89.99 stores flipped.
+        assert leg.amount == Decimal("-89.99")
+        assert leg.name == "Office supplies"
+        assert leg.reference == "RCP-0456"
+        assert leg.status == EntryStatus.UNSET
+        # The balanced transaction leaves the daybook.
+        remaining = fetch_unbalanced_transactions()
+        assert [row.entry_id for row in remaining] == []
+
+
+def test_add_split_entries_keeps_debit_side_signs(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Rent Expense", side=AccountSide.DEBIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        expense = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
+        ).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[Entry(amount=Decimal("-1200.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        expense_id, txn_id = expense.id, txn.id
+
+    add_split_entries(
+        txn_id,
+        [SplitLeg(account_id=expense_id, amount=Decimal("1200.00"))],
+    )
+
+    with db.session_scope() as session:
+        leg = session.scalars(
+            select(Entry).where(Entry.account_id == expense_id)
+        ).one()
+        # Debit-side account: the stored amount keeps its sign.
+        assert leg.amount == Decimal("1200.00")
+        assert session.get(Transaction, txn_id).is_balanced
+
+
+def test_add_split_entries_rejects_unknown_ids(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        cash_id, txn_id = cash.id, txn.id
+
+    with pytest.raises(ValueError):
+        add_split_entries(txn_id, [SplitLeg(account_id=999, amount=Decimal(1))])
+    with pytest.raises(ValueError):
+        add_split_entries(999, [SplitLeg(account_id=cash_id, amount=Decimal(1))])
+
+    # Nothing was booked.
+    with db.session_scope() as session:
+        assert len(session.scalars(select(Entry)).all()) == 1
