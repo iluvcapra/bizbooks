@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QPushButton
 
 from app.core.fetch import DaybookRow
 from app.core.types import AccountSide
-from app.windows.new_split_dialog import NewSplitDialog
+from app.windows.split_dialog import SplitDialog
 
 
 def _entry(
@@ -34,13 +34,13 @@ def _entry(
     return DaybookRow(**fields)
 
 
-def _dialog(qtbot, entries) -> NewSplitDialog:
-    dialog = NewSplitDialog(entries)
+def _dialog(qtbot, entries) -> SplitDialog:
+    dialog = SplitDialog(entries)
     qtbot.addWidget(dialog)
     return dialog
 
 
-def _button(dialog: NewSplitDialog, text: str) -> QPushButton:
+def _button(dialog: SplitDialog, text: str) -> QPushButton:
     matches = [b for b in dialog.findChildren(QPushButton) if b.text() == text]
     assert len(matches) == 1
     return matches[0]
@@ -199,7 +199,7 @@ def test_dialog_post_button_shows_wip(qtbot, monkeypatch):
     dialog = _dialog(qtbot, entries)
     calls = []
     monkeypatch.setattr(
-        "app.windows.new_split_dialog.show_wip_dialog",
+        "app.windows.split_dialog.show_wip_dialog",
         lambda parent, title: calls.append((parent, title)),
     )
 

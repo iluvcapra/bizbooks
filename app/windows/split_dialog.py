@@ -22,7 +22,7 @@ from app.core.types import AccountSide
 from app.util import money_item, show_wip_dialog
 
 
-class NewSplitDialog(QDialog):
+class SplitDialog(QDialog):
     """Modal dialog listing the daybook entries selected for posting."""
 
     def __init__(

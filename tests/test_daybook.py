@@ -368,7 +368,7 @@ def test_daybook_detail_split_button(qtbot, daybook_db, monkeypatch):
         def exec(self):
             opened["executed"] = True
 
-    monkeypatch.setattr("app.sections.daybook.NewSplitDialog", FakeDialog)
+    monkeypatch.setattr("app.sections.daybook.SplitDialog", FakeDialog)
     split_button.click()
     assert opened["entries"] == selected
     assert opened.get("executed")

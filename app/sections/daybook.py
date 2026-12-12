@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 from app.core.fetch import DaybookRow, fetch_unbalanced_transactions
 from app.source_item import SourceItem
 from app.transaction_table import TransactionTable
-from app.windows.new_split_dialog import NewSplitDialog
+from app.windows.split_dialog import SplitDialog
 
 
 class DaybookSourceItem(SourceItem):
@@ -44,7 +44,7 @@ class DaybookSourceItem(SourceItem):
         def open_new_post_dialog() -> None:
             # The daybook table only ever holds DaybookRow entries.
             entries = cast(list[DaybookRow], table.selected_entries())
-            NewSplitDialog(entries, container).exec()
+            SplitDialog(entries, container).exec()
 
         post_button.clicked.connect(open_new_post_dialog)
 
