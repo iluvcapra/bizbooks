@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.database import default_database, session_scope
-from app.core.fetch import fetch_accounts, fetch_entries
+from app.core.fetch import DaybookRow, EntryRow, fetch_accounts, fetch_entries
+from app.core.mutate import add_balancing_entry
 from app.core.schema import Account
 from app.ingest.qfx import import_qfx
 from app.ingest.qif import import_qif
@@ -84,21 +85,6 @@ class StatementsSourceItem(SourceItem):
         filter_row.addWidget(end_check)
         layout.addLayout(filter_row)
 
-        # Statements uses the daybook's two-row layout plus the running
-        # Balance column; the sub-row shows each transaction's
-        # counterparty. No balancing action (that is a daybook feature).
-        table = TransactionTable(
-            show_balance=True,
-            balance_with_accounts=False,
-        )
-        layout.addWidget(table, 1)
-
-        import_button = QPushButton("Import...")
-        button_row = QHBoxLayout()
-        button_row.addStretch()
-        button_row.addWidget(import_button)
-        layout.addLayout(button_row)
-
         accounts = fetch_accounts()
         for account_id, display_name in accounts:
             account_combo.addItem(display_name, account_id)
@@ -127,6 +113,31 @@ class StatementsSourceItem(SourceItem):
             )
             end = qdate_to_date(end_edit.date()) if end_check.isChecked() else None
             table.load_entries(fetch_entries(account_id, start, end))
+
+        def on_balance(entry: DaybookRow | EntryRow, account_id: int) -> None:
+            """Book a balancing leg against the chosen account, then reload."""
+            index = account_combo.currentIndex()
+            source_name = account_combo.itemText(index) if index >= 0 else None
+            add_balancing_entry(
+                entry.transaction_id,
+                account_id,
+                name=entry.name,
+                source_account_name=source_name,
+            )
+            reload_entries()
+
+        # Statements uses the daybook's two-row layout plus the running
+        # Balance column; the sub-row shows each transaction's
+        # counterparty. "Balance With" books a counterpart leg against
+        # the account picked in the menu, then refreshes the statement.
+        table = TransactionTable(show_balance=True, on_balance=on_balance)
+        layout.addWidget(table, 1)
+
+        import_button = QPushButton("Import...")
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(import_button)
+        layout.addLayout(button_row)
 
         def on_start_date_changed(_value: QDate) -> None:
             remember_settings()

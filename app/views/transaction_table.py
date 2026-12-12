@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import cast
@@ -67,11 +67,13 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         show_balance: bool = False,
         two_row_entries: bool = True,
         balance_with_accounts: bool = True,
+        on_balance: Callable[[DaybookRow | EntryRow, int], None] | None = None,
     ) -> None:
         super().__init__(parent)
         self._show_balance = show_balance
         self._two_row_entries = two_row_entries
         self._balance_with_accounts = balance_with_accounts
+        self._on_balance = on_balance
         self.setColumnCount(8 if show_balance else 7)
         labels = ["Date", "Ref", "Name", "Memo", "📎", "C", "Amount"]
         if show_balance:
@@ -174,9 +176,10 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
     def _context_menu_for(self, entry: DaybookRow | EntryRow) -> QMenu:
         """Build the context menu offered for one entry."""
         menu = QMenu(self)
-        # "Balance With" is a daybook action: it books a counterpart leg
-        # for an unbalanced transaction, so it needs the entry's account.
-        if self._balance_with_accounts and isinstance(entry, DaybookRow):
+        # "Balance With" books a counterpart leg for an unbalanced
+        # transaction. The daybook handles it itself; other views can
+        # supply on_balance to book the leg and refresh their own rows.
+        if self._balance_with_accounts:
             balance_menu = menu.addMenu("Balance With")
             for account_id, display_name in fetch_accounts():
                 action = balance_menu.addAction(display_name)
@@ -190,14 +193,20 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         return menu
 
     def _balance_transaction_with(
-        self, entry: DaybookRow, account_id: int
+        self, entry: DaybookRow | EntryRow, account_id: int
     ) -> None:
         """Book a balancing entry against *account_id*, then refresh."""
+        if self._on_balance is not None:
+            self._on_balance(entry, account_id)
+            return
+        # The daybook default: the entry's own account names the flow in
+        # the memo, and the table refreshes with the unbalanced entries.
+        source_name = entry.account_name if isinstance(entry, DaybookRow) else None
         add_balancing_entry(
             entry.transaction_id,
             account_id,
             name=entry.name,
-            source_account_name=entry.account_name,
+            source_account_name=source_name,
         )
         self.load_entries(fetch_unbalanced_transactions())
 

@@ -309,6 +309,42 @@ def test_statements_sub_row_shows_counterparty(qtbot, counterparty_db):
     assert sub.toolTip() == "Savings"
 
 
+def test_statements_balance_with_books_entry(qtbot, counterparty_db):
+    db = counterparty_db.db
+    item = StatementsSourceItem()
+    item.request_account(counterparty_db.cash_id)
+    container = item.detail()
+    qtbot.addWidget(container)
+    table = container.findChild(TransactionTable)
+
+    # The March entry is the single-leg, unbalanced transaction.
+    entry = fetch_entries(counterparty_db.cash_id)[-1]
+    menu = table._context_menu_for(entry)
+    balance_menu = next(
+        action for action in menu.actions() if action.text() == "Balance With"
+    )
+
+    # Balancing with Expenses books a -100 leg whose memo names the
+    # account the statement is showing.
+    expenses_id = _account_id(db, "Expenses")
+    action = next(
+        a for a in balance_menu.menu().actions() if a.data() == expenses_id
+    )
+    action.trigger()
+
+    with db.session_scope() as session:
+        balancing = session.scalars(
+            select(Entry)
+            .join(Account, Entry.account_id == Account.id)
+            .where(
+                Entry.transaction_id == entry.transaction_id,
+                Account.name == "Expenses",
+            )
+        ).one()
+    assert balancing.amount == Decimal("-100.00")
+    assert balancing.memo == "From Cash"
+
+
 # --- The entry table ---
 
 
