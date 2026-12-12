@@ -1,0 +1,395 @@
+from __future__ import annotations
+
+import copy
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from PySide6.QtCore import QDate, QRect, Qt
+from PySide6.QtGui import QPaintEvent
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDateEdit,
+    QPushButton,
+)
+from sqlalchemy import select
+
+import app.sections.statements as statements_mod
+from app.core.database import initialize
+from app.core.fetch import fetch_accounts, fetch_entries
+from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
+from app.core.schema import Account
+from app.sections.statements import EntryTable, StatementsSourceItem
+
+QFX_PATH = str(Path(__file__).parent / "test_files" / "sample-bank-statement.qfx")
+
+
+@pytest.fixture
+def seeded_db(tmp_path):
+    """A default database with the sample chart plus sample entries.
+
+    SAMPLE_ENTRIES holds shared template objects, so they are deep-copied
+    before seeding to keep each test's database independent.
+    """
+    return initialize(
+        tmp_path / "test.books",
+        SAMPLE_ACCOUNTS,
+        copy.deepcopy(SAMPLE_ENTRIES),
+    )
+
+
+def _account_id(db, name: str) -> int:
+    with db.session_scope() as session:
+        return session.scalars(
+            select(Account).where(Account.name == name)
+        ).one().id
+
+
+def _cash_detail(qtbot, seeded_db):
+    """Build the Statements detail view with Cash preselected."""
+    cash_id = _account_id(seeded_db, "Cash")
+    item = StatementsSourceItem()
+    item.request_account(cash_id)
+    container = item.detail()
+    qtbot.addWidget(container)
+    return container, cash_id
+
+
+def _import_button(container):
+    return next(
+        button
+        for button in container.findChildren(QPushButton)
+        if button.text() == "Import..."
+    )
+
+
+def _patch_import_dialogs(monkeypatch, file_path):
+    """Stub the file picker and message boxes; return the message log."""
+    messages = []
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (file_path, "")
+
+    class FakeMessageBox:
+        @staticmethod
+        def information(parent, title, text, *args, **kwargs):
+            messages.append(("information", text))
+
+        @staticmethod
+        def warning(parent, title, text, *args, **kwargs):
+            messages.append(("warning", text))
+
+        @staticmethod
+        def critical(parent, title, text, *args, **kwargs):
+            messages.append(("critical", text))
+
+    monkeypatch.setattr(statements_mod, "QFileDialog", FakeFileDialog)
+    monkeypatch.setattr(statements_mod, "QMessageBox", FakeMessageBox)
+    return messages
+
+
+# --- The detail view ---
+
+
+def test_statements_detail_populates_accounts(qtbot, seeded_db):
+    container = StatementsSourceItem().detail()
+    qtbot.addWidget(container)
+
+    combo = container.findChild(QComboBox)
+    table = container.findChild(EntryTable)
+
+    # One combo entry per account, in chart order; the first is the
+    # "Assets" root, which holds no entries.
+    assert combo.count() == len(fetch_accounts())
+    assert combo.itemText(0) == "Assets"
+    assert table.rowCount() == 0
+
+
+def test_statements_request_account_preselects(qtbot, seeded_db):
+    container, cash_id = _cash_detail(qtbot, seeded_db)
+
+    combo = container.findChild(QComboBox)
+    table = container.findChild(EntryTable)
+    assert combo.currentData() == cash_id
+    # Cash carries the five sample entries.
+    assert table.rowCount() == 5
+
+
+def test_statements_restores_saved_settings(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    item = StatementsSourceItem()
+    container = item.detail()
+    qtbot.addWidget(container)
+
+    # Switching accounts records the setting via the reload it triggers.
+    combo = container.findChild(QComboBox)
+    combo.setCurrentIndex(combo.findData(cash_id))
+    assert container.findChild(EntryTable).rowCount() == 5
+
+    # A rebuilt view restores the Cash selection.
+    second = item.detail()
+    qtbot.addWidget(second)
+    assert second.findChild(QComboBox).currentData() == cash_id
+
+
+# --- Date filtering ---
+
+
+def test_statements_date_filter(qtbot, seeded_db):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+    start_edit, end_edit = container.findChildren(QDateEdit)
+    start_check, end_check = container.findChildren(QCheckBox)
+
+    assert table.rowCount() == 5
+
+    # Filter from 2026-02-01 onward: the Feb 1, Feb 14, and Mar 1 entries.
+    start_edit.setDate(QDate(2026, 2, 1))
+    start_check.setChecked(True)
+    assert table.rowCount() == 3
+    # Balances span the full history, so the first visible row still
+    # shows the running balance as of Feb 1 (5000 - 1200 + 3400.50).
+    assert table.item(0, EntryTable.COL_BALANCE).text() == "7,200.50"
+
+    # Add an end filter through 2026-02-28: only Feb 1 and Feb 14 remain.
+    end_edit.setDate(QDate(2026, 2, 28))
+    end_check.setChecked(True)
+    assert table.rowCount() == 2
+
+
+def test_statements_date_change_while_active_reloads(qtbot, seeded_db):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+    start_edit, end_edit = container.findChildren(QDateEdit)
+    start_check, end_check = container.findChildren(QCheckBox)
+
+    # Activate the start filter, then move its date: the table reloads.
+    start_edit.setDate(QDate(2026, 2, 1))
+    start_check.setChecked(True)
+    assert table.rowCount() == 3
+    start_edit.setDate(QDate(2026, 3, 1))
+    assert table.rowCount() == 1
+
+    # Same for the end filter.
+    end_edit.setDate(QDate(2026, 3, 15))
+    end_check.setChecked(True)
+    assert table.rowCount() == 1
+    end_edit.setDate(QDate(2026, 2, 1))
+    assert table.rowCount() == 0
+
+
+def test_statements_range_menu(qtbot, seeded_db):
+    container, cash_id = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+    range_button = next(
+        button
+        for button in container.findChildren(QPushButton)
+        if button.text() == "Range"
+    )
+    actions = {action.text(): action for action in range_button.menu().actions()}
+
+    # "This Year" brackets the whole current year.
+    actions["This Year"].trigger()
+    today = QDate.currentDate()
+    expected = fetch_entries(
+        cash_id, date(today.year(), 1, 1), date(today.year(), 12, 31)
+    )
+    assert table.rowCount() == len(expected)
+
+    # "All Entries" clears the filters and shows everything again.
+    actions["All Entries"].trigger()
+    assert table.rowCount() == 5
+
+
+# --- The entry table ---
+
+
+def test_entry_table_balance_column_tracks_sort(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+
+    # Default date-ascending sort shows the running Balance column.
+    assert not table.isColumnHidden(EntryTable.COL_BALANCE)
+    assert table.item(0, EntryTable.COL_BALANCE).text() == "5,000.00"
+
+    # Sorting by amount hides the Balance column and reorders rows.
+    table.horizontalHeader().sectionClicked.emit(EntryTable.COL_AMOUNT)
+    assert table.isColumnHidden(EntryTable.COL_BALANCE)
+    assert table.item(0, EntryTable.COL_AMOUNT).text() == "-1,200.00"
+
+    # Clicking the Balance column itself is a no-op.
+    table.horizontalHeader().sectionClicked.emit(EntryTable.COL_BALANCE)
+    assert table.isColumnHidden(EntryTable.COL_BALANCE)
+
+
+def test_entry_table_sort_keys(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+    header = table.horizontalHeader()
+
+    # Name: "Customer payment" sorts before "Office supplies".
+    header.sectionClicked.emit(EntryTable.COL_NAME)
+    assert table.item(0, EntryTable.COL_NAME).text() == "Customer payment"
+
+    # Ref: the entry without a reference sorts first.
+    header.sectionClicked.emit(EntryTable.COL_REF)
+    assert table.item(0, EntryTable.COL_REF).text() == ""
+
+    # Status: all entries are unset, so the stable order is unchanged.
+    header.sectionClicked.emit(EntryTable.COL_STATUS)
+    assert table.item(0, EntryTable.COL_DATE).text() == "2026-01-02"
+
+    # Memo: the empty memo sorts before the populated ones.
+    header.sectionClicked.emit(EntryTable.COL_MEMO)
+    assert table.item(0, EntryTable.COL_MEMO).text() == ""
+
+
+def test_entry_table_money_item():
+    item = EntryTable._money_item(Decimal("1234.5"))
+    assert item.text() == "1,234.50"
+    assert item.data(Qt.ItemDataRole.TextAlignmentRole) == int(
+        Qt.AlignmentFlag.AlignRight
+    )
+
+
+def test_entry_table_paint_event(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+    table.resize(500, 200)
+    # Drawing the separators must not raise.
+    table.paintEvent(QPaintEvent(QRect(0, 0, 500, 200)))
+
+
+def test_entry_table_sort_toggle(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+    header = table.horizontalHeader()
+
+    header.sectionClicked.emit(EntryTable.COL_AMOUNT)
+    assert table.item(0, EntryTable.COL_AMOUNT).text() == "-1,200.00"
+    # Clicking the same column again flips the direction.
+    header.sectionClicked.emit(EntryTable.COL_AMOUNT)
+    assert table.item(0, EntryTable.COL_AMOUNT).text() == "5,000.00"
+
+
+def test_entry_table_paint_event_skips_hidden_columns(qtbot, seeded_db):
+    cash_id = _account_id(seeded_db, "Cash")
+    table = EntryTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+    # Sorting by amount hides the Balance column.
+    table.horizontalHeader().sectionClicked.emit(EntryTable.COL_AMOUNT)
+    assert table.isColumnHidden(EntryTable.COL_BALANCE)
+    table.resize(500, 200)
+    # Painting must skip the hidden column without raising.
+    table.paintEvent(QPaintEvent(QRect(0, 0, 500, 200)))
+
+
+# --- Import flow ---
+
+
+def test_statements_import_qfx(qtbot, seeded_db, monkeypatch):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+    assert table.rowCount() == 5
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _import_button(container).click()
+
+    # The 20 sample transactions land in Cash on top of the 5 samples.
+    assert table.rowCount() == 25
+    assert ("information", "Imported 20 transactions.") in messages
+
+
+def test_statements_import_unsupported_type(qtbot, seeded_db, monkeypatch):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+
+    messages = _patch_import_dialogs(monkeypatch, "notes.txt")
+    _import_button(container).click()
+
+    assert any(
+        level == "warning" and "Unsupported file type" in text
+        for level, text in messages
+    )
+    assert table.rowCount() == 5
+
+
+def test_statements_import_no_database(qtbot, seeded_db, monkeypatch):
+    container, _ = _cash_detail(qtbot, seeded_db)
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    monkeypatch.setattr(statements_mod, "default_database", lambda: None)
+    _import_button(container).click()
+
+    assert any(
+        level == "warning" and "No database is open" in text
+        for level, text in messages
+    )
+
+
+def test_statements_import_cancelled(qtbot, seeded_db, monkeypatch):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+    # An empty path means the user cancelled the file picker.
+    messages = _patch_import_dialogs(monkeypatch, "")
+    _import_button(container).click()
+
+    assert messages == []
+    assert table.rowCount() == 5
+
+
+def test_statements_import_qif(qtbot, seeded_db, monkeypatch):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    table = container.findChild(EntryTable)
+    qif_path = str(
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+    )
+    messages = _patch_import_dialogs(monkeypatch, qif_path)
+    _import_button(container).click()
+
+    assert table.rowCount() == 25
+    assert ("information", "Imported 20 transactions.") in messages
+
+
+def test_statements_import_account_gone(qtbot, seeded_db, monkeypatch):
+    container, cash_id = _cash_detail(qtbot, seeded_db)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    # Remove the account the view is pointing at.
+    with seeded_db.session_scope() as session:
+        session.delete(session.get(Account, cash_id))
+    _import_button(container).click()
+
+    assert any(
+        level == "warning" and "no longer exists" in text
+        for level, text in messages
+    )
+
+
+def test_statements_import_failure(qtbot, seeded_db, monkeypatch, tmp_path):
+    container, _ = _cash_detail(qtbot, seeded_db)
+    # A QFX record with an unparseable date makes the import raise.
+    bad = tmp_path / "bad.qfx"
+    bad.write_text(
+        "<STMTTRN><DTPOSTED>XYZ</DTPOSTED><TRNAMT>10.00</TRNAMT></STMTTRN>",
+        encoding="utf-8",
+    )
+    messages = _patch_import_dialogs(monkeypatch, str(bad))
+    _import_button(container).click()
+
+    assert any(
+        level == "critical" and "Import failed" in text
+        for level, text in messages
+    )
