@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import NamedTuple
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
@@ -139,11 +140,24 @@ class EntryTable(QTableWidget):
         return item
 
 
+class _ViewSettings(NamedTuple):
+    """Detail-view settings worth restoring on the next rebuild."""
+
+    account_id: int
+    start: QDate
+    end: QDate
+    start_active: bool
+    end_active: bool
+
+
 class StatementsSourceItem(SourceItem):
     def __init__(self) -> None:
         super().__init__("Statements", QStyle.StandardPixmap.SP_FileIcon)
         # Account to preselect in the next detail view, if requested.
         self._pending_account_id: int | None = None
+        # Settings from the last visit, restored when the detail view is
+        # rebuilt (e.g. after switching to another source and back).
+        self._saved_settings: _ViewSettings | None = None
 
     def request_account(self, account_id: int) -> None:
         """Ask the next detail view to preselect this account."""
@@ -194,11 +208,25 @@ class StatementsSourceItem(SourceItem):
         for account_id, display_name in accounts:
             account_combo.addItem(display_name, account_id)
 
+        def remember_settings() -> None:
+            """Record the current controls so a rebuilt view restores them."""
+            index = account_combo.currentIndex()
+            if index < 0:
+                return
+            self._saved_settings = _ViewSettings(
+                account_id=int(account_combo.itemData(index)),
+                start=start_edit.date(),
+                end=end_edit.date(),
+                start_active=start_check.isChecked(),
+                end_active=end_check.isChecked(),
+            )
+
         def reload_entries() -> None:
             index = account_combo.currentIndex()
             if index < 0:
                 return
             account_id = int(account_combo.itemData(index))
+            remember_settings()
             start = (
                 qdate_to_date(start_edit.date()) if start_check.isChecked() else None
             )
@@ -206,10 +234,12 @@ class StatementsSourceItem(SourceItem):
             table.load_entries(fetch_entries(account_id, start, end))
 
         def on_start_date_changed(_value: QDate) -> None:
+            remember_settings()
             if start_check.isChecked():
                 reload_entries()
 
         def on_end_date_changed(_value: QDate) -> None:
+            remember_settings()
             if end_check.isChecked():
                 reload_entries()
 
@@ -284,14 +314,22 @@ class StatementsSourceItem(SourceItem):
                 f"Imported {count} transaction{'s' if count != 1 else ''}.",
             )
 
-        # Default filter: this month to date, active.
+        # Default filter: this month to date, active. Settings saved from
+        # an earlier visit take precedence.
         today = QDate.currentDate()
         first_of_month = QDate(today.year(), today.month(), 1)
         last_of_month = first_of_month.addMonths(1).addDays(-1)
-        start_edit.setDate(first_of_month)
-        end_edit.setDate(today)
-        start_check.setChecked(True)
-        end_check.setChecked(True)
+        saved = self._saved_settings
+        if saved is not None:
+            start_edit.setDate(saved.start)
+            end_edit.setDate(saved.end)
+            start_check.setChecked(saved.start_active)
+            end_check.setChecked(saved.end_active)
+        else:
+            start_edit.setDate(first_of_month)
+            end_edit.setDate(today)
+            start_check.setChecked(True)
+            end_check.setChecked(True)
 
         range_menu.addAction("All Entries", lambda: apply_range(None, None))
         range_menu.addAction(
@@ -316,12 +354,21 @@ class StatementsSourceItem(SourceItem):
         start_check.toggled.connect(reload_entries)
         end_check.toggled.connect(reload_entries)
 
+        # An explicit request (e.g. "View statement") wins over the saved
+        # account; otherwise restore the account from the last visit.
         pending = self._pending_account_id
         self._pending_account_id = None
-        if pending is not None:
-            index = account_combo.findData(pending)
+        wanted = pending
+        if wanted is None and self._saved_settings is not None:
+            wanted = self._saved_settings.account_id
+        if wanted is not None:
+            index = account_combo.findData(wanted)
             if index >= 0:
+                # Signals stay blocked: the reload below picks up the
+                # selection, avoiding a duplicate query per rebuild.
+                account_combo.blockSignals(True)
                 account_combo.setCurrentIndex(index)
+                account_combo.blockSignals(False)
 
         reload_entries()
 
