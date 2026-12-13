@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QListWidget,
     QListWidgetItem,
-    QMainWindow,
     QMessageBox,
     QSplitter,
     QStyle,
@@ -27,6 +26,7 @@ from app.views.detail_pane import DetailPane
 from app.views.source_item import (
     SourceItem,
 )
+from app.windows.ui_state import UiStateMixin
 
 _APP_NAME = "Qt Test"
 
@@ -102,7 +102,7 @@ _SOURCES = [
 ]
 
 
-class MainWindow(QMainWindow):
+class MainWindow(UiStateMixin):
     """Main application window."""
 
     def __init__(self, document_path: str | None = None) -> None:
@@ -112,6 +112,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_central_widget()
         self._set_document(document_path)
+        self._restore_ui_state()
 
     def _build_menu(self) -> None:
         menubar = self.menuBar()
@@ -150,11 +151,16 @@ class MainWindow(QMainWindow):
             self._activate_database(path)
 
     def _activate_database(self, path: str) -> None:
+        # Persist the outgoing document's UI state while its database is
+        # still the default; initialize() below disposes of it.
+        self._save_ui_state()
         initialize(path, SAMPLE_ACCOUNTS)
         self._set_document(path)
+        self._restore_ui_state()
 
     def _set_document(self, path: str | None) -> None:
-        """Sync the window title with the currently open document."""
+        """Record the active document and sync the window title."""
+        self._document_path = path
         if path is None:
             self.setWindowTitle(_APP_NAME)
         else:

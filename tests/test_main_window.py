@@ -6,9 +6,12 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QComboBox, QMessageBox
 from sqlalchemy import select
 
-from app.core.database import session_scope
-from app.core.schema import Account
+from app.core.database import Database, initialize, session_scope
+from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.core.schema import Account, Settings
+from app.core.settings import get_setting
 from app.sections.chart_of_accounts import ChartOfAccountsItem
+from app.sections.daybook import DaybookSourceItem
 from app.sections.statements import StatementsSourceItem
 from app.windows.main_window import (
     MainWindow,
@@ -303,3 +306,106 @@ def test_show_about_is_a_noop(qtbot, initialized_db):
     qtbot.addWidget(window)
     # The about dialog is not built yet; calling it must not raise.
     window._show_about()
+
+
+# --- UI state persistence ---
+
+
+# Settings keys UiStateMixin writes for MainWindow, qualified by the
+# window's class name.
+_GEOMETRY_KEY = "MainWindow.geometry"
+_LAST_SOURCE_KEY = "MainWindow.last_source"
+
+
+def test_ui_state_round_trip(qtbot, tmp_path):
+    """Geometry and the last source survive a close-and-reopen cycle."""
+    db_path = tmp_path / "ledger.books"
+    initialize(db_path, SAMPLE_ACCOUNTS)
+
+    window = MainWindow(str(db_path))
+    qtbot.addWidget(window)
+    window.show()
+    window.setGeometry(50, 60, 1024, 768)
+    statements_row, _ = _source_row(window, StatementsSourceItem)
+    window.sources_list.setCurrentRow(statements_row)
+    window.close()
+
+    assert get_setting(_GEOMETRY_KEY) == {
+        "x": 50,
+        "y": 60,
+        "width": 1024,
+        "height": 768,
+        "maximized": False,
+    }
+    assert get_setting(_LAST_SOURCE_KEY) == {"name": "Statements"}
+
+    # A new window on the same document restores both.
+    restored = MainWindow(str(db_path))
+    qtbot.addWidget(restored)
+    assert restored.geometry().getRect() == (50, 60, 1024, 768)
+    assert restored.sources_list.currentRow() == statements_row
+
+
+def test_activate_database_saves_outgoing_state(qtbot, tmp_path):
+    """Switching documents persists the old UI state before the swap."""
+    path_a = tmp_path / "a.books"
+    path_b = tmp_path / "b.books"
+    initialize(path_a, SAMPLE_ACCOUNTS)
+
+    window = MainWindow(str(path_a))
+    qtbot.addWidget(window)
+    window.setGeometry(100, 100, 800, 600)
+    daybook_row, _ = _source_row(window, DaybookSourceItem)
+    window.sources_list.setCurrentRow(daybook_row)
+
+    window._activate_database(str(path_b))
+
+    # The new document is fresh: no settings of its own yet.
+    assert get_setting(_GEOMETRY_KEY) is None
+    assert get_setting(_LAST_SOURCE_KEY) is None
+
+    # The outgoing document holds the state from before the switch.
+    db_a = Database.create(path_a)
+    try:
+        with db_a.session_scope() as session:
+            geometry = session.get(Settings, _GEOMETRY_KEY)
+            assert geometry is not None
+            assert geometry.value == {
+                "x": 100,
+                "y": 100,
+                "width": 800,
+                "height": 600,
+                "maximized": False,
+            }
+            source = session.get(Settings, _LAST_SOURCE_KEY)
+            assert source is not None
+            assert source.value == {"name": "Daybook"}
+    finally:
+        db_a.dispose()
+
+
+def test_maximized_state_round_trip(qtbot, tmp_path):
+    """A maximized window restores maximized, keeping its normal size."""
+    db_path = tmp_path / "ledger.books"
+    initialize(db_path, SAMPLE_ACCOUNTS)
+
+    window = MainWindow(str(db_path))
+    qtbot.addWidget(window)
+    window.show()
+    window.resize(800, 600)
+    window.showMaximized()
+    assert window.isMaximized()
+    window.close()
+
+    geometry = get_setting(_GEOMETRY_KEY)
+    assert geometry is not None
+    assert geometry["maximized"] is True
+    # The pre-maximized size survives, so un-maximizing returns to it.
+    assert geometry["width"] == 800
+    assert geometry["height"] == 600
+
+    restored = MainWindow(str(db_path))
+    qtbot.addWidget(restored)
+    assert restored.isMaximized()
+    assert restored.geometry().width() == 800
+    assert restored.geometry().height() == 600

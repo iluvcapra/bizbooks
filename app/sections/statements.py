@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -23,6 +23,7 @@ from app.core.database import default_database, session_scope
 from app.core.fetch import DaybookRow, EntryRow, fetch_accounts, fetch_entries
 from app.core.mutate import add_balancing_entry
 from app.core.schema import Account
+from app.core.settings import get_setting, set_setting
 from app.ingest.qfx import import_qfx
 from app.ingest.qif import import_qif
 from app.util import qdate_to_date
@@ -38,6 +39,37 @@ class _ViewSettings(NamedTuple):
     end: QDate
     start_active: bool
     end_active: bool
+
+
+# Settings key under which the detail view stores its last selected
+# account and date filters.
+_KEY_VIEW = "statements.view"
+
+
+def _view_settings_to_json(settings: _ViewSettings) -> dict[str, Any]:
+    """Convert view settings to their JSON-storable form.
+
+    Dates are stored as ISO strings (``yyyy-MM-dd``), the form QDate
+    round-trips through JSON without losing precision.
+    """
+    return {
+        "account_id": settings.account_id,
+        "start": settings.start.toString(Qt.DateFormat.ISODate),
+        "end": settings.end.toString(Qt.DateFormat.ISODate),
+        "start_active": settings.start_active,
+        "end_active": settings.end_active,
+    }
+
+
+def _view_settings_from_json(value: dict[str, Any]) -> _ViewSettings:
+    """Rebuild view settings from their JSON-storable form."""
+    return _ViewSettings(
+        account_id=int(value["account_id"]),
+        start=QDate.fromString(value["start"], Qt.DateFormat.ISODate),
+        end=QDate.fromString(value["end"], Qt.DateFormat.ISODate),
+        start_active=bool(value["start_active"]),
+        end_active=bool(value["end_active"]),
+    )
 
 
 class StatementsSourceItem(SourceItem):
@@ -90,17 +122,23 @@ class StatementsSourceItem(SourceItem):
             account_combo.addItem(display_name, account_id)
 
         def remember_settings() -> None:
-            """Record the current controls so a rebuilt view restores them."""
+            """Record the current controls so a rebuilt view restores them.
+
+            The settings are also persisted to the document, so the next
+            session on this document restores them.
+            """
             index = account_combo.currentIndex()
             if index < 0:
                 return
-            self._saved_settings = _ViewSettings(
+            settings = _ViewSettings(
                 account_id=int(account_combo.itemData(index)),
                 start=start_edit.date(),
                 end=end_edit.date(),
                 start_active=start_check.isChecked(),
                 end_active=end_check.isChecked(),
             )
+            self._saved_settings = settings
+            set_setting(_KEY_VIEW, _view_settings_to_json(settings))
 
         def reload_entries() -> None:
             index = account_combo.currentIndex()
@@ -226,11 +264,18 @@ class StatementsSourceItem(SourceItem):
             QMessageBox.information(container, "Import", message + ".")
 
         # Default filter: "All Entries" (no date filters active). Settings
-        # saved from an earlier visit take precedence.
+        # saved from an earlier visit take precedence; with nothing in
+        # memory (e.g. a fresh process), fall back to the settings
+        # persisted in the document.
         today = QDate.currentDate()
         first_of_month = QDate(today.year(), today.month(), 1)
         last_of_month = first_of_month.addMonths(1).addDays(-1)
         saved = self._saved_settings
+        if saved is None:
+            persisted = get_setting(_KEY_VIEW)
+            if persisted is not None:
+                saved = _view_settings_from_json(persisted)
+                self._saved_settings = saved
         if saved is not None:
             start_edit.setDate(saved.start)
             end_edit.setDate(saved.end)

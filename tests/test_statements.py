@@ -25,6 +25,7 @@ from app.core.database import initialize
 from app.core.fetch import fetch_accounts, fetch_entries
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
+from app.core.settings import get_setting
 from app.core.types import AccountSide
 from app.sections.statements import StatementsSourceItem
 from app.util import money_item
@@ -205,6 +206,39 @@ def test_statements_restores_saved_settings(qtbot, seeded_db):
     second = item.detail()
     qtbot.addWidget(second)
     assert second.findChild(QComboBox).currentData() == cash_id
+
+
+def test_statements_view_settings_persist_to_document(qtbot, seeded_db):
+    """The selected account and date filters are saved for the next session."""
+    container, cash_id = _cash_detail(qtbot, seeded_db)
+    start_edit, end_edit = container.findChildren(QDateEdit)
+    start_check, end_check = container.findChildren(QCheckBox)
+
+    # Narrow to February 2026; each change records and persists.
+    start_edit.setDate(QDate(2026, 2, 1))
+    start_check.setChecked(True)
+    end_edit.setDate(QDate(2026, 2, 28))
+    end_check.setChecked(True)
+
+    assert get_setting(statements_mod._KEY_VIEW) == {
+        "account_id": cash_id,
+        "start": "2026-02-01",
+        "end": "2026-02-28",
+        "start_active": True,
+        "end_active": True,
+    }
+
+    # A fresh source item — as after a restart — restores them.
+    fresh = StatementsSourceItem()
+    second = fresh.detail()
+    qtbot.addWidget(second)
+    assert second.findChild(QComboBox).currentData() == cash_id
+    restored_start, restored_end = second.findChildren(QDateEdit)
+    restored_start_check, restored_end_check = second.findChildren(QCheckBox)
+    assert restored_start.date() == QDate(2026, 2, 1)
+    assert restored_end.date() == QDate(2026, 2, 28)
+    assert restored_start_check.isChecked()
+    assert restored_end_check.isChecked()
 
 
 # --- Date filtering ---

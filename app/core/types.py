@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import gzip
+import json
 from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum, StrEnum, auto
+from typing import Any
 
-from sqlalchemy import Integer
+from sqlalchemy import Integer, Text
 from sqlalchemy.engine import Dialect
 from sqlalchemy.types import LargeBinary, TypeDecorator
 
@@ -82,3 +84,25 @@ class Gzip(TypeDecorator):
         if value is None:
             return None
         return gzip.decompress(value)
+
+
+class Json(TypeDecorator):
+    """Stores Python values as JSON text in the database.
+
+    Application code sees and sets native Python values (dicts, lists,
+    numbers, strings, booleans, None); the database stores the JSON-encoded
+    text form. Encoding happens on write, decoding transparently on read.
+    """
+
+    impl = Text
+    cache_ok = True
+
+    def process_bind_param(self, value: Any, dialect: Dialect) -> str | None:
+        if value is None:
+            return None
+        return json.dumps(value)
+
+    def process_result_value(self, value: str | None, dialect: Dialect) -> Any:
+        if value is None:
+            return None
+        return json.loads(value)

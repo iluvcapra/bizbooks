@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -22,7 +23,7 @@ from sqlalchemy.orm import (
     relationship,
 )
 
-from app.core.types import AccountSide, Amount, Cents, Gzip
+from app.core.types import AccountSide, Amount, Cents, Gzip, Json
 
 
 class Base(DeclarativeBase):
@@ -217,3 +218,15 @@ class Attachment(Base):
     # Non-unique index: speeds up "all attachments for this owner" lookups
     # while still allowing any number of attachments per owner.
     __table_args__ = (Index("ix_attachments_owner", "owner_type", "owner_id"),)
+
+
+class Settings(Base):
+    """Persistent user settings, UI state, window sizes.
+
+    Settings are stored as JSON objects retrieved by key.
+    """
+
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict[str, Any]] = mapped_column(Json())
