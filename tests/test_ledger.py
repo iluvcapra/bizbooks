@@ -18,9 +18,9 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.fetch import fetch_ledger_transactions
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 from app.sections import ledger as ledger_mod
 from app.sections.ledger import LedgerItem
 from app.views.ledger_table import BADGE_ROLE, LedgerTable
@@ -359,6 +359,49 @@ def test_ledger_unbalanced_only_filter(ledger_db, qtbot):
     qtbot.addWidget(rebuilt)
     assert _unbalanced_check(rebuilt).isChecked()
     assert rebuilt.findChild(LedgerTable).rowCount() == 2
+
+
+def test_ledger_status_column(ledger_db, qtbot):
+    """Each entry's sub-row carries its status flag; clicks toggle it."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    # The first entry's sub-row starts unset...
+    assert table.item(1, LedgerTable.COL_STATUS).text() == " "
+    # ...and clicking flips it to cleared, persisted to the database.
+    table._on_cell_clicked(1, LedgerTable.COL_STATUS)
+    assert table.item(1, LedgerTable.COL_STATUS).text() == "C"
+    rows = fetch_ledger_transactions()
+    assert rows[0].entries[0].status == EntryStatus.CLEARED
+
+    # The transaction's main row carries no status of its own.
+    assert table.item(0, LedgerTable.COL_STATUS).text() == ""
+
+
+def test_ledger_attachment_column(ledger_db, qtbot):
+    """The transaction's main row shows a paperclip when it has one."""
+    first_id = fetch_ledger_transactions()[0].transaction_id
+    with ledger_db.session_scope() as session:
+        session.add(
+            Attachment(
+                title="receipt.pdf",
+                content=b"%PDF-1.4 fake",
+                mime_type="application/pdf",
+                owner_id=first_id,
+                owner_type="Transaction",
+            )
+        )
+
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+    # The paperclip sits on the transaction's main row...
+    assert table.item(0, LedgerTable.COL_ATTACHMENT).text() == "📎"
+    # ...not on its entry sub-rows.
+    assert table.item(1, LedgerTable.COL_ATTACHMENT).text() == ""
 
 
 def test_ledger_double_click_opens_split_dialog(ledger_db, qtbot, monkeypatch):

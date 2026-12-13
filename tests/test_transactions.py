@@ -761,3 +761,70 @@ def test_add_split_entries_rejects_unknown_ids(tmp_path):
     # Nothing was booked.
     with db.session_scope() as session:
         assert len(session.scalars(select(Entry)).all()) == 1
+
+def test_deleting_confirmed_entry_is_blocked(tmp_path):
+    # Cleared and reconciled entries are confirmed bank records: the
+    # mapper refuses to delete them, and the failed delete leaves the
+    # entry in place.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[
+                Entry(
+                    amount=Decimal("10.00"),
+                    account=cash,
+                    status=EntryStatus.CLEARED,
+                ),
+                Entry(amount=Decimal("-10.00"), account=cash),
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        cleared_id, unset_id = txn.entries[0].id, txn.entries[1].id
+
+    with pytest.raises(ValueError), db.session_scope() as session:
+        session.delete(session.get(Entry, cleared_id))
+
+    with db.session_scope() as session:
+        assert session.get(Entry, cleared_id) is not None
+
+    # An unset entry deletes fine.
+    with db.session_scope() as session:
+        session.delete(session.get(Entry, unset_id))
+    with db.session_scope() as session:
+        assert session.get(Entry, unset_id) is None
+
+
+def test_deleting_transaction_with_confirmed_entry_is_blocked(tmp_path):
+    # The delete-orphan cascade is a deletion too: a transaction
+    # carrying a confirmed entry cannot be removed.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[
+                Entry(
+                    amount=Decimal("10.00"),
+                    account=cash,
+                    status=EntryStatus.RECONCILED,
+                )
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+
+    with pytest.raises(ValueError), db.session_scope() as session:
+        session.delete(session.get(Transaction, txn_id))
+
+    with db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is not None

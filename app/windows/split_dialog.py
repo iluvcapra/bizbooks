@@ -29,8 +29,8 @@ from app.core.mutate import (
     add_split_entries,
     update_transaction_entries,
 )
-from app.core.types import AccountSide, Debit
-from app.util import money_cell, money_pair
+from app.core.types import CONFIRMED_STATUSES, AccountSide, Debit, EntryStatus
+from app.util import STATUS_COLUMN_WIDTH, money_cell, money_pair, status_item
 from app.views.table_state import TableStateMixin
 from app.windows.ui_state import UiStateMixin
 
@@ -60,9 +60,10 @@ _REF_COLUMN = 1
 _ACCOUNT_COLUMN = 2
 _NAME_COLUMN = 3
 _MEMO_COLUMN = 4
-_DEBIT_COLUMN = 5
-_CREDIT_COLUMN = 6
-_COLUMN_COUNT = 7
+_STATUS_COLUMN = 5
+_DEBIT_COLUMN = 6
+_CREDIT_COLUMN = 7
+_COLUMN_COUNT = 8
 
 # The text columns map onto the leg's fields.
 _LEG_TEXT_FIELDS = {
@@ -141,7 +142,7 @@ class SplitDialog(UiStateMixin, QDialog):
         layout = QVBoxLayout(self)
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
-            ["Date", "Ref", "Account", "Name", "Memo", "Debit", "Credit"]
+            ["Date", "Ref", "Account", "Name", "Memo", "C", "Debit", "Credit"]
         )
         # Editing is allowed at the view level; individual items decide
         # whether they accept it (date and account cells opt out in
@@ -169,6 +170,9 @@ class SplitDialog(UiStateMixin, QDialog):
         # make up the difference, so the table fills the viewport.
         header.setSectionResizeMode(_NAME_COLUMN, QHeaderView.ResizeMode.Interactive)
         header.setSectionResizeMode(_MEMO_COLUMN, QHeaderView.ResizeMode.Stretch)
+        # Status is a narrow fixed column.
+        header.setSectionResizeMode(_STATUS_COLUMN, QHeaderView.ResizeMode.Fixed)
+        table.setColumnWidth(_STATUS_COLUMN, STATUS_COLUMN_WIDTH)
 
         layout.addWidget(table)
 
@@ -188,7 +192,7 @@ class SplitDialog(UiStateMixin, QDialog):
         remove_button.setEnabled(False)
         remove_button.clicked.connect(self._remove_selected)
 
-        post_transaction_button = QPushButton("Save Transaction...")
+        post_transaction_button = QPushButton("Save Transaction")
         post_transaction_button.clicked.connect(self._post_split)
         self._post_button = post_transaction_button
 
@@ -199,9 +203,24 @@ class SplitDialog(UiStateMixin, QDialog):
         button_row.addWidget(post_transaction_button)
         layout.addLayout(button_row)
 
-        table.itemSelectionChanged.connect(
-            lambda: remove_button.setEnabled(bool(table.selectedItems()))
-        )
+        def sync_remove_button() -> None:
+            """Remove stays disabled while the selection holds a confirmed entry.
+
+            Cleared and reconciled entries are confirmed bank records
+            and may not be deleted (see the Entry mapper's guard); added
+            legs carry no status and stay removable.
+            """
+            rows = {item.row() for item in table.selectedItems()}
+            remove_button.setEnabled(
+                bool(rows)
+                and all(
+                    row >= len(self._entries)
+                    or self._entries[row].status not in CONFIRMED_STATUSES
+                    for row in rows
+                )
+            )
+
+        table.itemSelectionChanged.connect(sync_remove_button)
         table.cellChanged.connect(self._on_cell_changed)
         table.cellDoubleClicked.connect(self._on_cell_double_clicked)
 
@@ -255,6 +274,13 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(
                     i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or "")
                 )
+                # The entry's status flag, shown read-only: toggling it
+                # is the ledger table's job, not the dialog's.
+                table.setItem(
+                    i,
+                    _STATUS_COLUMN,
+                    _readonly(status_item(entry.status, entry.fitid)),
+                )
                 debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
                 table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
@@ -270,6 +296,10 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _ACCOUNT_COLUMN, account_item)
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
+                # A new leg starts unset, like the entries it joins.
+                table.setItem(
+                    i, _STATUS_COLUMN, _readonly(status_item(EntryStatus.UNSET))
+                )
                 debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
                 table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))

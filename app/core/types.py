@@ -38,6 +38,12 @@ class EntryStatus(StrEnum):
     RECONCILED = "R"
 
 
+# Statuses marking a confirmed bank record: such entries may not be
+# deleted — the Entry mapper refuses, and re-balancing moves them to
+# their own transaction instead (see add_balancing_entry).
+CONFIRMED_STATUSES = (EntryStatus.CLEARED, EntryStatus.RECONCILED)
+
+
 class Cents(TypeDecorator):
     """Stores Amount values as integer hundredths of the base unit.
 

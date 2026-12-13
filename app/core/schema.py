@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     case,
+    event,
     func,
     select,
 )
@@ -23,7 +24,14 @@ from sqlalchemy.orm import (
     relationship,
 )
 
-from app.core.types import AccountSide, Amount, Cents, Gzip, Json
+from app.core.types import (
+    CONFIRMED_STATUSES,
+    AccountSide,
+    Amount,
+    Cents,
+    Gzip,
+    Json,
+)
 
 
 class Base(DeclarativeBase):
@@ -116,6 +124,20 @@ class Entry(Base):
     transaction: Mapped[Transaction] = relationship(back_populates="entries")
 
     __table_args__ = (CheckConstraint(status.in_([" ", "C", "R"])),)
+
+
+@event.listens_for(Entry, "before_delete")
+def _block_deletion_of_confirmed_entries(mapper, connection, target):
+    """Cleared and reconciled entries are confirmed bank records.
+
+    Deleting one would desync the account from the bank, so the mapper
+    refuses — cascades included. Re-balancing moves such legs to their
+    own transaction instead (see add_balancing_entry).
+    """
+    if target.status in CONFIRMED_STATUSES:
+        raise ValueError(
+            f"Entry {target.id!r} is {target.status} and may not be deleted"
+        )
 
 
 def _transaction_is_balanced_sql(cls):

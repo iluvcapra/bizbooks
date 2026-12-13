@@ -8,7 +8,13 @@ from typing import NamedTuple
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import AccountSide, Amount, Debit, EntryStatus
+from app.core.types import (
+    CONFIRMED_STATUSES,
+    AccountSide,
+    Amount,
+    Debit,
+    EntryStatus,
+)
 
 
 class SplitLeg(NamedTuple):
@@ -87,7 +93,7 @@ def add_balancing_entry(
             for entry in list(txn.entries):
                 if entry.id == keep_entry_id:
                     continue
-                if entry.status in (EntryStatus.CLEARED, EntryStatus.RECONCILED):
+                if entry.status in CONFIRMED_STATUSES:
                     moved = Transaction(date=txn.date)
                     session.add(moved)
                     entry.transaction = moved

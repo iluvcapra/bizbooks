@@ -20,8 +20,16 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import LedgerEntry, LedgerTransaction
-from app.core.types import AccountSide
-from app.util import GRIDLINE_COLOR, money_cell, money_pair
+from app.core.types import AccountSide, EntryStatus
+from app.util import (
+    GRIDLINE_COLOR,
+    STATUS_COLUMN_WIDTH,
+    AttachmentMixin,
+    StatusToggleMixin,
+    money_cell,
+    money_pair,
+    status_item,
+)
 from app.views.table_state import TableStateMixin
 
 # Custom item role carrying a cell's badge text; the table's Name-column
@@ -58,7 +66,9 @@ class _BadgeDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class LedgerTable(TableStateMixin, QTableWidget):
+class LedgerTable(
+    StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget
+):
     """Table of transactions, one block of rows per transaction.
 
     Each transaction occupies a main row plus one sub-row per entry:
@@ -71,6 +81,10 @@ class LedgerTable(TableStateMixin, QTableWidget):
     active sort and the column widths persist across rebuilds and
     sessions (see TableStateMixin). Double-clicking anywhere in a
     transaction's block emits ``transaction_opened`` with its id.
+
+    The Status column tracks each entry's clearing flag on its sub-row;
+    the Attachment column shows a paperclip on the transaction's main
+    row when it carries one.
     """
 
     transaction_opened = Signal(int)
@@ -79,14 +93,16 @@ class LedgerTable(TableStateMixin, QTableWidget):
     COL_NAME = 1
     COL_MEMO = 2
     COL_ACCOUNT = 3
-    COL_DEBIT = 4
-    COL_CREDIT = 5
+    COL_ATTACHMENT = 4
+    COL_STATUS = 5
+    COL_DEBIT = 6
+    COL_CREDIT = 7
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setColumnCount(6)
+        self.setColumnCount(8)
         self.setHorizontalHeaderLabels(
-            ["Date", "Name", "Memo", "Account", "Debit", "Credit"]
+            ["Date", "Name", "Memo", "Account", "📎", "C", "Debit", "Credit"]
         )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -111,6 +127,12 @@ class LedgerTable(TableStateMixin, QTableWidget):
             self.COL_ACCOUNT, QHeaderView.ResizeMode.ResizeToContents
         )
         header.setSectionResizeMode(
+            self.COL_ATTACHMENT, QHeaderView.ResizeMode.ResizeToContents
+        )
+        # Status is a narrow fixed column.
+        header.setSectionResizeMode(self.COL_STATUS, QHeaderView.ResizeMode.Fixed)
+        self.setColumnWidth(self.COL_STATUS, STATUS_COLUMN_WIDTH)
+        header.setSectionResizeMode(
             self.COL_DEBIT, QHeaderView.ResizeMode.ResizeToContents
         )
         header.setSectionResizeMode(
@@ -118,6 +140,8 @@ class LedgerTable(TableStateMixin, QTableWidget):
         )
         header.sectionClicked.connect(self._on_section_clicked)
         self.cellDoubleClicked.connect(self._on_cell_double_clicked)
+        self.cellClicked.connect(self._on_cell_clicked)
+        self.cellClicked.connect(self._on_attachment_cell_clicked)
         self._header = header
         # The Name column paints unbalanced transactions' badge.
         self.setItemDelegateForColumn(self.COL_NAME, _BadgeDelegate(self))
@@ -140,6 +164,7 @@ class LedgerTable(TableStateMixin, QTableWidget):
 
     def load_transactions(self, transactions: Sequence[LedgerTransaction]) -> None:
         self._transactions = list(transactions)
+        self._refresh_attachment_ids()
         self._repaint()
 
     def _restore_sort(self, column: int, order: Qt.SortOrder) -> None:
@@ -209,6 +234,16 @@ class LedgerTable(TableStateMixin, QTableWidget):
         if 0 <= row < len(self._row_txns):
             self.transaction_opened.emit(self._row_txns[row].transaction_id)
 
+    def _replace_entry(
+        self, entry: LedgerEntry, new_status: EntryStatus
+    ) -> None:
+        """Swap the entry inside its transaction for a replaced copy."""
+        for txn in self._transactions:
+            for i, current in enumerate(txn.entries):
+                if current is entry:
+                    txn.entries[i] = entry._replace(status=new_status)
+                    return
+
     def _fill_transaction_row(self, row_index: int, txn: LedgerTransaction) -> None:
         """Populate the transaction's main row: date and blanks.
 
@@ -224,13 +259,19 @@ class LedgerTable(TableStateMixin, QTableWidget):
             name_item,
             QTableWidgetItem(""),
             QTableWidgetItem(""),
+            self._attachment_item(txn.transaction_id),
+            QTableWidgetItem(""),
             QTableWidgetItem(""),
             QTableWidgetItem(""),
         )
         for column, item in enumerate(main_items):
             # Tag every cell of the main row with its transaction so the
-            # selection can be mapped back to transactions later.
-            item.setData(Qt.ItemDataRole.UserRole, txn)
+            # selection can be mapped back to transactions later. The
+            # attachment cell instead carries the transaction id so a
+            # click on it can open the attachment, and the status cell
+            # carries nothing: a transaction has no status of its own.
+            if column not in (self.COL_ATTACHMENT, self.COL_STATUS):
+                item.setData(Qt.ItemDataRole.UserRole, txn)
             self.setItem(row_index, column, item)
 
     def _fill_entry_sub_row(self, row_index: int, entry: LedgerEntry) -> None:
@@ -244,8 +285,17 @@ class LedgerTable(TableStateMixin, QTableWidget):
         # Empty, unselectable cell so a click on the sub-row's date
         # never selects it.
         placeholder = QTableWidgetItem()
-        placeholder.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
         self.setItem(row_index, self.COL_DATE, placeholder)
+        # The attachment belongs to the transaction, not the entry.
+        attachment_placeholder = QTableWidgetItem()
+        attachment_placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.setItem(row_index, self.COL_ATTACHMENT, attachment_placeholder)
+
+        # The entry's own status flag, clickable to toggle it.
+        status_cell = status_item(entry.status, entry.fitid)
+        status_cell.setData(Qt.ItemDataRole.UserRole, entry)
+        self._fill_sub_row_item(row_index, self.COL_STATUS, status_cell)
 
         account_item = QTableWidgetItem(entry.account_name)
         if entry.account_full_name:

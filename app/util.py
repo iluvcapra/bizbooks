@@ -101,7 +101,8 @@ class StatusToggleMixin:
 
     Mixed into QTableWidget subclasses that display entries with a
     single-char status flag. The host table must provide a COL_STATUS
-    column index, a _rows list of entry rows, and a _repaint() method.
+    column index and a _repaint() method; the in-memory row update goes
+    through _replace_entry(), which block-structured tables override.
     """
 
     # Interface the host table must supply; declared here so the mixin
@@ -130,11 +131,19 @@ class StatusToggleMixin:
         if new_status is None:
             return
         set_entry_status(entry.entry_id, new_status)
+        self._replace_entry(entry, new_status)
+        self._repaint()
+
+    def _replace_entry(self, entry, new_status: EntryStatus) -> None:
+        """Swap the entry's row in _rows for a replaced copy.
+
+        Tables holding their entries inside other objects — blocks of
+        rows, say — override this to update the entry where it lives.
+        """
         for i, current in enumerate(self._rows):
             if current is entry:
                 self._rows[i] = entry._replace(status=new_status)
                 break
-        self._repaint()
 
 
 class AttachmentMixin:

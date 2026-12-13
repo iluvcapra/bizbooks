@@ -144,6 +144,8 @@ class LedgerEntry(NamedTuple):
     side: AccountSide
     name: str | None
     memo: str | None
+    fitid: str | None
+    status: EntryStatus
     amount: Amount
 
 
@@ -178,6 +180,8 @@ def fetch_ledger_transactions(
             Account.side,
             Entry.name,
             Entry.memo,
+            Entry.fitid,
+            Entry.status,
             Entry.amount,
         )
         .join(Transaction, Entry.transaction_id == Transaction.id)
@@ -205,7 +209,7 @@ def fetch_ledger_transactions(
     # id in first-seen order preserves the date ordering.
     grouped: dict[int, tuple[date, list[LedgerEntry]]] = {}
     order: list[int] = []
-    for txn_id, d, entry_id, acct, acct_id, side, n, m, a in rows:
+    for txn_id, d, entry_id, acct, acct_id, side, n, m, f, s, a in rows:
         if txn_id not in grouped:
             grouped[txn_id] = (d, [])
             order.append(txn_id)
@@ -217,6 +221,8 @@ def fetch_ledger_transactions(
                 side=side,
                 name=n,
                 memo=m,
+                fitid=f,
+                status=EntryStatus(s),
                 amount=a,
             )
         )
