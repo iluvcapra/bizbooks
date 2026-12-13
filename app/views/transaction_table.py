@@ -69,7 +69,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         two_row_entries: bool = True,
         balance_with_accounts: bool = True,
         on_balance: Callable[[DaybookRow | EntryRow, int], None] | None = None,
-        state_namespace: str | None = None,
+        identifier: str | None = None,
     ) -> None:
         super().__init__(parent)
         self._show_balance = show_balance
@@ -78,7 +78,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         self._on_balance = on_balance
         # Qualifies the persisted state so views sharing this table
         # class keep theirs separate (see TableStateMixin).
-        self._state_namespace = state_namespace
+        self._state_identifier = identifier
         self.setColumnCount(8 if show_balance else 7)
         labels = ["Date", "Ref", "Name", "Memo", "📎", "C", "Amount"]
         if show_balance:

@@ -171,7 +171,7 @@ class StatementsSourceItem(SourceItem):
         table = TransactionTable(
             show_balance=True,
             on_balance=on_balance,
-            state_namespace="statements",
+            identifier="statements",
         )
         layout.addWidget(table, 1)
 

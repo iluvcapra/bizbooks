@@ -63,7 +63,7 @@ class TableStateMixin:
     # Settings keys are qualified with this namespace when set; the
     # None default falls back to the table's class name. Hosts sharing
     # a table class across views set it per table (see _state_key).
-    _state_namespace: str | None = None
+    _state_identifier: str | None = None
 
     def _state_key(self, suffix: str) -> str:
         """Settings key for *suffix*, qualified by namespace or class name.
@@ -73,7 +73,7 @@ class TableStateMixin:
         one. A renamed qualifier starts fresh: its previously saved keys
         are orphaned.
         """
-        qualifier = self._state_namespace or type(self).__name__
+        qualifier = self._state_identifier or type(self).__name__
         return f"{qualifier}.{suffix}"
 
     def _persist_enabled(self) -> bool:
