@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QModelIndex, Qt
 from PySide6.QtGui import (
     QColor,
     QPainter,
@@ -12,6 +12,8 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QWidget,
@@ -20,16 +22,54 @@ from PySide6.QtWidgets import (
 from app.core.fetch import LedgerEntry, LedgerTransaction
 from app.core.types import AccountSide
 from app.util import GRIDLINE_COLOR, money_cell, money_pair
+from app.views.table_state import TableStateMixin
+
+# Custom item role carrying a cell's badge text; the table's Name-column
+# delegate paints it as a red lozenge.
+BADGE_ROLE = Qt.ItemDataRole.UserRole + 1
+
+# Fill color of the lozenge badge.
+BADGE_COLOR = "#c0392b"
 
 
-class LedgerTable(QTableWidget):
-    """Table of balanced transactions, one block of rows per transaction.
+class _BadgeDelegate(QStyledItemDelegate):
+    """Paints items carrying badge text as a red lozenge.
+
+    Cells without badge text paint normally.
+    """
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex,
+    ) -> None:
+        badge = index.data(BADGE_ROLE)
+        if not badge:
+            super().paint(painter, option, index)
+            return
+        painter.save()
+        rect = option.rect.adjusted(4, 3, -4, -3)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(BADGE_COLOR))
+        painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+        painter.setPen(QColor("white"))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(badge))
+        painter.restore()
+
+
+class LedgerTable(TableStateMixin, QTableWidget):
+    """Table of transactions, one block of rows per transaction.
 
     Each transaction occupies a main row plus one sub-row per entry:
     the main row carries the date — transactions have no name — and
     each sub-row shows one entry's name, memo, account, and its amount
     as a Debit/Credit pair. Sub-row cells are unselectable, so a click
     selects the transaction's main row alone.
+
+    Sorting is manual so each transaction's block moves together; the
+    active sort and the column widths persist across rebuilds and
+    sessions (see TableStateMixin).
     """
 
     COL_DATE = 0
@@ -47,6 +87,9 @@ class LedgerTable(QTableWidget):
         )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        # Native sorting is off: _repaint orders the transaction blocks
+        # itself, so a block's rows always move together.
+        self.setSortingEnabled(False)
         # Native gridlines are off: Qt cannot recolor them or limit them
         # to vertical lines, so paintEvent draws light separators itself.
         self.setShowGrid(False)
@@ -70,17 +113,81 @@ class LedgerTable(QTableWidget):
         header.setSectionResizeMode(
             self.COL_CREDIT, QHeaderView.ResizeMode.ResizeToContents
         )
+        header.sectionClicked.connect(self._on_section_clicked)
+        self._header = header
+        # The Name column paints unbalanced transactions' badge.
+        self.setItemDelegateForColumn(self.COL_NAME, _BadgeDelegate(self))
 
         self._transactions: list[LedgerTransaction] = []
+        self._sort_column = self.COL_DATE
+        self._sort_ascending = True
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(self._sort_column, Qt.SortOrder.AscendingOrder)
+
+        # Restore the persisted state before wiring the saves, so the
+        # fresh initial values don't clobber the saved ones (see
+        # TableStateMixin).
+        self._restore_table_state()
+        header.sortIndicatorChanged.connect(self._save_sort)
+        header.sectionResized.connect(self._on_width_section_resized)
 
     def load_transactions(self, transactions: Sequence[LedgerTransaction]) -> None:
         self._transactions = list(transactions)
         self._repaint()
 
+    def _restore_sort(self, column: int, order: Qt.SortOrder) -> None:
+        """Apply the saved sort to the table's own row ordering.
+
+        Native sorting is off and _repaint orders the blocks itself, so
+        the saved column and order go to _sort_column / _sort_ascending
+        and the header indicator.
+        """
+        self._sort_column = column
+        self._sort_ascending = order == Qt.SortOrder.AscendingOrder
+        self._header.setSortIndicator(column, order)
+
+    def _on_section_clicked(self, column: int) -> None:
+        """Toggle the sort when the Date header is clicked.
+
+        Only the transaction's date is well-defined at the block level;
+        the entry columns belong to individual legs, so clicks there
+        are ignored.
+        """
+        if column != self.COL_DATE:
+            return
+        if column == self._sort_column:
+            self._sort_ascending = not self._sort_ascending
+        else:
+            self._sort_column = column
+            self._sort_ascending = True
+        order = (
+            Qt.SortOrder.AscendingOrder
+            if self._sort_ascending
+            else Qt.SortOrder.DescendingOrder
+        )
+        self._header.setSortIndicator(column, order)
+        self._repaint()
+
+    def _on_width_section_resized(
+        self, logical: int, old_size: int, new_size: int
+    ) -> None:
+        """Save widths when the user-resizable column changes.
+
+        Name is the resizable column; the others resize programmatically
+        — a repaint, a mode change — so their changes don't save.
+        """
+        if logical == self.COL_NAME:
+            self._save_column_widths()
+
     def _repaint(self) -> None:
-        self.setRowCount(sum(1 + len(txn.entries) for txn in self._transactions))
+        transactions = sorted(
+            self._transactions,
+            key=lambda txn: txn.date,
+            reverse=not self._sort_ascending,
+        )
+        self.setRowCount(sum(1 + len(txn.entries) for txn in transactions))
         row = 0
-        for txn in self._transactions:
+        for txn in transactions:
             self._fill_transaction_row(row, txn)
             row += 1
             for entry in txn.entries:
@@ -91,11 +198,15 @@ class LedgerTable(QTableWidget):
         """Populate the transaction's main row: date and blanks.
 
         Transactions have no name; the remaining cells stay empty,
-        since those belong to the entries below.
+        since those belong to the entries below. An unbalanced
+        transaction carries the lozenge badge in the Name column.
         """
+        name_item = QTableWidgetItem("")
+        if not txn.is_balanced:
+            name_item.setData(BADGE_ROLE, "Unbalanced")
         main_items = (
             QTableWidgetItem(txn.date.isoformat()),
-            QTableWidgetItem(""),
+            name_item,
             QTableWidgetItem(""),
             QTableWidgetItem(""),
             QTableWidgetItem(""),

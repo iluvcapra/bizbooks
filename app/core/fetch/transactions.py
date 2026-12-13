@@ -88,7 +88,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
 
 
 class LedgerEntry(NamedTuple):
-    """One leg of a balanced transaction, as plain display values."""
+    """One leg of a transaction, as plain display values."""
 
     entry_id: int
     account_name: str
@@ -100,28 +100,26 @@ class LedgerEntry(NamedTuple):
 
 
 class LedgerTransaction(NamedTuple):
-    """One balanced transaction with its entries, as plain display values."""
+    """One transaction with its entries, as plain display values."""
 
     transaction_id: int
     date: date
+    is_balanced: bool
     entries: list[LedgerEntry]
 
 
-def fetch_balanced_transactions() -> list[LedgerTransaction]:
-    """All balanced transactions with their entries, oldest first.
+def fetch_ledger_transactions(
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[LedgerTransaction]:
+    """All transactions with their entries, oldest first.
 
-    The ledger's raw material: the transactions whose legs already
-    balance (per Transaction.is_balanced). Entries are grouped under
-    their transaction in date order, each carrying its account's name
-    and full name path so the view can show where every leg landed.
+    The ledger's raw material: the complete history, balanced and
+    unbalanced alike. Entries are grouped under their transaction in
+    date order, each carrying its account's name and full name path so
+    the view can show where every leg landed. The optional date range
+    brackets which transactions are visible, by their own date.
     """
-    # The balance check rides on a transaction-id subquery, mirroring
-    # fetch_unbalanced_transactions: putting Transaction.is_balanced
-    # directly in the WHERE below would collide with auto-correlation,
-    # since this query also selects from entries.
-    balanced_ids = (
-        select(Transaction.id).where(Transaction.is_balanced).scalar_subquery()
-    )
     query = (
         select(
             Transaction.id,
@@ -136,11 +134,23 @@ def fetch_balanced_transactions() -> list[LedgerTransaction]:
         )
         .join(Transaction, Entry.transaction_id == Transaction.id)
         .join(Account, Entry.account_id == Account.id)
-        .where(Entry.transaction_id.in_(balanced_ids))
-        .order_by(Transaction.date, Entry.id)
     )
+    if start_date is not None:
+        query = query.where(Transaction.date >= start_date)
+    if end_date is not None:
+        query = query.where(Transaction.date <= end_date)
+    query = query.order_by(Transaction.date, Entry.id)
     with session_scope() as session:
         rows = session.execute(query).all()
+        # The balance check rides on its own query: putting
+        # Transaction.is_balanced in the main query's WHERE would
+        # collide with auto-correlation, since that query also selects
+        # from entries (see fetch_unbalanced_transactions).
+        unbalanced_ids = set(
+            session.execute(
+                select(Transaction.id).where(~Transaction.is_balanced)
+            ).scalars()
+        )
     full_names = fetch_account_full_names()
 
     # Rows arrive in (date, entry id) order, so grouping by transaction
@@ -166,6 +176,7 @@ def fetch_balanced_transactions() -> list[LedgerTransaction]:
         LedgerTransaction(
             transaction_id=txn_id,
             date=grouped[txn_id][0],
+            is_balanced=txn_id not in unbalanced_ids,
             entries=grouped[txn_id][1],
         )
         for txn_id in order

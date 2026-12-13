@@ -3,15 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
-    QDateEdit,
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QMessageBox,
     QPushButton,
     QStyle,
@@ -26,7 +22,12 @@ from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
 from app.ingest.qfx import import_qfx
 from app.ingest.qif import import_qif
-from app.util import qdate_to_date
+from app.views.date_filter import (
+    DateFilter,
+    DateFilterSettings,
+    date_filter_from_json,
+    date_filter_to_json,
+)
 from app.views.source_item import SourceItem
 from app.views.transaction_table import TransactionTable
 
@@ -35,10 +36,7 @@ class _ViewSettings(NamedTuple):
     """Detail-view settings worth restoring on the next rebuild."""
 
     account_id: int
-    start: QDate
-    end: QDate
-    start_active: bool
-    end_active: bool
+    dates: DateFilterSettings
 
 
 # Settings key under which the detail view stores its last selected
@@ -47,28 +45,15 @@ _KEY_VIEW = "statements.view"
 
 
 def _view_settings_to_json(settings: _ViewSettings) -> dict[str, Any]:
-    """Convert view settings to their JSON-storable form.
-
-    Dates are stored as ISO strings (``yyyy-MM-dd``), the form QDate
-    round-trips through JSON without losing precision.
-    """
-    return {
-        "account_id": settings.account_id,
-        "start": settings.start.toString(Qt.DateFormat.ISODate),
-        "end": settings.end.toString(Qt.DateFormat.ISODate),
-        "start_active": settings.start_active,
-        "end_active": settings.end_active,
-    }
+    """Convert view settings to their JSON-storable form."""
+    return {"account_id": settings.account_id, **date_filter_to_json(settings.dates)}
 
 
 def _view_settings_from_json(value: dict[str, Any]) -> _ViewSettings:
     """Rebuild view settings from their JSON-storable form."""
     return _ViewSettings(
         account_id=int(value["account_id"]),
-        start=QDate.fromString(value["start"], Qt.DateFormat.ISODate),
-        end=QDate.fromString(value["end"], Qt.DateFormat.ISODate),
-        start_active=bool(value["start_active"]),
-        end_active=bool(value["end_active"]),
+        dates=date_filter_from_json(value),
     )
 
 
@@ -95,27 +80,8 @@ class StatementsSourceItem(SourceItem):
         selector_row.addWidget(account_combo, 1)
         layout.addLayout(selector_row)
 
-        filter_row = QHBoxLayout()
-        range_button = QPushButton("Range")
-        range_menu = QMenu(range_button)
-        range_button.setMenu(range_menu)
-        filter_row.addWidget(range_button)
-        filter_row.addWidget(QLabel("From:"))
-        start_edit = QDateEdit()
-        start_edit.setCalendarPopup(True)
-        start_edit.setDisplayFormat("yyyy-MM-dd")
-        filter_row.addWidget(start_edit)
-        start_check = QCheckBox()
-        filter_row.addWidget(start_check)
-        filter_row.addStretch(1)
-        filter_row.addWidget(QLabel("To:"))
-        end_edit = QDateEdit()
-        end_edit.setCalendarPopup(True)
-        end_edit.setDisplayFormat("yyyy-MM-dd")
-        filter_row.addWidget(end_edit)
-        end_check = QCheckBox()
-        filter_row.addWidget(end_check)
-        layout.addLayout(filter_row)
+        date_filter = DateFilter()
+        layout.addWidget(date_filter)
 
         accounts = fetch_accounts()
         for account_id, display_name in accounts:
@@ -132,10 +98,7 @@ class StatementsSourceItem(SourceItem):
                 return
             settings = _ViewSettings(
                 account_id=int(account_combo.itemData(index)),
-                start=start_edit.date(),
-                end=end_edit.date(),
-                start_active=start_check.isChecked(),
-                end_active=end_check.isChecked(),
+                dates=date_filter.settings(),
             )
             self._saved_settings = settings
             set_setting(_KEY_VIEW, _view_settings_to_json(settings))
@@ -146,11 +109,11 @@ class StatementsSourceItem(SourceItem):
                 return
             account_id = int(account_combo.itemData(index))
             remember_settings()
-            start = (
-                qdate_to_date(start_edit.date()) if start_check.isChecked() else None
+            table.load_entries(
+                fetch_entries(
+                    account_id, date_filter.start_date(), date_filter.end_date()
+                )
             )
-            end = qdate_to_date(end_edit.date()) if end_check.isChecked() else None
-            table.load_entries(fetch_entries(account_id, start, end))
 
         def on_balance(entry: DaybookRow | EntryRow, account_id: int) -> None:
             """Book a balancing leg against the chosen account, then reload."""
@@ -181,40 +144,6 @@ class StatementsSourceItem(SourceItem):
         button_row.addStretch()
         button_row.addWidget(import_button)
         layout.addLayout(button_row)
-
-        def on_start_date_changed(_value: QDate) -> None:
-            remember_settings()
-            if start_check.isChecked():
-                reload_entries()
-
-        def on_end_date_changed(_value: QDate) -> None:
-            remember_settings()
-            if end_check.isChecked():
-                reload_entries()
-
-        def apply_range(start: QDate | None, end: QDate | None) -> None:
-            """Set both date fields and activate the filters in one reload."""
-            start_edit.blockSignals(True)
-            end_edit.blockSignals(True)
-            start_check.blockSignals(True)
-            end_check.blockSignals(True)
-            if start:
-                start_edit.setDate(start)
-                start_check.setChecked(True)
-            else:
-                start_check.setChecked(False)
-
-            if end:
-                end_edit.setDate(end)
-                end_check.setChecked(True)
-            else:
-                end_check.setChecked(False)
-
-            start_edit.blockSignals(False)
-            end_edit.blockSignals(False)
-            start_check.blockSignals(False)
-            end_check.blockSignals(False)
-            reload_entries()
 
         def run_import() -> None:
             """Import QIF/QFX transactions into the selected account."""
@@ -271,10 +200,8 @@ class StatementsSourceItem(SourceItem):
         # Default filter: "All Entries" (no date filters active). Settings
         # saved from an earlier visit take precedence; with nothing in
         # memory (e.g. a fresh process), fall back to the settings
-        # persisted in the document.
-        today = QDate.currentDate()
-        first_of_month = QDate(today.year(), today.month(), 1)
-        last_of_month = first_of_month.addMonths(1).addDays(-1)
+        # persisted in the document. With nothing saved at all the
+        # filters stay inactive.
         saved = self._saved_settings
         if saved is None:
             persisted = get_setting(_KEY_VIEW)
@@ -282,36 +209,11 @@ class StatementsSourceItem(SourceItem):
                 saved = _view_settings_from_json(persisted)
                 self._saved_settings = saved
         if saved is not None:
-            start_edit.setDate(saved.start)
-            end_edit.setDate(saved.end)
-            start_check.setChecked(saved.start_active)
-            end_check.setChecked(saved.end_active)
-        else:
-            start_check.setChecked(False)
-            end_check.setChecked(False)
+            date_filter.restore(saved.dates)
 
-        range_menu.addAction("All Entries", lambda: apply_range(None, None))
-        range_menu.addAction(
-            "This Month", lambda: apply_range(first_of_month, last_of_month)
-        )
-        range_menu.addAction(
-            "This Month to Date", lambda: apply_range(first_of_month, today)
-        )
-        range_menu.addAction(
-            "This Year",
-            lambda: apply_range(QDate(today.year(), 1, 1), QDate(today.year(), 12, 31)),
-        )
-        range_menu.addAction(
-            "This Year to Date",
-            lambda: apply_range(QDate(today.year(), 1, 1), today),
-        )
-        range_menu.addAction("Custom", lambda: apply_range(None, None))
         account_combo.currentIndexChanged.connect(reload_entries)
         import_button.clicked.connect(run_import)
-        start_edit.dateChanged.connect(on_start_date_changed)
-        end_edit.dateChanged.connect(on_end_date_changed)
-        start_check.toggled.connect(reload_entries)
-        end_check.toggled.connect(reload_entries)
+        date_filter.filter_changed.connect(reload_entries)
 
         # An explicit request (e.g. "View statement") wins over the saved
         # account; otherwise restore the account from the last visit.

@@ -6,24 +6,27 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import QCheckBox, QDateEdit, QPushButton, QWidget
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.fetch import fetch_balanced_transactions
+from app.core.fetch import fetch_ledger_transactions
 from app.core.schema import Account, Entry, Transaction
+from app.core.settings import get_setting
 from app.core.types import AccountSide
+from app.sections import ledger as ledger_mod
 from app.sections.ledger import LedgerItem
-from app.views.ledger_table import LedgerTable
+from app.views.ledger_table import BADGE_ROLE, LedgerTable
 
 
 @pytest.fixture
 def ledger_db(tmp_path):
     """A default database with two balanced and one unbalanced transaction.
 
-    The ledger shows the two balanced transactions, oldest first: the
-    Jan 15 rent payment (two legs), then the Feb 10 split deposit
-    (three legs). The Mar 1 lone debit stays in the daybook.
+    The ledger shows all three, oldest first: the Jan 15 rent payment
+    (two legs), the Feb 10 split deposit (three legs), then the Mar 1
+    lone debit (one leg) — unbalanced transactions appear here too.
     """
     db = initialize(
         tmp_path / "test.books",
@@ -90,14 +93,15 @@ def ledger_db(tmp_path):
     return db
 
 
-def test_fetch_balanced_transactions(ledger_db):
-    """Only balanced transactions appear, oldest first, grouped by legs."""
-    transactions = fetch_balanced_transactions()
+def test_fetch_ledger_transactions(ledger_db):
+    """All transactions appear, balanced and unbalanced, oldest first."""
+    transactions = fetch_ledger_transactions()
     assert [txn.date for txn in transactions] == [
         date(2026, 1, 15),
         date(2026, 2, 10),
+        date(2026, 3, 1),
     ]
-    assert [len(txn.entries) for txn in transactions] == [2, 3]
+    assert [len(txn.entries) for txn in transactions] == [2, 3, 1]
 
     rent = transactions[0]
     assert [entry.account_name for entry in rent.entries] == [
@@ -125,6 +129,11 @@ def test_fetch_balanced_transactions(ledger_db):
         AccountSide.CREDIT,
     ]
 
+    # The unbalanced lone debit appears with its single leg.
+    supplies = transactions[2]
+    assert [entry.name for entry in supplies.entries] == ["Office supplies"]
+    assert [entry.amount for entry in supplies.entries] == [Decimal("-89.99")]
+
 
 def test_ledger_detail_rows(ledger_db, qtbot):
     """Each transaction is a main row by date, with one sub-row per entry."""
@@ -133,8 +142,9 @@ def test_ledger_detail_rows(ledger_db, qtbot):
 
     table = container.findChild(LedgerTable)
     assert table is not None
-    # Two transactions: (1 main + 2 sub) + (1 main + 3 sub) rows.
-    assert table.rowCount() == 7
+    # Three transactions: (1 main + 2 sub) + (1 main + 3 sub) +
+    # (1 main + 1 sub) rows.
+    assert table.rowCount() == 9
 
     # The first transaction's main row carries the date; transactions
     # have no name, so the Name cell stays empty.
@@ -163,6 +173,12 @@ def test_ledger_detail_rows(ledger_db, qtbot):
     assert table.item(6, LedgerTable.COL_DEBIT).text() == ""
     assert table.item(6, LedgerTable.COL_CREDIT).text() == "500.00"
 
+    # The unbalanced transaction appears too, as a lone-leg block.
+    assert table.item(7, LedgerTable.COL_DATE).text() == "2026-03-01"
+    assert table.item(8, LedgerTable.COL_NAME).text() == "Office supplies"
+    assert table.item(8, LedgerTable.COL_ACCOUNT).text() == "Cash"
+    assert table.item(8, LedgerTable.COL_CREDIT).text() == "89.99"
+
 
 def test_ledger_sub_rows_use_default_styling(ledger_db, qtbot):
     """Sub-row text is styled like any other cell: no italic, no tint.
@@ -182,6 +198,190 @@ def test_ledger_sub_rows_use_default_styling(ledger_db, qtbot):
     assert item.foreground().style() == Qt.BrushStyle.NoBrush
 
 
+# --- Date filtering ---
+
+
+def test_ledger_date_filter(ledger_db, qtbot):
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    start_edit, end_edit = container.findChildren(QDateEdit)
+    start_check, end_check = _date_filter_checks(container)
+
+    assert table.rowCount() == 9
+
+    # Filter from 2026-02-01 onward: the Feb 10 and Mar 1 transactions.
+    start_edit.setDate(QDate(2026, 2, 1))
+    start_check.setChecked(True)
+    assert table.rowCount() == 6
+
+    # Add an end filter through 2026-02-28: only Feb 10 remains.
+    end_edit.setDate(QDate(2026, 2, 28))
+    end_check.setChecked(True)
+    assert table.rowCount() == 4
+
+
+def test_ledger_date_change_while_active_reloads(ledger_db, qtbot):
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    start_edit, end_edit = container.findChildren(QDateEdit)
+    start_check, end_check = _date_filter_checks(container)
+
+    # Activate the start filter, then move its date: the table reloads.
+    start_edit.setDate(QDate(2026, 2, 1))
+    start_check.setChecked(True)
+    assert table.rowCount() == 6
+    start_edit.setDate(QDate(2026, 3, 1))
+    assert table.rowCount() == 2
+
+    # Same for the end filter.
+    end_edit.setDate(QDate(2026, 3, 15))
+    end_check.setChecked(True)
+    assert table.rowCount() == 2
+    end_edit.setDate(QDate(2026, 2, 1))
+    assert table.rowCount() == 0
+
+
+def test_ledger_range_menu(ledger_db, qtbot):
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    range_button = next(
+        button
+        for button in container.findChildren(QPushButton)
+        if button.text() == "Range"
+    )
+    actions = {action.text(): action for action in range_button.menu().actions()}
+
+    # "This Year" brackets the whole current year.
+    actions["This Year"].trigger()
+    today = QDate.currentDate()
+    expected = fetch_ledger_transactions(
+        date(today.year(), 1, 1), date(today.year(), 12, 31)
+    )
+    assert table.rowCount() == sum(1 + len(txn.entries) for txn in expected)
+
+    # "All Entries" clears the filters and shows everything again.
+    actions["All Entries"].trigger()
+    assert table.rowCount() == 9
+
+
+def test_ledger_view_settings_persist_to_document(ledger_db, qtbot):
+    """The date filters are saved for the next session."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    start_edit, end_edit = container.findChildren(QDateEdit)
+    start_check, end_check = _date_filter_checks(container)
+
+    # Narrow to February 2026; each change records and persists.
+    start_edit.setDate(QDate(2026, 2, 1))
+    start_check.setChecked(True)
+    end_edit.setDate(QDate(2026, 2, 28))
+    end_check.setChecked(True)
+
+    assert get_setting(ledger_mod._KEY_VIEW) == {
+        "start": "2026-02-01",
+        "end": "2026-02-28",
+        "start_active": True,
+        "end_active": True,
+        "unbalanced_only": False,
+    }
+
+    # A fresh source item — as after a restart — restores them.
+    fresh = LedgerItem()
+    second = fresh.detail()
+    qtbot.addWidget(second)
+    restored_start, restored_end = second.findChildren(QDateEdit)
+    restored_start_check, restored_end_check = _date_filter_checks(second)
+    assert restored_start.date() == QDate(2026, 2, 1)
+    assert restored_end.date() == QDate(2026, 2, 28)
+    assert restored_start_check.isChecked()
+    assert restored_end_check.isChecked()
+
+
+def _unbalanced_check(container: QWidget) -> QCheckBox:
+    """The ledger's 'Show only unbalanced transactions' checkbox."""
+    return next(
+        check
+        for check in container.findChildren(QCheckBox)
+        if check.text() == "Show only unbalanced transactions"
+    )
+
+
+def _date_filter_checks(container: QWidget) -> tuple[QCheckBox, QCheckBox]:
+    """The DateFilter's From/To activation checkboxes.
+
+    They are the unlabeled ones; the ledger's own checkbox carries text.
+    """
+    start_check, end_check = [
+        check for check in container.findChildren(QCheckBox) if not check.text()
+    ]
+    return start_check, end_check
+
+
+def test_ledger_unbalanced_badge(ledger_db, qtbot):
+    """Unbalanced transactions carry the lozenge badge in the Name cell."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    # Balanced transactions carry no badge.
+    assert table.item(0, LedgerTable.COL_NAME).data(BADGE_ROLE) is None
+    assert table.item(3, LedgerTable.COL_NAME).data(BADGE_ROLE) is None
+    # The unbalanced transaction's main row carries it.
+    assert table.item(7, LedgerTable.COL_NAME).data(BADGE_ROLE) == "Unbalanced"
+
+
+def test_ledger_unbalanced_only_filter(ledger_db, qtbot):
+    """The checkbox restricts the view to unbalanced transactions."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+    assert table.rowCount() == 9
+
+    _unbalanced_check(container).setChecked(True)
+    # Only the Mar 1 lone debit remains: one main row plus one sub-row.
+    assert table.rowCount() == 2
+    assert table.item(0, LedgerTable.COL_DATE).text() == "2026-03-01"
+
+    # The choice persists and a rebuilt view restores it.
+    assert get_setting(ledger_mod._KEY_VIEW)["unbalanced_only"] is True
+    rebuilt = LedgerItem().detail()
+    qtbot.addWidget(rebuilt)
+    assert _unbalanced_check(rebuilt).isChecked()
+    assert rebuilt.findChild(LedgerTable).rowCount() == 2
+
+
+def test_ledger_sort_and_widths_persist(ledger_db, qtbot):
+    """The active sort and the Name column's width survive a rebuild."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    # Clicking the Date header flips the sort to descending; the
+    # indicator change is saved.
+    table._on_section_clicked(LedgerTable.COL_DATE)
+    assert get_setting("LedgerTable.sort") == {"column": 0, "order": 1}
+
+    # Resizing the user-resizable Name column saves the widths.
+    table.setColumnWidth(LedgerTable.COL_NAME, 137)
+    widths = get_setting("LedgerTable.column_widths")
+    assert widths is not None
+    assert widths["widths"][LedgerTable.COL_NAME] == 137
+
+    # A rebuilt view restores both: newest date first, Name at 137.
+    rebuilt = LedgerItem().detail()
+    qtbot.addWidget(rebuilt)
+    second = rebuilt.findChild(LedgerTable)
+    assert second is not None
+    assert second.item(0, LedgerTable.COL_DATE).text() == "2026-03-01"
+    assert second.columnWidth(LedgerTable.COL_NAME) == 137
+
+
 def test_ledger_sub_rows_are_not_selectable(ledger_db, qtbot):
     """Clicks never select a sub-row; only the transaction's main row."""
     container = LedgerItem().detail()
@@ -193,7 +393,7 @@ def test_ledger_sub_rows_are_not_selectable(ledger_db, qtbot):
     # Walk the blocks: each transaction is a main row followed by one
     # sub-row per entry.
     row = 0
-    for txn in fetch_balanced_transactions():
+    for txn in fetch_ledger_transactions():
         # The main row's cells carry the transaction for selection.
         main_item = table.item(row, LedgerTable.COL_DATE)
         assert main_item is not None

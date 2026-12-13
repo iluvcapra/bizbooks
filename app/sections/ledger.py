@@ -1,28 +1,122 @@
 from __future__ import annotations
 
-from PySide6.QtWidgets import QStyle, QVBoxLayout, QWidget
+from typing import Any, NamedTuple
 
-from app.core.fetch import fetch_balanced_transactions
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QStyle,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core.fetch import fetch_ledger_transactions
+from app.core.settings import get_setting, set_setting
+from app.views.date_filter import (
+    DateFilter,
+    DateFilterSettings,
+    date_filter_from_json,
+    date_filter_to_json,
+)
 from app.views.ledger_table import LedgerTable
 from app.views.source_item import SourceItem
+
+
+class _ViewSettings(NamedTuple):
+    """Detail-view settings worth restoring on the next rebuild."""
+
+    dates: DateFilterSettings
+    unbalanced_only: bool
+
+
+# Settings key under which the detail view stores its filters.
+_KEY_VIEW = "ledger.view"
+
+
+def _view_settings_to_json(settings: _ViewSettings) -> dict[str, Any]:
+    """Convert view settings to their JSON-storable form."""
+    return {
+        **date_filter_to_json(settings.dates),
+        "unbalanced_only": settings.unbalanced_only,
+    }
+
+
+def _view_settings_from_json(value: dict[str, Any]) -> _ViewSettings:
+    """Rebuild view settings from their JSON-storable form."""
+    return _ViewSettings(
+        dates=date_filter_from_json(value),
+        # Documents saved before the checkbox existed have no key.
+        unbalanced_only=bool(value.get("unbalanced_only", False)),
+    )
 
 
 class LedgerItem(SourceItem):
     """The Ledger view.
 
-    Displays the balanced transactions: each transaction is a row by
-    date, with one sub-row per entry beneath it.
+    Displays the complete history, balanced and unbalanced alike: each
+    transaction is a row by date, with one sub-row per entry beneath it.
+    A date filter narrows the range shown, and a checkbox restricts the
+    view to unbalanced transactions.
     """
 
     def __init__(self) -> None:
         super().__init__("Ledger", QStyle.StandardPixmap.SP_FileIcon)
+        # Settings from the last visit, restored when the detail view is
+        # rebuilt (e.g. after switching to another source and back).
+        self._saved_settings: _ViewSettings | None = None
 
     def detail(self) -> QWidget:
         container = QWidget()
         layout = QVBoxLayout(container)
 
+        date_filter = DateFilter()
+        layout.addWidget(date_filter)
+
+        unbalanced_check = QCheckBox("Show only unbalanced transactions")
+        layout.addWidget(unbalanced_check)
+
         table = LedgerTable()
-        table.load_transactions(fetch_balanced_transactions())
-        layout.addWidget(table)
+        layout.addWidget(table, 1)
+
+        def remember_settings() -> None:
+            """Record the current controls so a rebuilt view restores them.
+
+            The settings are also persisted to the document, so the next
+            session on this document restores them.
+            """
+            settings = _ViewSettings(
+                dates=date_filter.settings(),
+                unbalanced_only=unbalanced_check.isChecked(),
+            )
+            self._saved_settings = settings
+            set_setting(_KEY_VIEW, _view_settings_to_json(settings))
+
+        def reload_transactions() -> None:
+            remember_settings()
+            transactions = fetch_ledger_transactions(
+                date_filter.start_date(), date_filter.end_date()
+            )
+            if unbalanced_check.isChecked():
+                transactions = [t for t in transactions if not t.is_balanced]
+            table.load_transactions(transactions)
+
+        # Default: everything shown, no filters active. Settings saved
+        # from an earlier visit take precedence; with nothing in memory
+        # (e.g. a fresh process), fall back to the settings persisted in
+        # the document. With nothing saved at all the controls stay at
+        # their defaults.
+        saved = self._saved_settings
+        if saved is None:
+            persisted = get_setting(_KEY_VIEW)
+            if persisted is not None:
+                saved = _view_settings_from_json(persisted)
+                self._saved_settings = saved
+        if saved is not None:
+            date_filter.restore(saved.dates)
+            unbalanced_check.setChecked(saved.unbalanced_only)
+
+        date_filter.filter_changed.connect(reload_transactions)
+        unbalanced_check.toggled.connect(reload_transactions)
+
+        reload_transactions()
 
         return container
