@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from typing import NamedTuple
 
@@ -29,23 +30,9 @@ class DaybookRow(NamedTuple):
     amount: Amount
 
 
-def fetch_unbalanced_transactions() -> list[DaybookRow]:
-    """All entries belonging to unbalanced transactions, oldest first.
-
-    Every entry belongs to a transaction; the ones whose transaction is
-    not yet balanced (per Transaction.is_balanced) are awaiting
-    counterpart entries. Each row carries the id of its transaction
-    plus its account's name and side, so a caller can act on the
-    transaction, show where the entry came from, and interpret its
-    amount's sign.
-    """
-    # The balance check rides on a transaction-id subquery: putting
-    # ~Transaction.is_balanced directly in the WHERE below would collide
-    # with auto-correlation, since this query also selects from entries.
-    unbalanced_ids = (
-        select(Transaction.id).where(~Transaction.is_balanced).scalar_subquery()
-    )
-    query = (
+def _entry_query():
+    """The entry-row select, joined to its transaction and account."""
+    return (
         select(
             Transaction.id,
             Entry.id,
@@ -62,11 +49,28 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
         )
         .join(Transaction, Entry.transaction_id == Transaction.id)
         .join(Account, Entry.account_id == Account.id)
-        .where(Entry.transaction_id.in_(unbalanced_ids))
-        .order_by(Transaction.date, Entry.id)
     )
-    with session_scope() as session:
-        rows = session.execute(query).all()
+
+
+def _entry_rows(
+    rows: Sequence[
+        tuple[
+            int,  # transaction id
+            int,  # entry id
+            date,
+            str,  # account name
+            int,  # account id
+            AccountSide,
+            str | None,  # entry name
+            str | None,  # memo
+            str | None,  # reference
+            str | None,  # fitid
+            str,  # status
+            Amount,
+        ]
+    ],
+) -> list[DaybookRow]:
+    """Map fetched entry rows to DaybookRow display values."""
     full_names = fetch_account_full_names()
     return [
         DaybookRow(
@@ -85,6 +89,50 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
         )
         for txn_id, entry_id, d, acct, acct_id, side, n, m, r, f, s, a in rows
     ]
+
+
+def fetch_unbalanced_transactions() -> list[DaybookRow]:
+    """All entries belonging to unbalanced transactions, oldest first.
+
+    Every entry belongs to a transaction; the ones whose transaction is
+    not yet balanced (per Transaction.is_balanced) are awaiting
+    counterpart entries. Each row carries the id of its transaction
+    plus its account's name and side, so a caller can act on the
+    transaction, show where the entry came from, and interpret its
+    amount's sign.
+    """
+    # The balance check rides on a transaction-id subquery: putting
+    # ~Transaction.is_balanced directly in the WHERE below would collide
+    # with auto-correlation, since this query also selects from entries.
+    unbalanced_ids = (
+        select(Transaction.id).where(~Transaction.is_balanced).scalar_subquery()
+    )
+    query = (
+        _entry_query()
+        .where(Entry.transaction_id.in_(unbalanced_ids))
+        .order_by(Transaction.date, Entry.id)
+    )
+    with session_scope() as session:
+        rows = session.execute(query).all()
+    return _entry_rows(rows)
+
+
+def fetch_transaction_entries(transaction_id: int) -> list[DaybookRow]:
+    """One transaction's entries, oldest first, as plain display values.
+
+    The split dialog's raw material: the legs of the transaction it was
+    opened for. Each row carries the entry's account name and side, so
+    the dialog can show where the leg landed and interpret its amount's
+    sign.
+    """
+    query = (
+        _entry_query()
+        .where(Entry.transaction_id == transaction_id)
+        .order_by(Entry.id)
+    )
+    with session_scope() as session:
+        rows = session.execute(query).all()
+    return _entry_rows(rows)
 
 
 class LedgerEntry(NamedTuple):

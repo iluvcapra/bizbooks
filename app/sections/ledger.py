@@ -4,6 +4,7 @@ from typing import Any, NamedTuple
 
 from PySide6.QtWidgets import (
     QCheckBox,
+    QDialog,
     QStyle,
     QVBoxLayout,
     QWidget,
@@ -19,6 +20,7 @@ from app.views.date_filter import (
 )
 from app.views.ledger_table import LedgerTable
 from app.views.source_item import SourceItem
+from app.windows.split_dialog import SplitDialog
 
 
 class _ViewSettings(NamedTuple):
@@ -99,6 +101,14 @@ class LedgerItem(SourceItem):
                 transactions = [t for t in transactions if not t.is_balanced]
             table.load_transactions(transactions)
 
+        def open_transaction(transaction_id: int) -> None:
+            """Open the transaction in the split dialog; reload on save."""
+            if (
+                SplitDialog(transaction_id, container).exec()
+                == QDialog.DialogCode.Accepted
+            ):
+                reload_transactions()
+
         # Default: everything shown, no filters active. Settings saved
         # from an earlier visit take precedence; with nothing in memory
         # (e.g. a fresh process), fall back to the settings persisted in
@@ -116,6 +126,7 @@ class LedgerItem(SourceItem):
 
         date_filter.filter_changed.connect(reload_transactions)
         unbalanced_check.toggled.connect(reload_transactions)
+        table.transaction_opened.connect(open_transaction)
 
         reload_transactions()
 

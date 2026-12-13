@@ -10,9 +10,11 @@ from sqlalchemy.exc import IntegrityError
 from app.core.database import Database, initialize
 from app.core.fetch import fetch_unbalanced_transactions
 from app.core.mutate import (
+    EntryUpdate,
     SplitLeg,
     add_balancing_entry,
     add_split_entries,
+    update_transaction_entries,
 )
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountSide, EntryStatus
@@ -667,6 +669,73 @@ def test_add_split_entries_keeps_debit_side_signs(tmp_path):
         txn = session.get(Transaction, txn_id)
         assert txn is not None
         assert txn.is_balanced
+
+
+def test_update_transaction_entries_rewrites_fields(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[
+                Entry(
+                    amount=Decimal("10.00"),
+                    account=cash,
+                    name="Old name",
+                    memo="Old memo",
+                    reference="RCP-1",
+                )
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        entry_id = txn.entries[0].id
+
+    update_transaction_entries(
+        [
+            EntryUpdate(
+                entry_id=entry_id,
+                name="New name",
+                memo=None,
+                reference="RCP-2",
+                amount=Decimal("25.50"),
+            )
+        ]
+    )
+
+    with db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry.name == "New name"
+        assert entry.memo is None
+        assert entry.reference == "RCP-2"
+        assert entry.amount == Decimal("25.50")
+
+
+def test_update_transaction_entries_rejects_unknown_id(tmp_path):
+    initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with pytest.raises(ValueError):
+        update_transaction_entries(
+            [
+                EntryUpdate(
+                    entry_id=999,
+                    name=None,
+                    memo=None,
+                    reference=None,
+                    amount=Decimal(0),
+                )
+            ]
+        )
 
 
 def test_add_split_entries_rejects_unknown_ids(tmp_path):

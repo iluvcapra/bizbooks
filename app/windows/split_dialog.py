@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -23,8 +22,13 @@ from PySide6.QtWidgets import (
 
 from app.core import database as database_module
 from app.core.database import default_database
-from app.core.fetch import DaybookRow, fetch_accounts
-from app.core.mutate import SplitLeg, add_split_entries
+from app.core.fetch import DaybookRow, fetch_accounts, fetch_transaction_entries
+from app.core.mutate import (
+    EntryUpdate,
+    SplitLeg,
+    add_split_entries,
+    update_transaction_entries,
+)
 from app.core.types import AccountSide, Debit
 from app.util import money_cell, money_pair
 from app.views.table_state import TableStateMixin
@@ -35,7 +39,7 @@ from app.windows.ui_state import UiStateMixin
 class _SplitLeg:
     """A split row the user adds by hand, edited in place in the table.
 
-    Unlike a DaybookRow, a leg has no database identity yet and its
+    Unlike a fetched entry, a leg has no database identity yet and its
     account comes from the chart popup. Its amount rides the ledger
     scale — positive debits, negative credits — and shows in the
     Debit/Credit column pair.
@@ -105,16 +109,32 @@ class _SplitTable(TableStateMixin, QTableWidget):
 
 
 class SplitDialog(UiStateMixin, QDialog):
-    """Modal dialog listing the daybook entries selected for posting."""
+    """Modal dialog editing one transaction.
+
+    The transaction's existing entries are fetched by id and editable in
+    place; the user may also add counterpart legs. Posting saves the
+    edited entries and books the added legs onto the same transaction.
+    """
 
     def __init__(
-        self, entries: Sequence[DaybookRow], parent: QWidget | None = None
+        self, transaction_id: int, parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Split Transaction")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
-        self._entries: list[DaybookRow] = list(entries)
+        self._transaction_id = transaction_id
+        # Without an open database there are no legs to fetch; the
+        # dialog still opens so posting can warn about the missing
+        # database (see _post_split).
+        self._entries: list[DaybookRow] = (
+            fetch_transaction_entries(transaction_id)
+            if default_database() is not None
+            else []
+        )
+        # The rows as fetched, kept to diff against on posting: only
+        # rows that changed become updates.
+        self._fetched: list[DaybookRow] = list(self._entries)
         self._added_legs: list[_SplitLeg] = []
         self._repainting = False
 
@@ -124,7 +144,8 @@ class SplitDialog(UiStateMixin, QDialog):
             ["Date", "Ref", "Account", "Name", "Memo", "Debit", "Credit"]
         )
         # Editing is allowed at the view level; individual items decide
-        # whether they accept it (daybook rows opt out in _repaint).
+        # whether they accept it (date and account cells opt out in
+        # _repaint).
         table.setEditTriggers(
             QAbstractItemView.EditTrigger.DoubleClicked
             | QAbstractItemView.EditTrigger.EditKeyPressed
@@ -167,7 +188,7 @@ class SplitDialog(UiStateMixin, QDialog):
         remove_button.setEnabled(False)
         remove_button.clicked.connect(self._remove_selected)
 
-        post_transaction_button = QPushButton("Post Split...")
+        post_transaction_button = QPushButton("Save Transaction...")
         post_transaction_button.clicked.connect(self._post_split)
         self._post_button = post_transaction_button
 
@@ -218,34 +239,25 @@ class SplitDialog(UiStateMixin, QDialog):
                     _readonly(QTableWidgetItem(entry.date.isoformat())),
                 )
                 table.setItem(
-                    i,
-                    _REF_COLUMN,
-                    _readonly(QTableWidgetItem(entry.reference or "")),
+                    i, _REF_COLUMN, QTableWidgetItem(entry.reference or "")
                 )
                 # Show the short account name; the full path goes on a
-                # hover tooltip, mirroring the daybook table.
+                # hover tooltip, mirroring the entry tables. The account
+                # is fixed: moving a leg between accounts is not an edit.
                 account_item = _readonly(
                     QTableWidgetItem(entry.account_name)
                 )
                 account_item.setToolTip(entry.account_full_name)
                 table.setItem(i, _ACCOUNT_COLUMN, account_item)
                 table.setItem(
-                    i,
-                    _NAME_COLUMN,
-                    _readonly(QTableWidgetItem(entry.name or "")),
+                    i, _NAME_COLUMN, QTableWidgetItem(entry.name or "")
                 )
                 table.setItem(
-                    i,
-                    _MEMO_COLUMN,
-                    _readonly(QTableWidgetItem(entry.memo or "")),
+                    i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or "")
                 )
                 debit_text, credit_text = money_pair(amounts[i])
-                table.setItem(
-                    i, _DEBIT_COLUMN, _readonly(money_cell(debit_text))
-                )
-                table.setItem(
-                    i, _CREDIT_COLUMN, _readonly(money_cell(credit_text))
-                )
+                table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
+                table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
                 table.setItem(
@@ -266,13 +278,22 @@ class SplitDialog(UiStateMixin, QDialog):
 
     def _ledger_amounts(self) -> list[Debit]:
         """Every row's amount on the debit-positive ledger scale."""
-        amounts = [
-            entry.amount if entry.side == AccountSide.DEBIT else -entry.amount
-            for entry in self._entries
-        ]
+        amounts = [self._ledger_amount(entry) for entry in self._entries]
         # Added legs carry their ledger-scale amount directly.
         amounts.extend(leg.amount for leg in self._added_legs)
         return amounts
+
+    @staticmethod
+    def _ledger_amount(row: _SplitLeg | DaybookRow) -> Debit:
+        """The row's amount on the debit-positive ledger scale.
+
+        A fetched entry's amount rides its account's natural balance,
+        so credit-side amounts flip; added legs already ride the ledger
+        scale.
+        """
+        if isinstance(row, DaybookRow):
+            return row.amount if row.side == AccountSide.DEBIT else -row.amount
+        return row.amount
 
     def _update_totals(self) -> None:
         # An entry's amount is signed relative to its account's natural
@@ -294,8 +315,11 @@ class SplitDialog(UiStateMixin, QDialog):
             f"{total_credits:,.2f}</span></b>"
         )
         # Nothing to post until the table holds at least one entry.
+        # Adding legs changes the transaction's balance, so the totals
+        # must balance; edits alone save whatever the totals are.
         self._post_button.setEnabled(
-            bool(self._entries or self._added_legs) and balanced
+            bool(self._entries or self._added_legs)
+            and (balanced or not self._added_legs)
         )
 
     def _balance_amount(self) -> Debit:
@@ -305,9 +329,27 @@ class SplitDialog(UiStateMixin, QDialog):
         # as "-0.00".
         return amount if amount else Decimal(0)
 
+    def _default_leg_name(self) -> str:
+        """The name a newly added leg starts with.
+
+        The last added leg's name, so repeated splits share one
+        description; failing that, the fetched entries' — the legs on
+        the other side of the split.
+        """
+        if self._added_legs:
+            return self._added_legs[-1].name
+        for entry in self._entries:
+            if entry.name:
+                return entry.name
+        return ""
+
     def _add_split_row(self) -> None:
         self._added_legs.append(
-            _SplitLeg(date=date.today(), amount=self._balance_amount())
+            _SplitLeg(
+                date=date.today(),
+                name=self._default_leg_name(),
+                amount=self._balance_amount(),
+            )
         )
         self._repaint()
         self._update_totals()
@@ -315,7 +357,7 @@ class SplitDialog(UiStateMixin, QDialog):
 
     def _on_cell_double_clicked(self, row: int, column: int) -> None:
         # Only an added row's Account cell opens the chart popup; the
-        # daybook rows' accounts are fixed.
+        # fetched entries' accounts are fixed.
         if column == _ACCOUNT_COLUMN and row >= len(self._entries):
             self._open_account_menu(row - len(self._entries))
 
@@ -360,20 +402,25 @@ class SplitDialog(UiStateMixin, QDialog):
             QMessageBox.warning(
                 self,
                 "Post Split",
-                "Select at least one daybook entry: the posted legs join "
+                "This transaction has no entries: the posted legs join "
                 "their transaction.",
             )
             return
-        if not self._added_legs:
+        # Only rows that changed since the fetch become updates.
+        updates = [
+            EntryUpdate(
+                entry_id=entry.entry_id,
+                name=entry.name,
+                memo=entry.memo,
+                reference=entry.reference,
+                amount=entry.amount,
+            )
+            for entry, original in zip(self._entries, self._fetched)
+            if entry != original
+        ]
+        if not self._added_legs and not updates:
             QMessageBox.warning(
                 self, "Post Split", "Add at least one split row before posting."
-            )
-            return
-        if len({entry.transaction_id for entry in self._entries}) > 1:
-            QMessageBox.warning(
-                self,
-                "Post Split",
-                "The selected entries span more than one transaction.",
             )
             return
         legs: list[SplitLeg] = []
@@ -395,15 +442,20 @@ class SplitDialog(UiStateMixin, QDialog):
                 )
             )
         try:
-            add_split_entries(self._entries[0].transaction_id, legs)
+            if updates:
+                update_transaction_entries(updates)
+            if legs:
+                add_split_entries(self._transaction_id, legs)
         except ValueError as exc:
             QMessageBox.critical(self, "Post Split", f"Post failed:\n{exc}")
             return
         self.accept()
 
     def _on_cell_changed(self, row: int, column: int) -> None:
-        # Only rows past the daybook entries belong to an added leg.
-        if self._repainting or row < len(self._entries):
+        if self._repainting:
+            return
+        if row < len(self._entries):
+            self._on_entry_changed(row, column)
             return
         leg = self._added_legs[row - len(self._entries)]
         item = self._table.item(row, column)
@@ -414,30 +466,67 @@ class SplitDialog(UiStateMixin, QDialog):
             try:
                 leg.date = date.fromisoformat(text)
             except ValueError:
-                self._restore_cell(leg, row, column)
+                self._restore_cell(row, column, leg)
                 return
         elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
             try:
                 amount = Decimal(text.replace(",", "").lstrip("$"))
             except InvalidOperation:
-                self._restore_cell(leg, row, column)
+                self._restore_cell(row, column, leg)
                 return
             # The column picks the side, so a negative magnitude does
             # not belong in either one.
             if amount < 0:
-                self._restore_cell(leg, row, column)
+                self._restore_cell(row, column, leg)
                 return
             leg.amount = amount if column == _DEBIT_COLUMN else -amount
             # Re-render the pair: the edited column takes the formatted
             # magnitude and the other one clears.
-            self._render_money_cells(row, leg)
+            self._render_money_cells(row, leg.amount)
         else:
             setattr(leg, _LEG_TEXT_FIELDS[column], text)
         self._update_totals()
 
-    def _render_money_cells(self, row: int, leg: _SplitLeg) -> None:
-        """Write the leg's amount into its Debit/Credit cell pair."""
-        debit_text, credit_text = money_pair(leg.amount)
+    def _on_entry_changed(self, row: int, column: int) -> None:
+        """Apply an edit to a fetched entry, replacing its row.
+
+        The row is a NamedTuple, so an edit swaps in a replaced copy;
+        the pristine copy kept at fetch time is what posting diffs
+        against.
+        """
+        entry = self._entries[row]
+        item = self._table.item(row, column)
+        if item is None:
+            return
+        text = item.text().strip()
+        if column in (_REF_COLUMN, _NAME_COLUMN, _MEMO_COLUMN):
+            entry = entry._replace(**{_LEG_TEXT_FIELDS[column]: text or None})
+        elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
+            try:
+                amount = Decimal(text.replace(",", "").lstrip("$"))
+            except InvalidOperation:
+                self._restore_cell(row, column, entry)
+                return
+            # The column picks the side, so a negative magnitude does
+            # not belong in either one.
+            if amount < 0:
+                self._restore_cell(row, column, entry)
+                return
+            # The cell speaks the ledger scale; the row stores the
+            # entry's natural-balance scale.
+            ledger = amount if column == _DEBIT_COLUMN else -amount
+            entry = entry._replace(
+                amount=ledger if entry.side == AccountSide.DEBIT else -ledger
+            )
+            self._render_money_cells(row, ledger)
+        else:
+            return
+        self._entries[row] = entry
+        self._update_totals()
+
+    def _render_money_cells(self, row: int, amount: Debit) -> None:
+        """Write *amount* into the row's Debit/Credit cell pair."""
+        debit_text, credit_text = money_pair(amount)
         table = self._table
         for column, text in (
             (_DEBIT_COLUMN, debit_text),
@@ -453,15 +542,17 @@ class SplitDialog(UiStateMixin, QDialog):
         item.setText(text)
         self._repainting = False
 
-    def _restore_cell(self, leg: _SplitLeg, row: int, column: int) -> None:
-        """Snap an invalid edit back to the leg's last valid value."""
+    def _restore_cell(
+        self, row: int, column: int, leg: _SplitLeg | DaybookRow
+    ) -> None:
+        """Snap an invalid edit back to the row's last valid value."""
         if column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
-            self._render_money_cells(row, leg)
+            self._render_money_cells(row, self._ledger_amount(leg))
             return
         if column == _DATE_COLUMN:
             text = leg.date.isoformat()
         else:
-            text = getattr(leg, _LEG_TEXT_FIELDS[column])
+            text = getattr(leg, _LEG_TEXT_FIELDS[column]) or ""
         item = self._table.item(row, column)
         if item is not None:
             self._set_cell_text(item, text)
@@ -474,6 +565,9 @@ class SplitDialog(UiStateMixin, QDialog):
         for row in rows:
             if row < len(self._entries):
                 del self._entries[row]
+                # Keep the pristine copy aligned so posting's diff
+                # still matches rows to their fetched originals.
+                del self._fetched[row]
             else:
                 del self._added_legs[row - len(self._entries)]
         self._repaint()

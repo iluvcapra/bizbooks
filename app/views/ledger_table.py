@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QPainter,
@@ -69,8 +69,11 @@ class LedgerTable(TableStateMixin, QTableWidget):
 
     Sorting is manual so each transaction's block moves together; the
     active sort and the column widths persist across rebuilds and
-    sessions (see TableStateMixin).
+    sessions (see TableStateMixin). Double-clicking anywhere in a
+    transaction's block emits ``transaction_opened`` with its id.
     """
+
+    transaction_opened = Signal(int)
 
     COL_DATE = 0
     COL_NAME = 1
@@ -114,11 +117,15 @@ class LedgerTable(TableStateMixin, QTableWidget):
             self.COL_CREDIT, QHeaderView.ResizeMode.ResizeToContents
         )
         header.sectionClicked.connect(self._on_section_clicked)
+        self.cellDoubleClicked.connect(self._on_cell_double_clicked)
         self._header = header
         # The Name column paints unbalanced transactions' badge.
         self.setItemDelegateForColumn(self.COL_NAME, _BadgeDelegate(self))
 
         self._transactions: list[LedgerTransaction] = []
+        # One transaction per table row, parallel to the painted rows,
+        # so a double-click can map back to its transaction.
+        self._row_txns: list[LedgerTransaction] = []
         self._sort_column = self.COL_DATE
         self._sort_ascending = True
         header.setSortIndicatorShown(True)
@@ -187,12 +194,20 @@ class LedgerTable(TableStateMixin, QTableWidget):
         )
         self.setRowCount(sum(1 + len(txn.entries) for txn in transactions))
         row = 0
+        self._row_txns = []
         for txn in transactions:
             self._fill_transaction_row(row, txn)
             row += 1
+            self._row_txns.append(txn)
             for entry in txn.entries:
                 self._fill_entry_sub_row(row, entry)
                 row += 1
+                self._row_txns.append(txn)
+
+    def _on_cell_double_clicked(self, row: int, column: int) -> None:
+        """Open the transaction whose block covers the clicked row."""
+        if 0 <= row < len(self._row_txns):
+            self.transaction_opened.emit(self._row_txns[row].transaction_id)
 
     def _fill_transaction_row(self, row_index: int, txn: LedgerTransaction) -> None:
         """Populate the transaction's main row: date and blanks.

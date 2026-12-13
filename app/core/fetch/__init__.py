@@ -17,6 +17,7 @@ from app.core.fetch.transactions import (
     LedgerEntry,
     LedgerTransaction,
     fetch_ledger_transactions,
+    fetch_transaction_entries,
     fetch_transaction_ids_with_attachments,
     fetch_unbalanced_transactions,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "fetch_accounts",
     "fetch_entries",
     "fetch_ledger_transactions",
+    "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
     "fetch_unbalanced_transactions",
 ]

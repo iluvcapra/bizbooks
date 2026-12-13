@@ -7,7 +7,13 @@ from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QCheckBox, QDateEdit, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDateEdit,
+    QDialog,
+    QPushButton,
+    QWidget,
+)
 from sqlalchemy import select
 
 from app.core.database import initialize
@@ -353,6 +359,59 @@ def test_ledger_unbalanced_only_filter(ledger_db, qtbot):
     qtbot.addWidget(rebuilt)
     assert _unbalanced_check(rebuilt).isChecked()
     assert rebuilt.findChild(LedgerTable).rowCount() == 2
+
+
+def test_ledger_double_click_opens_split_dialog(ledger_db, qtbot, monkeypatch):
+    """Double-clicking a transaction's block opens it in the dialog."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    opened: list[int] = []
+
+    class FakeDialog:
+        def __init__(self, transaction_id, parent=None):
+            opened.append(transaction_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.ledger.SplitDialog", FakeDialog)
+
+    first_id = fetch_ledger_transactions()[0].transaction_id
+    # The main row opens its transaction...
+    table.cellDoubleClicked.emit(0, 0)
+    # ...and so does any sub-row of the same block.
+    table.cellDoubleClicked.emit(1, 2)
+    assert opened == [first_id, first_id]
+
+
+def test_ledger_double_click_reloads_after_accept(ledger_db, qtbot, monkeypatch):
+    """Saving in the dialog reloads the table."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    class AcceptedDialog:
+        def __init__(self, transaction_id, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr("app.sections.ledger.SplitDialog", AcceptedDialog)
+    reloads: list[tuple] = []
+    monkeypatch.setattr(
+        "app.sections.ledger.fetch_ledger_transactions",
+        lambda *args: reloads.append(args) or [],
+    )
+
+    table.cellDoubleClicked.emit(0, 0)
+
+    # The post-save reload ran with the view's current filters.
+    assert reloads == [(None, None)]
 
 
 def test_ledger_sort_and_widths_persist(ledger_db, qtbot):

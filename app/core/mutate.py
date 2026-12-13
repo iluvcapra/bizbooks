@@ -162,6 +162,37 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
             )
 
 
+class EntryUpdate(NamedTuple):
+    """One entry's rewritten fields, as plain values.
+
+    ``amount`` rides the stored natural-balance scale, like every other
+    stored amount; the fields replace whatever the entry held, so a
+    cleared field is written as None.
+    """
+
+    entry_id: int
+    name: str | None
+    memo: str | None
+    reference: str | None
+    amount: Amount
+
+
+def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
+    """Rewrite the listed entries' fields in one session.
+
+    Raises ValueError if any entry id is unknown.
+    """
+    with session_scope() as session:
+        for update in updates:
+            entry = session.get(Entry, update.entry_id)
+            if entry is None:
+                raise ValueError(f"Entry {update.entry_id!r} was not found")
+            entry.name = update.name
+            entry.memo = update.memo
+            entry.reference = update.reference
+            entry.amount = update.amount
+
+
 def set_entry_status(entry_id: int, status: EntryStatus) -> None:
     """Set an entry's status flag.
 
