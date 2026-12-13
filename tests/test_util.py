@@ -17,7 +17,7 @@ from sqlalchemy import select
 from app.core.database import initialize
 from app.core.fetch import fetch_unbalanced_transactions
 from app.core.schema import Account, Attachment, Entry, Transaction
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 from app.util import show_wip_dialog, toggle_status
 from app.views.transaction_table import TransactionTable
 
@@ -127,12 +127,12 @@ def _patch_desktop_services(monkeypatch):
 
 
 def test_toggle_status_locks_reconciled():
-    assert toggle_status("R") is None
+    assert toggle_status(EntryStatus.RECONCILED) is None
 
 
 def test_toggle_status_alternates_unset_and_cleared():
-    assert toggle_status(" ") == "C"
-    assert toggle_status("C") == " "
+    assert toggle_status(EntryStatus.UNSET) == "C"
+    assert toggle_status(EntryStatus.CLEARED) == " "
 
 
 # --- StatusToggleMixin._on_cell_clicked ---
