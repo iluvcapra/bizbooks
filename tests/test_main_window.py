@@ -337,7 +337,7 @@ def test_ui_state_round_trip(qtbot, tmp_path):
         "height": 768,
         "maximized": False,
     }
-    assert get_setting(_LAST_SOURCE_KEY) == {"name": "Statements"}
+    assert get_setting(_LAST_SOURCE_KEY) == {"class": "StatementsSourceItem"}
 
     # A new window on the same document restores both.
     restored = MainWindow(str(db_path))
@@ -379,7 +379,7 @@ def test_activate_database_saves_outgoing_state(qtbot, tmp_path):
             }
             source = session.get(Settings, _LAST_SOURCE_KEY)
             assert source is not None
-            assert source.value == {"name": "Daybook"}
+            assert source.value == {"class": "DaybookSourceItem"}
     finally:
         db_a.dispose()
 

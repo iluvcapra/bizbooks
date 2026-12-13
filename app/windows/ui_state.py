@@ -1,7 +1,7 @@
 """Persistence of a window's UI state in the active document.
 
 The mixin saves and restores the window's geometry — including whether
-it was maximized — and, for hosts with a sources list, the name of the
+it was maximized — and, for hosts with a sources list, the class of the
 last selected source, so both survive closing and reopening the
 document. The state lives in the document's settings, so it follows the
 document across sessions. Keys are qualified with the window's class
@@ -26,7 +26,8 @@ from app.views.source_item import SourceItem
 # Settings key suffixes written by the mixin, appended to the window's
 # class name (see UiStateMixin._state_key). Geometry stores the window's
 # x, y, width, height, and whether it was maximized; the last source
-# stores the name of the source that was selected when the window closed.
+# stores the class name of the source selected when the window closed —
+# a stable identity that display names (i18n, renames) can't change.
 _KEY_GEOMETRY = "geometry"
 _KEY_LAST_SOURCE = "last_source"
 
@@ -108,8 +109,10 @@ class UiStateMixin:
         )
 
     def _save_current_source(self) -> None:
-        """Persist the name of the currently selected source.
+        """Persist the class name of the currently selected source.
 
+        The class name is the source's stable identity — unlike the
+        display name, it doesn't change with translation or a rename.
         Skipped when the host has no sources list. With no selection,
         any previously saved source is left untouched.
         """
@@ -120,7 +123,10 @@ class UiStateMixin:
         if current is not None:
             source = current.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, SourceItem):
-                set_setting(self._state_key(_KEY_LAST_SOURCE), {"name": source.name})
+                set_setting(
+                    self._state_key(_KEY_LAST_SOURCE),
+                    {"class": type(source).__name__},
+                )
 
     def _restore_ui_state(self) -> None:
         """Apply the persisted window geometry and source selection.
@@ -154,10 +160,10 @@ class UiStateMixin:
             host.setWindowState(Qt.WindowState.WindowMaximized)
 
     def _restore_current_source(self) -> None:
-        """Select the persisted source by name.
+        """Select the persisted source by class name.
 
         Skipped when the host has no sources list. An absent or unknown
-        name keeps the default selection made during construction (the
+        class keeps the default selection made during construction (the
         first source).
         """
         sources_list = self._sources_list()
@@ -166,10 +172,10 @@ class UiStateMixin:
         last_source = get_setting(self._state_key(_KEY_LAST_SOURCE))
         if last_source is None:
             return
-        name = last_source.get("name")
+        class_name = last_source.get("class")
         for row in range(sources_list.count()):
             item = sources_list.item(row)
             source = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(source, SourceItem) and source.name == name:
+            if isinstance(source, SourceItem) and type(source).__name__ == class_name:
                 sources_list.setCurrentRow(row)
                 break
