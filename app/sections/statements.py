@@ -159,6 +159,7 @@ class StatementsSourceItem(SourceItem):
             add_balancing_entry(
                 entry.transaction_id,
                 account_id,
+                entry.entry_id,
                 name=entry.name,
                 source_account_name=source_name,
             )

@@ -13,9 +13,9 @@ from PySide6.QtWidgets import QDialog, QHeaderView, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.fetch import fetch_unbalanced_transactions
+from app.core.fetch import EntryRow, fetch_unbalanced_transactions
 from app.core.schema import Account, Attachment, Entry, Transaction
-from app.core.types import AccountSide
+from app.core.types import AccountSide, EntryStatus
 from app.sections.daybook import DaybookSourceItem
 from app.views.transaction_table import TransactionTable
 
@@ -307,15 +307,77 @@ def test_daybook_balance_action_books_entry(qtbot, daybook_db):
     rows = fetch_unbalanced_transactions()
     table = _table_with_rows(qtbot, rows)
     revenue_entry = rows[0]
+    # Select the entry's row so the reset can be observed.
+    table.item(0, TransactionTable.COL_DATE).setSelected(True)
 
     # Book the balancing debit leg against Cash.
-    table._balance_transaction_with(revenue_entry, daybook_db.cash_id)
+    table._balance_transactions_with([revenue_entry], daybook_db.cash_id)
 
     # The transaction is balanced and leaves the daybook; the table
     # reloads to show only the remaining unbalanced entry.
     remaining = fetch_unbalanced_transactions()
     assert [row.entry_id for row in remaining] == [rows[1].entry_id]
     assert table.rowCount() == 2
+    # The selection is reset even though rows remain on display.
+    assert table.selected_entries() == []
+
+
+def test_daybook_balance_action_books_every_selected_row(qtbot, daybook_db):
+    rows = fetch_unbalanced_transactions()
+    table = _table_with_rows(qtbot, rows)
+
+    # Select both entries' main rows.
+    table.item(0, TransactionTable.COL_DATE).setSelected(True)
+    table.item(2, TransactionTable.COL_DATE).setSelected(True)
+    assert table.selected_entries() == rows
+
+    # One action balances every selected transaction.
+    table._balance_transactions_with(table.selected_entries(), daybook_db.cash_id)
+
+    # Both transactions are balanced and leave the daybook.
+    assert fetch_unbalanced_transactions() == []
+    assert table.rowCount() == 0
+    # The selection is reset along with the reload.
+    assert table.selected_entries() == []
+
+
+def test_balance_transactions_dedupes_same_transaction(qtbot):
+    # Several selected entries can share a transaction. The action must
+    # run once per transaction, keeping the first selected entry, so the
+    # balanced-replacement doesn't chase a keep-id an earlier pass
+    # already removed.
+    calls: list[tuple[int, int]] = []
+
+    def on_balance(entry, account_id):
+        calls.append((entry.entry_id, account_id))
+
+    table = TransactionTable(on_balance=on_balance)
+    qtbot.addWidget(table)
+
+    def row(entry_id, transaction_id=100):
+        return EntryRow(
+            entry_id=entry_id,
+            transaction_id=transaction_id,
+            date=date(2026, 1, 1),
+            name=None,
+            memo=None,
+            reference=None,
+            fitid=None,
+            status=EntryStatus.UNSET,
+            amount=Decimal("10.00"),
+            balance=Decimal("10.00"),
+            counterparty_display="(None)",
+            counterparty_tooltip=None,
+        )
+
+    # Same transaction: acted on once, keeping the first entry.
+    table._balance_transactions_with([row(1), row(2)], 42)
+    assert calls == [(1, 42)]
+
+    # Different transactions: each is acted on.
+    calls.clear()
+    table._balance_transactions_with([row(1, 200), row(2, 300)], 42)
+    assert calls == [(1, 42), (2, 42)]
 
 
 # --- Column width sync ---

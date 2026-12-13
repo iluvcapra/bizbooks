@@ -29,6 +29,7 @@ class SplitLeg(NamedTuple):
 def add_balancing_entry(
     transaction_id: int,
     account_id: int,
+    keep_entry_id: int,
     name: str | None = None,
     source_account_name: str | None = None,
 ) -> Amount:
@@ -39,10 +40,19 @@ def add_balancing_entry(
     debit-positive scale used by Transaction.is_balanced: the new leg
     must cancel the transaction's current imbalance, and amounts on
     credit-side accounts run opposite to debits, so their sign flips.
+
+    When the transaction is already balanced, the new leg *replaces* the
+    existing counterpart instead of stacking a zero leg: every entry
+    except *keep_entry_id* is removed and the new leg is booked against
+    the kept one, moving the counterpart to *account_id*. *keep_entry_id*
+    must belong to *transaction_id*. Removed legs that are cleared or
+    reconciled are not deleted — that would desync the account from the
+    bank — but moved to a new transaction of the same date instead.
+
     When *source_account_name* is given, the memo records the flow
     against that account — "From <account>" for a debit leg, "To
     <account>" for a credit leg; otherwise no memo is written. Returns
-    the amount written. Raises ValueError if either id is unknown.
+    the amount written. Raises ValueError if any id is unknown.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
@@ -51,6 +61,12 @@ def add_balancing_entry(
         account = session.get(Account, account_id)
         if account is None:
             raise ValueError(f"Account {account_id!r} was not found")
+        keep = next((e for e in txn.entries if e.id == keep_entry_id), None)
+        if keep is None:
+            raise ValueError(
+                f"Entry {keep_entry_id!r} is not part of "
+                f"transaction {transaction_id!r}"
+            )
         # Current imbalance on the debit-positive scale.
         imbalance: Debit = sum(
             (
@@ -61,6 +77,27 @@ def add_balancing_entry(
             ),
             Decimal(0),
         )
+        if imbalance == 0:
+            # Already balanced: drop every leg except the kept one, so
+            # the kept entry is the whole imbalance the new leg cancels.
+            # A cleared or reconciled leg is preserved instead of
+            # deleted — removing it would desync the account from the
+            # bank — so each is moved to its own new transaction with
+            # the same date.
+            for entry in list(txn.entries):
+                if entry.id == keep_entry_id:
+                    continue
+                if entry.status in (EntryStatus.CLEARED, EntryStatus.RECONCILED):
+                    moved = Transaction(date=txn.date)
+                    session.add(moved)
+                    entry.transaction = moved
+                else:
+                    session.delete(entry)
+            imbalance = (
+                keep.amount
+                if keep.account.side == AccountSide.DEBIT
+                else -keep.amount
+            )
         # The new leg must contribute -imbalance; credit-side accounts
         # store the opposite sign, so the raw amount flips with the side.
         amount: Amount = (

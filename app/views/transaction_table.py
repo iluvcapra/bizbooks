@@ -206,34 +206,55 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         # transaction. The daybook handles it itself; other views can
         # supply on_balance to book the leg and refresh their own rows.
         if self._balance_with_accounts:
+            # Balance applies to the whole selection; a right-click on
+            # an unselected entry falls back to that entry alone.
+            selected = self.selected_entries()
+            targets = selected if any(e is entry for e in selected) else [entry]
             balance_menu = menu.addMenu("Balance With")
             for account_id, display_name in fetch_accounts():
                 action = balance_menu.addAction(display_name)
                 action.setData(account_id)
                 action.triggered.connect(
-                    lambda checked=False, ent=entry, aid=account_id:
-                    self._balance_transaction_with(ent, aid)
+                    lambda checked=False, ents=targets, aid=account_id:
+                    self._balance_transactions_with(ents, aid)
                 )
             menu.addSeparator()
         self._add_attachment_action(menu, entry.transaction_id)
         return menu
 
-    def _balance_transaction_with(
-        self, entry: DaybookRow | EntryRow, account_id: int
+    def _balance_transactions_with(
+        self, entries: Sequence[DaybookRow | EntryRow], account_id: int
     ) -> None:
-        """Book a balancing entry against *account_id*, then refresh."""
+        """Book a balancing entry against *account_id* for each entry, then refresh."""
+        # Act on each transaction once. Several selected entries can
+        # share a transaction; keeping only the first means the
+        # balanced-replacement runs once, instead of a later keep-id
+        # pointing at an entry an earlier pass already removed.
+        seen: set[int] = set()
+        targets: list[DaybookRow | EntryRow] = []
+        for entry in entries:
+            if entry.transaction_id not in seen:
+                seen.add(entry.transaction_id)
+                targets.append(entry)
+
         if self._on_balance is not None:
-            self._on_balance(entry, account_id)
+            for entry in targets:
+                self._on_balance(entry, account_id)
             return
         # The daybook default: the entry's own account names the flow in
         # the memo, and the table refreshes with the unbalanced entries.
-        source_name = entry.account_name if isinstance(entry, DaybookRow) else None
-        add_balancing_entry(
-            entry.transaction_id,
-            account_id,
-            name=entry.name,
-            source_account_name=source_name,
-        )
+        for entry in targets:
+            source_name = entry.account_name if isinstance(entry, DaybookRow) else None
+            add_balancing_entry(
+                entry.transaction_id,
+                account_id,
+                entry.entry_id,
+                name=entry.name,
+                source_account_name=source_name,
+            )
+        # Reset the selection so it doesn't linger on rows that now
+        # hold different entries after the reload.
+        self.clearSelection()
         self.load_entries(fetch_unbalanced_transactions())
 
     def _sort_key(self, row: DaybookRow | EntryRow) -> date | Amount | str:
