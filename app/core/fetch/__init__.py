@@ -14,6 +14,9 @@ from app.core.fetch.entries import (
 )
 from app.core.fetch.transactions import (
     DaybookRow,
+    LedgerEntry,
+    LedgerTransaction,
+    fetch_balanced_transactions,
     fetch_transaction_ids_with_attachments,
     fetch_unbalanced_transactions,
 )
@@ -22,9 +25,12 @@ __all__ = [
     "AccountRow",
     "DaybookRow",
     "EntryRow",
+    "LedgerEntry",
+    "LedgerTransaction",
     "fetch_account_full_names",
     "fetch_account_rows",
     "fetch_accounts",
+    "fetch_balanced_transactions",
     "fetch_entries",
     "fetch_transaction_ids_with_attachments",
     "fetch_unbalanced_transactions",

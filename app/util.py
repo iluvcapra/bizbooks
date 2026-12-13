@@ -26,7 +26,7 @@ from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
 from app.core.mutate import set_entry_status
 from app.core.schema import Attachment
-from app.core.types import Amount, EntryStatus
+from app.core.types import Amount, Debit, EntryStatus
 
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"
@@ -48,6 +48,28 @@ def money_item(amount: Amount) -> QTableWidgetItem:
     """A right-aligned table item formatted as currency."""
     item = QTableWidgetItem(f"{amount:,.2f}")
     item.setData(Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight))
+    return item
+
+
+def money_pair(amount: Debit) -> tuple[str, str]:
+    """Split a ledger-scale amount into (debit, credit) display strings.
+
+    Debits show positive, credits their magnitude; a zero amount shows
+    in neither column.
+    """
+    if amount > 0:
+        return f"{amount:,.2f}", ""
+    if amount < 0:
+        return "", f"{-amount:,.2f}"
+    return "", ""
+
+
+def money_cell(text: str) -> QTableWidgetItem:
+    """A right-aligned currency cell; empty text leaves it blank."""
+    item = QTableWidgetItem(text)
+    item.setData(
+        Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
+    )
     return item
 
 

@@ -87,6 +87,91 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
     ]
 
 
+class LedgerEntry(NamedTuple):
+    """One leg of a balanced transaction, as plain display values."""
+
+    entry_id: int
+    account_name: str
+    account_full_name: str
+    side: AccountSide
+    name: str | None
+    memo: str | None
+    amount: Amount
+
+
+class LedgerTransaction(NamedTuple):
+    """One balanced transaction with its entries, as plain display values."""
+
+    transaction_id: int
+    date: date
+    entries: list[LedgerEntry]
+
+
+def fetch_balanced_transactions() -> list[LedgerTransaction]:
+    """All balanced transactions with their entries, oldest first.
+
+    The ledger's raw material: the transactions whose legs already
+    balance (per Transaction.is_balanced). Entries are grouped under
+    their transaction in date order, each carrying its account's name
+    and full name path so the view can show where every leg landed.
+    """
+    # The balance check rides on a transaction-id subquery, mirroring
+    # fetch_unbalanced_transactions: putting Transaction.is_balanced
+    # directly in the WHERE below would collide with auto-correlation,
+    # since this query also selects from entries.
+    balanced_ids = (
+        select(Transaction.id).where(Transaction.is_balanced).scalar_subquery()
+    )
+    query = (
+        select(
+            Transaction.id,
+            Transaction.date,
+            Entry.id,
+            Account.name,
+            Entry.account_id,
+            Account.side,
+            Entry.name,
+            Entry.memo,
+            Entry.amount,
+        )
+        .join(Transaction, Entry.transaction_id == Transaction.id)
+        .join(Account, Entry.account_id == Account.id)
+        .where(Entry.transaction_id.in_(balanced_ids))
+        .order_by(Transaction.date, Entry.id)
+    )
+    with session_scope() as session:
+        rows = session.execute(query).all()
+    full_names = fetch_account_full_names()
+
+    # Rows arrive in (date, entry id) order, so grouping by transaction
+    # id in first-seen order preserves the date ordering.
+    grouped: dict[int, tuple[date, list[LedgerEntry]]] = {}
+    order: list[int] = []
+    for txn_id, d, entry_id, acct, acct_id, side, n, m, a in rows:
+        if txn_id not in grouped:
+            grouped[txn_id] = (d, [])
+            order.append(txn_id)
+        grouped[txn_id][1].append(
+            LedgerEntry(
+                entry_id=entry_id,
+                account_name=acct,
+                account_full_name=full_names.get(acct_id, acct),
+                side=side,
+                name=n,
+                memo=m,
+                amount=a,
+            )
+        )
+    return [
+        LedgerTransaction(
+            transaction_id=txn_id,
+            date=grouped[txn_id][0],
+            entries=grouped[txn_id][1],
+        )
+        for txn_id in order
+    ]
+
+
 def fetch_transaction_ids_with_attachments() -> set[int]:
     """The ids of transactions that have at least one attachment.
 

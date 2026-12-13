@@ -26,6 +26,7 @@ from app.core.database import default_database
 from app.core.fetch import DaybookRow, fetch_accounts
 from app.core.mutate import SplitLeg, add_split_entries
 from app.core.types import AccountSide, Debit
+from app.util import money_cell, money_pair
 from app.views.table_state import TableStateMixin
 from app.windows.ui_state import UiStateMixin
 
@@ -71,28 +72,6 @@ _LEG_TEXT_FIELDS = {
 def _readonly(item: QTableWidgetItem) -> QTableWidgetItem:
     """Lock an item against editing; only added rows are editable."""
     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-    return item
-
-
-def _money_pair(amount: Debit) -> tuple[str, str]:
-    """Split a ledger-scale amount into (debit, credit) display strings.
-
-    Debits show positive, credits their magnitude; a zero amount shows
-    in neither column.
-    """
-    if amount > 0:
-        return f"{amount:,.2f}", ""
-    if amount < 0:
-        return "", f"{-amount:,.2f}"
-    return "", ""
-
-
-def _money_cell(text: str) -> QTableWidgetItem:
-    """A right-aligned currency cell; empty text leaves it blank."""
-    item = QTableWidgetItem(text)
-    item.setData(
-        Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
-    )
     return item
 
 
@@ -260,12 +239,12 @@ class SplitDialog(UiStateMixin, QDialog):
                     _MEMO_COLUMN,
                     _readonly(QTableWidgetItem(entry.memo or "")),
                 )
-                debit_text, credit_text = _money_pair(amounts[i])
+                debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(
-                    i, _DEBIT_COLUMN, _readonly(_money_cell(debit_text))
+                    i, _DEBIT_COLUMN, _readonly(money_cell(debit_text))
                 )
                 table.setItem(
-                    i, _CREDIT_COLUMN, _readonly(_money_cell(credit_text))
+                    i, _CREDIT_COLUMN, _readonly(money_cell(credit_text))
                 )
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
@@ -279,9 +258,9 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _ACCOUNT_COLUMN, account_item)
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
-                debit_text, credit_text = _money_pair(amounts[i])
-                table.setItem(i, _DEBIT_COLUMN, _money_cell(debit_text))
-                table.setItem(i, _CREDIT_COLUMN, _money_cell(credit_text))
+                debit_text, credit_text = money_pair(amounts[i])
+                table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
+                table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
         finally:
             self._repainting = False
 
@@ -458,7 +437,7 @@ class SplitDialog(UiStateMixin, QDialog):
 
     def _render_money_cells(self, row: int, leg: _SplitLeg) -> None:
         """Write the leg's amount into its Debit/Credit cell pair."""
-        debit_text, credit_text = _money_pair(leg.amount)
+        debit_text, credit_text = money_pair(leg.amount)
         table = self._table
         for column, text in (
             (_DEBIT_COLUMN, debit_text),
