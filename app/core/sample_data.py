@@ -54,12 +54,13 @@ SAMPLE_ACCOUNTS: list[Account] = [
 # something to show on a fresh database. Each entry is paired with its
 # date; seeding wraps it in a transaction of its own, mirroring how
 # imports create one transaction per imported item. A lone entry never
-# sums to zero, so every placeholder appears in the Daybook until a
-# counterpart entry balances it. Positive amounts increase the account's
-# balance; negative amounts decrease it. Some entries carry a reference —
-# check number, invoice number, payment confirmation — so the Daybook and
-# Statements Ref columns have something to show; the January rent shares
-# one check number across both accounts, as a real payment would.
+# sums to zero, so every placeholder shows as unbalanced in the Ledger
+# until a counterpart entry balances it. Positive amounts increase the
+# account's balance; negative amounts decrease it. Some entries carry a
+# reference — check number, invoice number, payment confirmation — so the
+# Ledger and Statements Ref columns have something to show; the January
+# rent shares one check number across both accounts, as a real payment
+# would.
 SAMPLE_ENTRIES: dict[str, list[tuple[date, Entry]]] = {
     "Cash": [
         (

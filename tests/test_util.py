@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.fetch import fetch_unbalanced_transactions
+from app.core.fetch import EntryRow, fetch_entries
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, EntryStatus
 from app.util import show_wip_dialog, toggle_status
@@ -67,7 +67,7 @@ def util_db(tmp_path):
             )
         )
     # Attach a document to the oldest (Jan 2) transaction.
-    rows = fetch_unbalanced_transactions()
+    rows = _rows(db)
     with db.session_scope() as session:
         session.add(
             Attachment(
@@ -79,6 +79,18 @@ def util_db(tmp_path):
             )
         )
     return db
+
+
+def _rows(db) -> list[EntryRow]:
+    """The fixture's two entries as EntryRow rows, oldest first."""
+    with db.session_scope() as session:
+        revenue_id = session.scalars(
+            select(Account.id).where(Account.name == "Sales Revenue")
+        ).one()
+        cash_id = session.scalars(
+            select(Account.id).where(Account.name == "Cash")
+        ).one()
+    return fetch_entries(revenue_id) + fetch_entries(cash_id)
 
 
 def _table(qtbot, rows):
@@ -139,7 +151,7 @@ def test_toggle_status_alternates_unset_and_cleared():
 
 
 def test_status_click_ignores_other_columns(qtbot, util_db):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     table._on_cell_clicked(0, TransactionTable.COL_DATE)
     assert table.item(0, TransactionTable.COL_STATUS).text() == " "
 
@@ -152,7 +164,7 @@ def test_status_click_ignores_cell_without_item(qtbot):
 
 
 def test_status_click_ignores_sub_row_placeholder(qtbot, util_db):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     # Row 1 is the sub-row under the Jan 2 entry; its status cell is a
     # placeholder carrying no entry.
     table._on_cell_clicked(1, TransactionTable.COL_STATUS)
@@ -160,26 +172,26 @@ def test_status_click_ignores_sub_row_placeholder(qtbot, util_db):
 
 
 def test_status_click_leaves_reconciled_entry_locked(qtbot, util_db):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     # Row 2 is the Feb 1 entry, reconciled.
     table._on_cell_clicked(2, TransactionTable.COL_STATUS)
     assert table.item(2, TransactionTable.COL_STATUS).text() == "R"
-    rows = fetch_unbalanced_transactions()
+    rows = _rows(util_db)
     assert rows[1].status == "R"
 
 
 def test_status_click_toggles_and_persists(qtbot, util_db):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
 
     # " " flips to "C" and persists.
     table._on_cell_clicked(0, TransactionTable.COL_STATUS)
     assert table.item(0, TransactionTable.COL_STATUS).text() == "C"
-    assert fetch_unbalanced_transactions()[0].status == "C"
+    assert _rows(util_db)[0].status == "C"
 
     # "C" flips back to " ".
     table._on_cell_clicked(0, TransactionTable.COL_STATUS)
     assert table.item(0, TransactionTable.COL_STATUS).text() == " "
-    assert fetch_unbalanced_transactions()[0].status == " "
+    assert _rows(util_db)[0].status == " "
 
 
 # --- AttachmentMixin._attach_document error paths ---
@@ -188,7 +200,7 @@ def test_status_click_toggles_and_persists(qtbot, util_db):
 def test_attach_document_warns_on_unreadable_file(
     qtbot, util_db, monkeypatch, tmp_path
 ):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     _patch_file_dialog(monkeypatch, str(tmp_path / "missing.pdf"))
     messages = _patch_message_box(monkeypatch)
 
@@ -219,7 +231,7 @@ def test_attach_document_warns_without_database(qtbot, monkeypatch, tmp_path):
 
 
 def test_attachment_click_ignores_other_columns(qtbot, util_db, monkeypatch):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     opened = _patch_desktop_services(monkeypatch)
     table._on_attachment_cell_clicked(0, TransactionTable.COL_NAME)
     assert opened == []
@@ -234,7 +246,7 @@ def test_attachment_click_ignores_cell_without_item(qtbot, monkeypatch):
 
 
 def test_attachment_click_ignores_sub_row_placeholder(qtbot, util_db, monkeypatch):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     opened = _patch_desktop_services(monkeypatch)
     # Row 1 is the sub-row; its attachment cell is a placeholder.
     table._on_attachment_cell_clicked(1, TransactionTable.COL_ATTACHMENT)
@@ -242,7 +254,7 @@ def test_attachment_click_ignores_sub_row_placeholder(qtbot, util_db, monkeypatc
 
 
 def test_attachment_click_opens_document(qtbot, util_db, monkeypatch):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     opened = _patch_desktop_services(monkeypatch)
     table._on_attachment_cell_clicked(0, TransactionTable.COL_ATTACHMENT)
     assert len(opened) == 1
@@ -255,18 +267,18 @@ def test_attachment_click_opens_document(qtbot, util_db, monkeypatch):
 
 
 def test_open_attachment_without_attachment_does_nothing(qtbot, util_db, monkeypatch):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     opened = _patch_desktop_services(monkeypatch)
-    rows = fetch_unbalanced_transactions()
+    rows = _rows(util_db)
     # The Feb 1 transaction has no attachment.
     table._open_attachment(rows[1].transaction_id)
     assert opened == []
 
 
 def test_open_attachment_prefers_the_oldest(qtbot, util_db, monkeypatch):
-    table = _table(qtbot, fetch_unbalanced_transactions())
+    table = _table(qtbot, _rows(util_db))
     opened = _patch_desktop_services(monkeypatch)
-    rows = fetch_unbalanced_transactions()
+    rows = _rows(util_db)
     txn_id = rows[0].transaction_id
     # A second attachment on the same transaction; the first (receipt.pdf)
     # has the lower id and must win.

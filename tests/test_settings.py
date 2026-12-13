@@ -22,7 +22,7 @@ def test_get_missing_setting_returns_none(initialized_db):
 
 
 def test_set_setting_replaces_existing(initialized_db):
-    set_setting("window.last_source", {"name": "Daybook"})
+    set_setting("window.last_source", {"name": "Ledger"})
     set_setting("window.last_source", {"name": "Statements"})
 
     assert get_setting("window.last_source") == {"name": "Statements"}

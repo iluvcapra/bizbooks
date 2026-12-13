@@ -11,7 +11,7 @@ from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Settings
 from app.core.settings import get_setting
 from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.daybook import DaybookSourceItem
+from app.sections.ledger import LedgerItem
 from app.sections.statements import StatementsSourceItem
 from app.windows.main_window import (
     MainWindow,
@@ -27,7 +27,7 @@ def test_main_window_builds_with_all_sources(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     assert window.windowTitle() == "Qt Test"
-    assert window.sources_list.count() == 4
+    assert window.sources_list.count() == 3
 
 
 def test_main_window_title_includes_document_name(qtbot, initialized_db, tmp_path):
@@ -355,8 +355,8 @@ def test_activate_database_saves_outgoing_state(qtbot, tmp_path):
     window = MainWindow(str(path_a))
     qtbot.addWidget(window)
     window.setGeometry(100, 100, 800, 600)
-    daybook_row, _ = _source_row(window, DaybookSourceItem)
-    window.sources_list.setCurrentRow(daybook_row)
+    ledger_row, _ = _source_row(window, LedgerItem)
+    window.sources_list.setCurrentRow(ledger_row)
 
     window._activate_database(str(path_b))
 
@@ -379,7 +379,7 @@ def test_activate_database_saves_outgoing_state(qtbot, tmp_path):
             }
             source = session.get(Settings, _LAST_SOURCE_KEY)
             assert source is not None
-            assert source.value == {"class": "DaybookSourceItem"}
+            assert source.value == {"class": "LedgerItem"}
     finally:
         db_a.dispose()
 

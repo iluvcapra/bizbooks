@@ -348,7 +348,7 @@ def test_ledger_unbalanced_only_filter(ledger_db, qtbot):
     assert table.item(0, LedgerTable.COL_DATE).text() == "2026-03-01"
 
     # The choice persists and a rebuilt view restores it.
-    assert get_setting(ledger_mod._KEY_VIEW)["unbalanced_only"] is True
+    assert get_setting(ledger_mod._KEY_VIEW)["unbalanced_only"] is True  # pyright: ignore[reportOptionalSubscript]
     rebuilt = LedgerItem().detail()
     qtbot.addWidget(rebuilt)
     assert _unbalanced_check(rebuilt).isChecked()

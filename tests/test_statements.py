@@ -27,7 +27,6 @@ from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
 from app.core.types import AccountSide
-from app.sections.daybook import DaybookSourceItem
 from app.sections.statements import StatementsSourceItem
 from app.util import money_item
 from app.views.transaction_table import TransactionTable
@@ -469,38 +468,27 @@ def test_entry_table_column_widths_persist(qtbot, seeded_db):
     assert second.columnWidth(TransactionTable.COL_NAME) == 180
 
 
-def test_view_table_states_are_separate(qtbot, seeded_db):
-    """The Daybook and Statements tables keep their state apart.
+def test_statements_table_state_is_namespace_qualified(qtbot, seeded_db):
+    """The Statements table qualifies its persisted state with its namespace.
 
-    Both views build the same table class; each qualifies its persisted
-    state with its own namespace, so changes in one view don't reach
-    the other.
+    The sort and the column widths are saved under the view's
+    identifier rather than the table class name, so other tables of the
+    same class keep theirs separate.
     """
-    daybook = DaybookSourceItem().detail()
-    qtbot.addWidget(daybook)
-    daybook_table = daybook.findChild(TransactionTable)
-    assert daybook_table is not None
-    daybook_table.horizontalHeader().sectionClicked.emit(TransactionTable.COL_NAME)
-    daybook_table.setColumnWidth(TransactionTable.COL_NAME, 180)
-
     statements = StatementsSourceItem().detail()
     qtbot.addWidget(statements)
-    statements_table = statements.findChild(TransactionTable)
-    assert statements_table is not None
-    statements_table.horizontalHeader().sectionClicked.emit(
-        TransactionTable.COL_AMOUNT
-    )
-    statements_table.setColumnWidth(TransactionTable.COL_NAME, 240)
-
-    assert get_setting("daybook.sort") == {"column": 2, "order": 0}
-    daybook_widths = get_setting("daybook.column_widths")
-    assert daybook_widths is not None
-    assert daybook_widths["widths"][TransactionTable.COL_NAME] == 180
+    table = statements.findChild(TransactionTable)
+    assert table is not None
+    table.horizontalHeader().sectionClicked.emit(TransactionTable.COL_AMOUNT)
+    table.setColumnWidth(TransactionTable.COL_NAME, 240)
 
     assert get_setting("statements.sort") == {"column": 6, "order": 0}
-    statements_widths = get_setting("statements.column_widths")
-    assert statements_widths is not None
-    assert statements_widths["widths"][TransactionTable.COL_NAME] == 240
+    widths = get_setting("statements.column_widths")
+    assert widths is not None
+    assert widths["widths"][TransactionTable.COL_NAME] == 240
+
+    # Nothing was saved under the bare class name.
+    assert get_setting("TransactionTable.sort") is None
 
 
 def test_entry_table_money_item():

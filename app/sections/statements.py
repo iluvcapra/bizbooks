@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.database import default_database, session_scope
-from app.core.fetch import DaybookRow, EntryRow, fetch_accounts, fetch_entries
+from app.core.fetch import EntryRow, fetch_accounts, fetch_entries
 from app.core.mutate import add_balancing_entry
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
@@ -115,7 +115,7 @@ class StatementsSourceItem(SourceItem):
                 )
             )
 
-        def on_balance(entry: DaybookRow | EntryRow, account_id: int) -> None:
+        def on_balance(entry: EntryRow, account_id: int) -> None:
             """Book a balancing leg against the chosen account, then reload."""
             index = account_combo.currentIndex()
             source_name = account_combo.itemText(index) if index >= 0 else None
@@ -128,8 +128,8 @@ class StatementsSourceItem(SourceItem):
             )
             reload_entries()
 
-        # Statements uses the daybook's two-row layout plus the running
-        # Balance column; the sub-row shows each transaction's
+        # Statements uses a two-row layout plus the running Balance
+        # column; the sub-row shows each transaction's
         # counterparty. "Balance With" books a counterpart leg against
         # the account picked in the menu, then refreshes the statement.
         table = TransactionTable(

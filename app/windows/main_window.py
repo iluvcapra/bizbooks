@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
 from app.core.database import initialize
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.daybook import DaybookSourceItem
 from app.sections.ledger import LedgerItem
 from app.sections.statements import StatementsSourceItem
 from app.views.detail_pane import DetailPane
@@ -99,7 +98,6 @@ def prompt_for_database(parent: QWidget | None = None) -> str | None:
 
 _SOURCES = [
     ChartOfAccountsItem(),
-    DaybookSourceItem(),
     LedgerItem(),
     StatementsSourceItem(),
 ]

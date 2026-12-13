@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import date
-from typing import cast
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import (
@@ -22,13 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import (
-    DaybookRow,
-    EntryRow,
-    fetch_accounts,
-    fetch_unbalanced_transactions,
-)
-from app.core.mutate import add_balancing_entry
+from app.core.fetch import EntryRow, fetch_accounts
 from app.core.types import Amount
 from app.util import (
     GRIDLINE_COLOR,
@@ -42,14 +35,13 @@ from app.views.table_state import TableStateMixin
 
 
 class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget):
-    """Sortable table of entries, shared by the Daybook and Statements views.
+    """Sortable table of entries for the Statements view.
 
     Each entry occupies two rows: the main row carries the date, name,
     memo, and amount; the row beneath shows context spanning the name
-    and memo columns. The daybook shows the entry's own account there;
-    statements show the transaction's counterparty. An optional Balance
-    column tracks the running balance. Sorting is manual so the two rows
-    of an entry always move together.
+    and memo columns — the transaction's counterparty. An optional
+    Balance column tracks the running balance. Sorting is manual so the
+    two rows of an entry always move together.
     """
 
     COL_DATE = 0
@@ -68,7 +60,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         show_balance: bool = False,
         two_row_entries: bool = True,
         balance_with_accounts: bool = True,
-        on_balance: Callable[[DaybookRow | EntryRow, int], None] | None = None,
+        on_balance: Callable[[EntryRow, int], None] | None = None,
         identifier: str | None = None,
     ) -> None:
         super().__init__(parent)
@@ -115,7 +107,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         header.sectionClicked.connect(self._on_section_clicked)
         self._header = header
 
-        self._rows: list[DaybookRow | EntryRow] = []
+        self._rows: list[EntryRow] = []
         self._sort_column = self.COL_DATE
         self._sort_ascending = True
         header.setSortIndicatorShown(True)
@@ -144,18 +136,18 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         self._sort_ascending = order == Qt.SortOrder.AscendingOrder
         self._header.setSortIndicator(column, order)
 
-    def load_entries(self, rows: Sequence[DaybookRow | EntryRow]) -> None:
+    def load_entries(self, rows: Sequence[EntryRow]) -> None:
         self._rows = list(rows)
         self._refresh_attachment_ids()
         self._repaint()
 
-    def selected_entries(self) -> list[DaybookRow | EntryRow]:
+    def selected_entries(self) -> list[EntryRow]:
         """The entries whose main row is currently selected, in display order."""
-        entries: list[DaybookRow | EntryRow] = []
+        entries: list[EntryRow] = []
         seen: set[int] = set()
         for item in self.selectedItems():
             entry = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(entry, (DaybookRow, EntryRow)) and id(entry) not in seen:
+            if isinstance(entry, EntryRow) and id(entry) not in seen:
                 seen.add(id(entry))
                 entries.append(entry)
         return entries
@@ -185,7 +177,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         menu = self._context_menu_for(entry)
         menu.exec(self.viewport().mapToGlobal(pos))
 
-    def _entry_at(self, pos: QPoint) -> DaybookRow | EntryRow | None:
+    def _entry_at(self, pos: QPoint) -> EntryRow | None:
         """The entry under a viewport position, or None if there is none."""
         row = self.rowAt(pos.y())
         if row < 0:
@@ -197,15 +189,15 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         if item is None:
             return None
         entry = item.data(Qt.ItemDataRole.UserRole)
-        return entry if isinstance(entry, (DaybookRow, EntryRow)) else None
+        return entry if isinstance(entry, EntryRow) else None
 
-    def _context_menu_for(self, entry: DaybookRow | EntryRow) -> QMenu:
+    def _context_menu_for(self, entry: EntryRow) -> QMenu:
         """Build the context menu offered for one entry."""
         menu = QMenu(self)
         # "Balance With" books a counterpart leg for an unbalanced
-        # transaction. The daybook handles it itself; other views can
-        # supply on_balance to book the leg and refresh their own rows.
-        if self._balance_with_accounts:
+        # transaction; the host supplies on_balance to book the leg and
+        # refresh its own rows, so the menu only appears when it can.
+        if self._balance_with_accounts and self._on_balance is not None:
             # Balance applies to the whole selection; a right-click on
             # an unselected entry falls back to that entry alone.
             selected = self.selected_entries()
@@ -223,41 +215,30 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         return menu
 
     def _balance_transactions_with(
-        self, entries: Sequence[DaybookRow | EntryRow], account_id: int
+        self, entries: Sequence[EntryRow], account_id: int
     ) -> None:
-        """Book a balancing entry against *account_id* for each entry, then refresh."""
+        """Hand each selected transaction to the host's on_balance handler.
+
+        The handler books the balancing leg and refreshes its own rows;
+        the table itself holds no booking logic.
+        """
         # Act on each transaction once. Several selected entries can
         # share a transaction; keeping only the first means the
         # balanced-replacement runs once, instead of a later keep-id
         # pointing at an entry an earlier pass already removed.
         seen: set[int] = set()
-        targets: list[DaybookRow | EntryRow] = []
+        targets: list[EntryRow] = []
         for entry in entries:
             if entry.transaction_id not in seen:
                 seen.add(entry.transaction_id)
                 targets.append(entry)
 
-        if self._on_balance is not None:
-            for entry in targets:
-                self._on_balance(entry, account_id)
+        if self._on_balance is None:
             return
-        # The daybook default: the entry's own account names the flow in
-        # the memo, and the table refreshes with the unbalanced entries.
         for entry in targets:
-            source_name = entry.account_name if isinstance(entry, DaybookRow) else None
-            add_balancing_entry(
-                entry.transaction_id,
-                account_id,
-                entry.entry_id,
-                name=entry.name,
-                source_account_name=source_name,
-            )
-        # Reset the selection so it doesn't linger on rows that now
-        # hold different entries after the reload.
-        self.clearSelection()
-        self.load_entries(fetch_unbalanced_transactions())
+            self._on_balance(entry, account_id)
 
-    def _sort_key(self, row: DaybookRow | EntryRow) -> date | Amount | str:
+    def _sort_key(self, row: EntryRow) -> date | Amount | str:
         if self._sort_column == self.COL_DATE:
             return row.date
         if self._sort_column == self.COL_AMOUNT:
@@ -306,7 +287,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
                 self._fill_account_sub_row(main + 1, row)
                 if show_totals:
                     self.setItem(
-                        main, self.COL_BALANCE, money_item(cast(EntryRow, row).balance)
+                        main, self.COL_BALANCE, money_item(row.balance)
                     )
         else:
             self.setRowCount(len(rows))
@@ -314,11 +295,11 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
                 self._fill_main_row(i, row)
                 if show_totals:
                     self.setItem(
-                        i, self.COL_BALANCE, money_item(cast(EntryRow, row).balance)
+                        i, self.COL_BALANCE, money_item(row.balance)
                     )
         self.setColumnWidth(self.COL_REF, self.sizeHintForColumn(self.COL_DATE))
 
-    def _fill_main_row(self, row_index: int, entry: DaybookRow | EntryRow) -> None:
+    def _fill_main_row(self, row_index: int, entry: EntryRow) -> None:
         """Populate the date/ref/name/memo/attachment/status/amount cells."""
         main_items = (
             QTableWidgetItem(entry.date.isoformat()),
@@ -340,13 +321,11 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
             )
             self.setItem(row_index, column, item)
 
-    def _fill_account_sub_row(
-        self, row_index: int, entry: DaybookRow | EntryRow
-    ) -> None:
+    def _fill_account_sub_row(self, row_index: int, entry: EntryRow) -> None:
         """Populate the sub-row beneath an entry.
 
-        The daybook shows the entry's own account; statements show the
-        transaction's counterparty (or "(Split)"/"(None)").
+        The sub-row shows the transaction's counterparty (or
+        "(Split)"/"(None)").
         """
         text, tooltip = self._sub_row_content(entry)
         sub_item = QTableWidgetItem(text)
@@ -376,12 +355,8 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
             placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
             self.setItem(row_index, column, placeholder)
 
-    def _sub_row_content(
-        self, entry: DaybookRow | EntryRow
-    ) -> tuple[str, str | None]:
+    def _sub_row_content(self, entry: EntryRow) -> tuple[str, str | None]:
         """The sub-row's text and tooltip for one entry."""
-        if isinstance(entry, DaybookRow):
-            return entry.account_name, entry.account_full_name
         return entry.counterparty_display, entry.counterparty_tooltip
 
     def paintEvent(self, event: QPaintEvent) -> None:

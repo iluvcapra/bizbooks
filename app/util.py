@@ -115,8 +115,8 @@ class StatusToggleMixin:
         """Toggle the status of the entry whose status cell was clicked.
 
         Clicking alternates " " and "C"; an "R" (reconciled) entry is
-        left unchanged. Cells that carry no entry — such as the daybook's
-        sub-row placeholders — are ignored.
+        left unchanged. Cells that carry no entry — such as the entry
+        table's sub-row placeholders — are ignored.
         """
         if column != self.COL_STATUS:
             return

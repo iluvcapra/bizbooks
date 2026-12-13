@@ -33,11 +33,11 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
     """All entries belonging to unbalanced transactions, oldest first.
 
     Every entry belongs to a transaction; the ones whose transaction is
-    not yet balanced (per Transaction.is_balanced) are the daybook's raw
-    material, awaiting counterpart entries. Each row carries the id of
-    its transaction plus its account's name and side, so the view can
-    act on the transaction, show where the entry came from, and
-    interpret its amount's sign.
+    not yet balanced (per Transaction.is_balanced) are awaiting
+    counterpart entries. Each row carries the id of its transaction
+    plus its account's name and side, so a caller can act on the
+    transaction, show where the entry came from, and interpret its
+    amount's sign.
     """
     # The balance check rides on a transaction-id subquery: putting
     # ~Transaction.is_balanced directly in the WHERE below would collide
