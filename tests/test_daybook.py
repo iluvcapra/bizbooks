@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtGui import QPaintEvent
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog, QHeaderView, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
@@ -372,6 +372,28 @@ def test_daybook_detail_split_button(qtbot, daybook_db, monkeypatch):
     split_button.click()
     assert opened["entries"] == selected
     assert opened.get("executed")
+
+
+def test_daybook_table_name_is_resizable(qtbot, daybook_db):
+    """The daybook's Name column is user-resizable.
+
+    Name is Interactive so the user can drag it; Memo stretches to make
+    up the difference so the table fills the viewport.
+    """
+    container = DaybookSourceItem().detail()
+    qtbot.addWidget(container)
+
+    table = container.findChild(TransactionTable)
+    assert table is not None
+    header = table.horizontalHeader()
+    assert (
+        header.sectionResizeMode(TransactionTable.COL_NAME)
+        == QHeaderView.ResizeMode.Interactive
+    )
+    assert (
+        header.sectionResizeMode(TransactionTable.COL_MEMO)
+        == QHeaderView.ResizeMode.Stretch
+    )
 
 
 def _split_button(container):

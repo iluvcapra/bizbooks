@@ -31,7 +31,7 @@ class DaybookSourceItem(SourceItem):
         container = QWidget()
         layout = QVBoxLayout(container)
 
-        table = TransactionTable()
+        table = TransactionTable(state_namespace="daybook")
         layout.addWidget(table)
 
         post_button = QPushButton("Split...")

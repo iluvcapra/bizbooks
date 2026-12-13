@@ -38,9 +38,10 @@ from app.util import (
     money_item,
     status_item,
 )
+from app.views.table_state import TableStateMixin
 
 
-class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
+class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget):
     """Sortable table of entries, shared by the Daybook and Statements views.
 
     Each entry occupies two rows: the main row carries the date, name,
@@ -68,12 +69,16 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         two_row_entries: bool = True,
         balance_with_accounts: bool = True,
         on_balance: Callable[[DaybookRow | EntryRow, int], None] | None = None,
+        state_namespace: str | None = None,
     ) -> None:
         super().__init__(parent)
         self._show_balance = show_balance
         self._two_row_entries = two_row_entries
         self._balance_with_accounts = balance_with_accounts
         self._on_balance = on_balance
+        # Qualifies the persisted state so views sharing this table
+        # class keep theirs separate (see TableStateMixin).
+        self._state_namespace = state_namespace
         self.setColumnCount(8 if show_balance else 7)
         labels = ["Date", "Ref", "Name", "Memo", "📎", "C", "Amount"]
         if show_balance:
@@ -96,8 +101,11 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
-        for column in (self.COL_NAME, self.COL_MEMO):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        # Name is user-resizable; its width is saved on change (see
+        # _on_width_section_resized). Memo stretches to make up the
+        # difference, so the table always fills the viewport.
+        header.setSectionResizeMode(self.COL_NAME, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(self.COL_MEMO, QHeaderView.ResizeMode.Stretch)
         # Ref is fixed and tracks the Date column's width.
         header.setSectionResizeMode(self.COL_REF, QHeaderView.ResizeMode.Fixed)
         # Status is a narrow fixed column.
@@ -117,6 +125,24 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         self.customContextMenuRequested.connect(self._show_context_menu)
         self.cellClicked.connect(self._on_cell_clicked)
         self.cellClicked.connect(self._on_attachment_cell_clicked)
+
+        # Restore the persisted state before wiring the saves, so the
+        # fresh initial values don't clobber the saved ones (see
+        # TableStateMixin).
+        self._restore_table_state()
+        self._header.sortIndicatorChanged.connect(self._save_sort)
+        self._header.sectionResized.connect(self._on_width_section_resized)
+
+    def _restore_sort(self, column: int, order: Qt.SortOrder) -> None:
+        """Apply the saved sort to the table's own row ordering.
+
+        Native sorting is off and _repaint orders the rows itself, so
+        the saved column and order go to _sort_column / _sort_ascending
+        and the header indicator.
+        """
+        self._sort_column = column
+        self._sort_ascending = order == Qt.SortOrder.AscendingOrder
+        self._header.setSortIndicator(column, order)
 
     def load_entries(self, rows: Sequence[DaybookRow | EntryRow]) -> None:
         self._rows = list(rows)
@@ -227,6 +253,18 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         """Keep the Ref column as wide as the Date column."""
         if logical == self.COL_DATE:
             self.setColumnWidth(self.COL_REF, new_size)
+
+    def _on_width_section_resized(
+        self, logical: int, old_size: int, new_size: int
+    ) -> None:
+        """Save widths when the user-resizable column changes.
+
+        Name is the resizable column; the others resize programmatically
+        — Memo stretches to fit the viewport, Ref tracks the Date
+        column's content width — so their changes don't save.
+        """
+        if logical == self.COL_NAME:
+            self._save_column_widths()
 
     def _repaint(self) -> None:
         rows = sorted(self._rows, key=self._sort_key, reverse=not self._sort_ascending)

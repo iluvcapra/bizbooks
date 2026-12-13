@@ -26,6 +26,7 @@ from app.core.database import default_database
 from app.core.fetch import DaybookRow, fetch_accounts
 from app.core.mutate import SplitLeg, add_split_entries
 from app.core.types import AccountSide, Debit
+from app.views.table_state import TableStateMixin
 from app.windows.ui_state import UiStateMixin
 
 
@@ -95,6 +96,35 @@ def _money_cell(text: str) -> QTableWidgetItem:
     return item
 
 
+class _SplitTable(TableStateMixin, QTableWidget):
+    """The dialog's entry table, persisting its sort and column widths.
+
+    Name is user-resizable; a change to it is a settled moment to save
+    widths (Memo stretches to fit the viewport). The table has no
+    user-driven sort yet, so the sort wiring stays dormant until it
+    gains one.
+    """
+
+    def __init__(
+        self, rows: int, columns: int, parent: QWidget | None = None
+    ) -> None:
+        super().__init__(rows, columns, parent)
+        self._restore_table_state()
+        self.horizontalHeader().sortIndicatorChanged.connect(self._save_sort)
+        self.horizontalHeader().sectionResized.connect(self._on_width_section_resized)
+
+    def _on_width_section_resized(
+        self, logical: int, old_size: int, new_size: int
+    ) -> None:
+        """Save widths when the user-resizable column changes.
+
+        Name is the resizable column; Memo stretches to fit the
+        viewport, so its programmatic changes don't save.
+        """
+        if logical == _NAME_COLUMN:
+            self._save_column_widths()
+
+
 class SplitDialog(UiStateMixin, QDialog):
     """Modal dialog listing the daybook entries selected for posting."""
 
@@ -110,7 +140,7 @@ class SplitDialog(UiStateMixin, QDialog):
         self._repainting = False
 
         layout = QVBoxLayout(self)
-        table = QTableWidget(len(self._entries), _COLUMN_COUNT, self)
+        table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
             ["Date", "Ref", "Account", "Name", "Memo", "Debit", "Credit"]
         )
@@ -134,8 +164,11 @@ class SplitDialog(UiStateMixin, QDialog):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
-        for column in (_NAME_COLUMN, _MEMO_COLUMN):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        # Name is user-resizable; its width is saved on change (see
+        # _SplitTable._on_width_section_resized). Memo stretches to
+        # make up the difference, so the table fills the viewport.
+        header.setSectionResizeMode(_NAME_COLUMN, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(_MEMO_COLUMN, QHeaderView.ResizeMode.Stretch)
 
         layout.addWidget(table)
 

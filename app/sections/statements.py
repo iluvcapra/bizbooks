@@ -168,7 +168,11 @@ class StatementsSourceItem(SourceItem):
         # Balance column; the sub-row shows each transaction's
         # counterparty. "Balance With" books a counterpart leg against
         # the account picked in the menu, then refreshes the statement.
-        table = TransactionTable(show_balance=True, on_balance=on_balance)
+        table = TransactionTable(
+            show_balance=True,
+            on_balance=on_balance,
+            state_namespace="statements",
+        )
         layout.addWidget(table, 1)
 
         import_button = QPushButton("Import...")

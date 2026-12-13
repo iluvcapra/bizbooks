@@ -675,3 +675,16 @@ def test_dialog_without_database_skips_persistence(qtbot):
     # touches no database and must not raise.
     dialog = _dialog(qtbot, [_entry(Decimal("100.00"))])
     dialog.accept()
+
+
+def test_dialog_table_column_widths_persist(qtbot, tmp_path):
+    """A resizable column's width survives into the next dialog."""
+    initialize(tmp_path / "test.books")
+    entries = [_entry(Decimal("100.00"))]
+
+    first = _dialog(qtbot, entries)
+    # Column 3 is Name, one of the dialog table's resizable columns.
+    first._table.setColumnWidth(3, 150)
+
+    second = _dialog(qtbot, entries)
+    assert second._table.columnWidth(3) == 150

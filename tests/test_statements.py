@@ -27,6 +27,7 @@ from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
 from app.core.types import AccountSide
+from app.sections.daybook import DaybookSourceItem
 from app.sections.statements import StatementsSourceItem
 from app.util import money_item
 from app.views.transaction_table import TransactionTable
@@ -428,6 +429,78 @@ def test_entry_table_sort_keys(qtbot, seeded_db):
     # Memo: the empty memo sorts before the populated ones.
     header.sectionClicked.emit(TransactionTable.COL_MEMO)
     assert table.item(0, TransactionTable.COL_MEMO).text() == ""
+
+
+def test_entry_table_sort_persists(qtbot, seeded_db):
+    """A header sort survives into the next table built on the document."""
+    cash_id = _account_id(seeded_db, "Cash")
+    first = _statements_table()
+    qtbot.addWidget(first)
+    first.load_entries(fetch_entries(cash_id))
+
+    # Sort by amount; the sort is saved under the table's class name.
+    first.horizontalHeader().sectionClicked.emit(TransactionTable.COL_AMOUNT)
+    assert get_setting("TransactionTable.sort") == {"column": 6, "order": 0}
+
+    # A fresh table restores it: the first row is the lowest amount.
+    second = _statements_table()
+    qtbot.addWidget(second)
+    second.load_entries(fetch_entries(cash_id))
+    assert second.item(0, TransactionTable.COL_AMOUNT).text() == "-1,200.00"
+
+
+def test_entry_table_column_widths_persist(qtbot, seeded_db):
+    """A user-resizable column's width survives into the next table."""
+    cash_id = _account_id(seeded_db, "Cash")
+    first = _statements_table()
+    qtbot.addWidget(first)
+    first.load_entries(fetch_entries(cash_id))
+
+    # Resizing the Name column is saved under the table's class name.
+    first.setColumnWidth(TransactionTable.COL_NAME, 180)
+    saved = get_setting("TransactionTable.column_widths")
+    assert saved is not None
+    assert saved["widths"][TransactionTable.COL_NAME] == 180
+
+    # A fresh table restores it.
+    second = _statements_table()
+    qtbot.addWidget(second)
+    second.load_entries(fetch_entries(cash_id))
+    assert second.columnWidth(TransactionTable.COL_NAME) == 180
+
+
+def test_view_table_states_are_separate(qtbot, seeded_db):
+    """The Daybook and Statements tables keep their state apart.
+
+    Both views build the same table class; each qualifies its persisted
+    state with its own namespace, so changes in one view don't reach
+    the other.
+    """
+    daybook = DaybookSourceItem().detail()
+    qtbot.addWidget(daybook)
+    daybook_table = daybook.findChild(TransactionTable)
+    assert daybook_table is not None
+    daybook_table.horizontalHeader().sectionClicked.emit(TransactionTable.COL_NAME)
+    daybook_table.setColumnWidth(TransactionTable.COL_NAME, 180)
+
+    statements = StatementsSourceItem().detail()
+    qtbot.addWidget(statements)
+    statements_table = statements.findChild(TransactionTable)
+    assert statements_table is not None
+    statements_table.horizontalHeader().sectionClicked.emit(
+        TransactionTable.COL_AMOUNT
+    )
+    statements_table.setColumnWidth(TransactionTable.COL_NAME, 240)
+
+    assert get_setting("daybook.sort") == {"column": 2, "order": 0}
+    daybook_widths = get_setting("daybook.column_widths")
+    assert daybook_widths is not None
+    assert daybook_widths["widths"][TransactionTable.COL_NAME] == 180
+
+    assert get_setting("statements.sort") == {"column": 6, "order": 0}
+    statements_widths = get_setting("statements.column_widths")
+    assert statements_widths is not None
+    assert statements_widths["widths"][TransactionTable.COL_NAME] == 240
 
 
 def test_entry_table_money_item():
