@@ -103,24 +103,26 @@ def add_balancing_entry(
         amount: Amount = (
             -imbalance if account.side == AccountSide.DEBIT else imbalance
         )
-        # A net-debit transaction (positive imbalance) needs a credit
-        # leg, a net-credit one a debit leg; the memo names the account
-        # being balanced against, not the one receiving the new leg.
-        direction = "To" if imbalance < 0 else "From"
-        memo = (
-            f"{direction} {source_account_name}"
-            if source_account_name is not None
-            else None
-        )
-        session.add(
-            Entry(
-                amount=amount,
-                name=name,
-                memo=memo,
-                account=account,
-                transaction=txn,
+
+        if imbalance != 0:      
+            # A net-debit transaction (positive imbalance) needs a credit
+            # leg, a net-credit one a debit leg; the memo names the account
+            # being balanced against, not the one receiving the new leg.
+            direction = "To" if imbalance < 0 else "From"
+            memo = (
+                f"{direction} {source_account_name}"
+                if source_account_name is not None
+                else None
             )
-        )
+            session.add(
+                Entry(
+                    amount=amount,
+                    name=name,
+                    memo=memo,
+                    account=account,
+                    transaction=txn,
+                )
+            )
     return amount
 
 
