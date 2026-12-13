@@ -164,8 +164,9 @@ def test_dialog_status_column(qtbot, split_db):
 def test_dialog_empty_selection(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [])
     assert dialog._table.rowCount() == 0
-    # Zero totals balance, but there is nothing to post.
-    assert not dialog._post_button.isEnabled()
+    # Saving is unconditional: the button stays live even with nothing
+    # in the table.
+    assert dialog._post_button.isEnabled()
 
 
 # --- Totals ---
@@ -202,18 +203,17 @@ def test_dialog_debit_side_negative_counts_as_credit(qtbot, split_db):
     assert dialog._post_button.isEnabled()
 
 
-def test_dialog_unbalanced_totals_disable_post(qtbot, split_db):
+def test_dialog_unbalanced_totals_keep_post_enabled(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     assert "red" in dialog._debits_label.text()
     assert "100.00" in dialog._debits_label.text()
     assert "red" in dialog._credits_label.text()
     assert "0.00" in dialog._credits_label.text()
-    # Edits alone save whatever the totals are...
+    # Saving is unconditional: the totals only inform.
     assert dialog._post_button.isEnabled()
-    # ...but a leg that doesn't balance disables posting.
     _button(dialog, "Add Split...").click()
-    dialog._table.item(1, 6).setText("50.00")
-    assert not dialog._post_button.isEnabled()
+    dialog._table.item(1, 7).setText("50.00")
+    assert dialog._post_button.isEnabled()
 
 
 # --- Adding split rows ---
@@ -305,15 +305,14 @@ def test_added_amount_edits_update_totals(qtbot, split_db):
     assert table.item(1, 7).text() == "100.00"
     assert "green" in dialog._debits_label.text()
 
-    # Editing off the balance turns the totals red and disables posting.
+    # Editing off the balance turns the totals red; saving stays live.
     table.item(1, 7).setText("50.00")
     assert "red" in dialog._debits_label.text()
-    assert not dialog._post_button.isEnabled()
+    assert dialog._post_button.isEnabled()
 
-    # Back to the balancing amount restores it.
+    # Back to the balancing amount restores the green totals.
     table.item(1, 7).setText("100.00")
     assert "green" in dialog._debits_label.text()
-    assert dialog._post_button.isEnabled()
 
 
 def test_text_edits_reach_the_leg(qtbot, split_db):
@@ -481,7 +480,7 @@ def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
     updates = _record_entry_updates(monkeypatch)
     calls = _record_posts(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     # Edits alone save without booking any leg.
@@ -680,7 +679,7 @@ def test_post_split_books_added_legs(qtbot, split_db, monkeypatch):
     dialog._account_menu(0).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     txn_id, legs = calls[0]
@@ -709,7 +708,7 @@ def test_post_split_carries_leg_text_fields(qtbot, split_db, monkeypatch):
     dialog._account_menu(0).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
     assert calls[0][1] == [
         SplitLeg(
@@ -722,36 +721,34 @@ def test_post_split_carries_leg_text_fields(qtbot, split_db, monkeypatch):
     ]
 
 
-def test_post_split_requires_a_leg(qtbot, split_db, monkeypatch):
-    dialog = _dialog(
-        qtbot,
-        split_db,
-        [
-            _Leg("Cash", Decimal("100.00")),
-            _Leg("Sales Revenue", Decimal("100.00")),
-        ],
-    )
+def test_post_split_without_changes_dismisses(qtbot, split_db, monkeypatch):
+    """Saving with no changes dismisses without touching the database."""
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     messages = _record_messages(monkeypatch)
     calls = _record_posts(monkeypatch)
+    updates = _record_entry_updates(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
+    assert dialog.result() == QDialog.DialogCode.Accepted
     assert calls == []
-    assert messages[0][0] == "warning"
-    assert "split row" in messages[0][1]
+    assert updates == []
+    assert messages == []
 
 
-def test_post_split_requires_entries(qtbot, split_db, monkeypatch):
+def test_post_split_books_legs_on_empty_transaction(qtbot, split_db, monkeypatch):
+    """A transaction with no entries accepts its first legs."""
+    _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [])
     _button(dialog, "Add Split...").click()
-    messages = _record_messages(monkeypatch)
+    dialog._table.item(0, 6).setText("100.00")
+    dialog._account_menu(0).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
-    assert calls == []
-    assert messages[0][0] == "warning"
-    assert "no entries" in messages[0][1]
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert len(calls) == 1
 
 
 def test_post_split_requires_an_account_on_every_leg(qtbot, split_db, monkeypatch):
@@ -761,7 +758,7 @@ def test_post_split_requires_an_account_on_every_leg(qtbot, split_db, monkeypatc
     messages = _record_messages(monkeypatch)
     calls = _record_posts(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
     assert calls == []
     assert messages[0][0] == "warning"
@@ -781,7 +778,7 @@ def test_post_split_reports_failure(qtbot, split_db, monkeypatch):
 
     monkeypatch.setattr("app.windows.split_dialog.add_split_entries", boom)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
     assert messages[0][0] == "critical"
     assert dialog.result() != QDialog.DialogCode.Accepted
@@ -792,13 +789,10 @@ def test_post_split_without_database_warns(qtbot, monkeypatch):
     # dialog opens with no legs and posting warns about the database.
     dialog = SplitDialog(1)
     qtbot.addWidget(dialog)
-    # An added leg enables the post button so the click reaches the
-    # database check.
-    _button(dialog, "Add Split...").click()
     messages = _record_messages(monkeypatch)
     calls = _record_posts(monkeypatch)
 
-    _button(dialog, "Save Transaction...").click()
+    _button(dialog, "Save Transaction").click()
 
     assert calls == []
     assert messages == [("warning", "No database is open.")]

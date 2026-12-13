@@ -344,13 +344,8 @@ class SplitDialog(UiStateMixin, QDialog):
             f"Credits: <b><span style='color: {color}'>"
             f"{total_credits:,.2f}</span></b>"
         )
-        # Nothing to post until the table holds at least one entry.
-        # Adding legs changes the transaction's balance, so the totals
-        # must balance; edits alone save whatever the totals are.
-        self._post_button.setEnabled(
-            bool(self._entries or self._added_legs)
-            and (balanced or not self._added_legs)
-        )
+        # Saving is unconditional: the save button stays live whatever
+        # the totals say; the labels only inform.
 
     def _balance_amount(self) -> Debit:
         """The ledger-scale amount that would balance the table now."""
@@ -424,17 +419,14 @@ class SplitDialog(UiStateMixin, QDialog):
             self._set_cell_text(item, leg.account_name)
 
     def _post_split(self) -> None:
-        """Book the added legs onto the selected transaction."""
+        """Save the transaction's edits and book the added legs.
+
+        Saving is unconditional: with no changes the dialog simply
+        dismisses. Only an open database is required, and every added
+        leg must carry an account.
+        """
         if default_database() is None:
             QMessageBox.warning(self, "Post Split", "No database is open.")
-            return
-        if not self._entries:
-            QMessageBox.warning(
-                self,
-                "Post Split",
-                "This transaction has no entries: the posted legs join "
-                "their transaction.",
-            )
             return
         # Only rows that changed since the fetch become updates.
         updates = [
@@ -448,11 +440,6 @@ class SplitDialog(UiStateMixin, QDialog):
             for entry, original in zip(self._entries, self._fetched)
             if entry != original
         ]
-        if not self._added_legs and not updates:
-            QMessageBox.warning(
-                self, "Post Split", "Add at least one split row before posting."
-            )
-            return
         legs: list[SplitLeg] = []
         for leg in self._added_legs:
             if leg.account_id is None:
