@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 from app.core.database import default_database
 from app.core.fetch import DaybookRow, fetch_accounts
 from app.core.mutate import SplitLeg, add_split_entries
-from app.core.types import AccountSide
+from app.core.types import AccountSide, Debit
 
 
 @dataclass
@@ -42,7 +42,7 @@ class _SplitLeg:
     account_name: str = ""
     name: str = ""
     memo: str = ""
-    amount: Decimal = Decimal(0)
+    amount: Debit = Decimal(0)
     account_id: int | None = None
 
 
@@ -71,7 +71,7 @@ def _readonly(item: QTableWidgetItem) -> QTableWidgetItem:
     return item
 
 
-def _money_pair(amount: Decimal) -> tuple[str, str]:
+def _money_pair(amount: Debit) -> tuple[str, str]:
     """Split a ledger-scale amount into (debit, credit) display strings.
 
     Debits show positive, credits their magnitude; a zero amount shows
@@ -234,7 +234,7 @@ class SplitDialog(QDialog):
         finally:
             self._repainting = False
 
-    def _ledger_amounts(self) -> list[Decimal]:
+    def _ledger_amounts(self) -> list[Debit]:
         """Every row's amount on the debit-positive ledger scale."""
         amounts = [
             entry.amount if entry.side == AccountSide.DEBIT else -entry.amount
@@ -268,7 +268,7 @@ class SplitDialog(QDialog):
             bool(self._entries or self._added_legs) and balanced
         )
 
-    def _balance_amount(self) -> Decimal:
+    def _balance_amount(self) -> Debit:
         """The ledger-scale amount that would balance the table now."""
         amount = -sum(self._ledger_amounts(), Decimal(0))
         # Negating a zero sum would yield a negative zero, which renders

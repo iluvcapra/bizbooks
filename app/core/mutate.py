@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import AccountSide, EntryStatus
+from app.core.types import AccountSide, Amount, Debit, EntryStatus
 
 
 class SplitLeg(NamedTuple):
@@ -20,7 +20,7 @@ class SplitLeg(NamedTuple):
     """
 
     account_id: int
-    amount: Decimal
+    amount: Debit
     name: str | None = None
     memo: str | None = None
     reference: str | None = None
@@ -31,7 +31,7 @@ def add_balancing_entry(
     account_id: int,
     name: str | None = None,
     source_account_name: str | None = None,
-) -> Decimal:
+) -> Amount:
     """Book a new entry that makes *transaction_id* balanced.
 
     The entry is attached to *account_id* and optionally carries *name*,
@@ -52,7 +52,7 @@ def add_balancing_entry(
         if account is None:
             raise ValueError(f"Account {account_id!r} was not found")
         # Current imbalance on the debit-positive scale.
-        imbalance = sum(
+        imbalance: Debit = sum(
             (
                 entry.amount
                 if entry.account.side == AccountSide.DEBIT
@@ -63,7 +63,9 @@ def add_balancing_entry(
         )
         # The new leg must contribute -imbalance; credit-side accounts
         # store the opposite sign, so the raw amount flips with the side.
-        amount = -imbalance if account.side == AccountSide.DEBIT else imbalance
+        amount: Amount = (
+            -imbalance if account.side == AccountSide.DEBIT else imbalance
+        )
         # A net-debit transaction (positive imbalance) needs a credit
         # leg, a net-credit one a debit leg; the memo names the account
         # being balanced against, not the one receiving the new leg.
@@ -104,7 +106,7 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
             # The stored amount must contribute leg.amount on the
             # debit-positive scale; credit-side accounts store the
             # opposite sign.
-            amount = (
+            amount: Amount = (
                 leg.amount
                 if account.side == AccountSide.DEBIT
                 else -leg.amount

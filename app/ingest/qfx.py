@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import EntryStatus
+from app.core.types import Amount, EntryStatus
 from app.ingest.result import ImportResult
 
 
@@ -19,7 +19,7 @@ class QfxTransaction(NamedTuple):
     """One transaction parsed from a QFX file."""
 
     date: date
-    amount: Decimal
+    amount: Amount
     name: str | None
     memo: str | None
     fitid: str | None

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import date
-from decimal import Decimal
 from typing import cast
 
 from PySide6.QtCore import QPoint, Qt
@@ -30,6 +29,7 @@ from app.core.fetch import (
     fetch_unbalanced_transactions,
 )
 from app.core.mutate import add_balancing_entry
+from app.core.types import Amount
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
@@ -210,7 +210,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, QTableWidget):
         )
         self.load_entries(fetch_unbalanced_transactions())
 
-    def _sort_key(self, row: DaybookRow | EntryRow) -> date | Decimal | str:
+    def _sort_key(self, row: DaybookRow | EntryRow) -> date | Amount | str:
         if self._sort_column == self.COL_DATE:
             return row.date
         if self._sort_column == self.COL_AMOUNT:

@@ -513,7 +513,9 @@ def test_add_split_entries_keeps_debit_side_signs(tmp_path):
         ).one()
         # Debit-side account: the stored amount keeps its sign.
         assert leg.amount == Decimal("1200.00")
-        assert session.get(Transaction, txn_id).is_balanced
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert txn.is_balanced
 
 
 def test_add_split_entries_rejects_unknown_ids(tmp_path):

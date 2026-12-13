@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from decimal import Decimal
 from typing import NamedTuple
 
 from sqlalchemy import String, column, select, table
 
 from app.core.database import session_scope
 from app.core.schema import Account
-from app.core.types import AccountSide
+from app.core.types import AccountSide, Amount
 
 
 class AccountRow(NamedTuple):
@@ -18,7 +17,7 @@ class AccountRow(NamedTuple):
     full_name: str
     side: AccountSide
     parent_id: int | None
-    balance: Decimal
+    balance: Amount
 
 
 def fetch_accounts() -> list[tuple[int, str]]:

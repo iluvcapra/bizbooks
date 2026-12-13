@@ -9,12 +9,12 @@ from PySide6.QtWidgets import QDialog, QPushButton
 
 from app.core.fetch import DaybookRow
 from app.core.mutate import SplitLeg
-from app.core.types import AccountSide, EntryStatus
+from app.core.types import AccountSide, Amount, EntryStatus
 from app.windows.split_dialog import SplitDialog
 
 
 def _entry(
-    amount: Decimal, side: AccountSide = AccountSide.DEBIT, **overrides
+    amount: Amount, side: AccountSide = AccountSide.DEBIT, **overrides
 ) -> DaybookRow:
     """A DaybookRow with sensible defaults; overrides replace any field."""
     fields = {

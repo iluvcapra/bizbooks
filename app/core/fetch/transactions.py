@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -9,7 +8,7 @@ from sqlalchemy import select
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
 from app.core.schema import Account, Attachment, Entry, Transaction
-from app.core.types import AccountSide, EntryStatus
+from app.core.types import AccountSide, Amount, EntryStatus
 
 
 class DaybookRow(NamedTuple):
@@ -27,7 +26,7 @@ class DaybookRow(NamedTuple):
     reference: str | None
     fitid: str | None
     status: EntryStatus
-    amount: Decimal
+    amount: Amount
 
 
 def fetch_unbalanced_transactions() -> list[DaybookRow]:

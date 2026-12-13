@@ -8,6 +8,12 @@ from sqlalchemy import Integer
 from sqlalchemy.engine import Dialect
 from sqlalchemy.types import LargeBinary, TypeDecorator
 
+# A `Debit` is a money quantity where the sign indicates wether it is a debit (positive) or credit (negative)
+type Debit = Decimal
+
+# An `Amount` is a money quantity where the sign indicates it's effect on the natural balance of the associated account
+type Amount = Decimal
+
 
 class AccountSide(Enum):
     """Which side of the ledger an account's natural balance sits on."""
@@ -31,9 +37,9 @@ class EntryStatus(StrEnum):
 
 
 class Cents(TypeDecorator):
-    """Stores Decimal amounts as integer hundredths of the base unit.
+    """Stores Amount values as integer hundredths of the base unit.
 
-    Application code sees and sets Decimal values (e.g., ``Decimal("12.50")``);
+    Application code sees and sets Amount values (e.g., ``Decimal("12.50")``);
     the database stores the equivalent integer count of hundredths
     (e.g., ``1250``), avoiding floating-point storage entirely.
     """
@@ -41,16 +47,14 @@ class Cents(TypeDecorator):
     impl = Integer
     cache_ok = True
 
-    def process_bind_param(
-        self, value: Decimal | None, dialect: Dialect
-    ) -> int | None:
+    def process_bind_param(self, value: Amount | None, dialect: Dialect) -> int | None:
         if value is None:
             return None
         return int((value * 100).to_integral_value(rounding=ROUND_HALF_UP))
 
     def process_result_value(
         self, value: int | None, dialect: Dialect
-    ) -> Decimal | None:
+    ) -> Amount | None:
         if value is None:
             return None
         return Decimal(value).scaleb(-2)
@@ -67,9 +71,7 @@ class Gzip(TypeDecorator):
     impl = LargeBinary
     cache_ok = True
 
-    def process_bind_param(
-        self, value: bytes | None, dialect: Dialect
-    ) -> bytes | None:
+    def process_bind_param(self, value: bytes | None, dialect: Dialect) -> bytes | None:
         if value is None:
             return None
         return gzip.compress(value)

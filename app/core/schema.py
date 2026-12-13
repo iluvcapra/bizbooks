@@ -22,7 +22,7 @@ from sqlalchemy.orm import (
     relationship,
 )
 
-from app.core.types import AccountSide, Cents, Gzip
+from app.core.types import AccountSide, Amount, Cents, Gzip
 
 
 class Base(DeclarativeBase):
@@ -75,7 +75,7 @@ class Account(Base):
     __table_args__ = (CheckConstraint(~name.contains(":")),)
 
     @hybrid_property
-    def balance(self) -> Decimal:
+    def balance(self) -> Amount:
         """Sum of this account's entry amounts; zero when it has none."""
         return sum((entry.amount for entry in self.entries), Decimal(0))
 
@@ -101,7 +101,7 @@ class Entry(Base):
     # amount is a debit on a DEBIT-side account but a credit on a
     # CREDIT-side one; flip credit-side signs before summing amounts
     # across accounts (see Transaction.is_balanced).
-    amount: Mapped[Decimal] = mapped_column(Cents(), default=Decimal(0))
+    amount: Mapped[Amount] = mapped_column(Cents(), default=Decimal(0))
     name: Mapped[str | None] = mapped_column(String(255))
     memo: Mapped[str | None] = mapped_column(Text)
     fitid: Mapped[str | None] = mapped_column(String(255))

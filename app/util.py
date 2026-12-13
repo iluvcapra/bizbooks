@@ -4,7 +4,6 @@ import mimetypes
 import tempfile
 from collections.abc import Callable
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 from typing import cast
 
@@ -27,7 +26,7 @@ from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
 from app.core.mutate import set_entry_status
 from app.core.schema import Attachment
-from app.core.types import EntryStatus
+from app.core.types import Amount, EntryStatus
 
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"
@@ -45,7 +44,7 @@ def qdate_to_date(qdate: QDate) -> date:
     return date(qdate.year(), qdate.month(), qdate.day())
 
 
-def money_item(amount: Decimal) -> QTableWidgetItem:
+def money_item(amount: Amount) -> QTableWidgetItem:
     """A right-aligned table item formatted as currency."""
     item = QTableWidgetItem(f"{amount:,.2f}")
     item.setData(Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight))

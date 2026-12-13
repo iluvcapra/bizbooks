@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 from typing import NamedTuple
 
 from sqlalchemy import func, select
@@ -9,7 +8,7 @@ from sqlalchemy import func, select
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import Cents, EntryStatus
+from app.core.types import Amount, Cents, EntryStatus
 
 
 class EntryRow(NamedTuple):
@@ -23,8 +22,8 @@ class EntryRow(NamedTuple):
     reference: str | None
     fitid: str | None
     status: EntryStatus
-    amount: Decimal
-    balance: Decimal  # running balance as of this entry, over full history
+    amount: Amount
+    balance: Amount  # running balance as of this entry, over full history
     counterparty_display: str  # sub-row text: counterparty, "(Split)", or "(None)"
     counterparty_tooltip: str | None  # counterparty's full name path, when known
 
