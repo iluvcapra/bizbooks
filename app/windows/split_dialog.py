@@ -21,10 +21,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core import database as database_module
 from app.core.database import default_database
 from app.core.fetch import DaybookRow, fetch_accounts
 from app.core.mutate import SplitLeg, add_split_entries
 from app.core.types import AccountSide, Debit
+from app.windows.ui_state import UiStateMixin
 
 
 @dataclass
@@ -93,7 +95,7 @@ def _money_cell(text: str) -> QTableWidgetItem:
     return item
 
 
-class SplitDialog(QDialog):
+class SplitDialog(UiStateMixin, QDialog):
     """Modal dialog listing the daybook entries selected for posting."""
 
     def __init__(
@@ -174,6 +176,22 @@ class SplitDialog(QDialog):
         self._update_totals()
 
         self.resize(760, 360)
+
+        # Saving is wired to the finished signal, which fires on every
+        # exit path: accept(), reject(), and window close alike.
+        self.finished.connect(self._save_ui_state)
+        self._restore_ui_state()
+
+    def _persist_enabled(self) -> bool:
+        """The dialog persists while any database is open.
+
+        Unlike the main window, the dialog has no document path of its
+        own — it is always opened over the active document — so an open
+        database is the signal to persist against. The check goes
+        through the database module itself, not the dialog-level name,
+        so it reflects the real database state.
+        """
+        return database_module.default_database() is not None
 
     def _repaint(self) -> None:
         table = self._table

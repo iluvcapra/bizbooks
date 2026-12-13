@@ -1,22 +1,24 @@
 """Persistence of a window's UI state in the active document.
 
 The mixin saves and restores the window's geometry — including whether
-it was maximized — and the name of the last selected source, so both
-survive closing and reopening the document. The state lives in the
-document's settings, so it follows the document across sessions. Keys
-are qualified with the window's class name, so windows of different
-classes can persist state side by side.
+it was maximized — and, for hosts with a sources list, the name of the
+last selected source, so both survive closing and reopening the
+document. The state lives in the document's settings, so it follows the
+document across sessions. Keys are qualified with the window's class
+name, so windows of different classes can persist state side by side.
 
-Mixed into QMainWindow subclasses. The host must provide ``_document_path``
-(None when no document is active) and expose its source list as
-``sources_list``; with no document active, nothing is persisted.
+Mixed in as the first base of a Qt window class — QMainWindow or
+QDialog. The mixin holds the persistence logic only; each host wires
+its own save trigger, since exit paths differ — a main window saves on
+its close event, a dialog on its finished signal.
 """
 
 from __future__ import annotations
 
+from typing import cast
+
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QListWidget, QMainWindow
+from PySide6.QtWidgets import QListWidget, QWidget
 
 from app.core.settings import get_setting, set_setting
 from app.views.source_item import SourceItem
@@ -29,12 +31,32 @@ _KEY_GEOMETRY = "geometry"
 _KEY_LAST_SOURCE = "last_source"
 
 
-class UiStateMixin(QMainWindow):
-    """Save and restore the window geometry and selected source."""
+class UiStateMixin:
+    """Save and restore window UI state in the active document.
 
-    # Interface the host window must supply:
-    _document_path: str | None
-    sources_list: QListWidget
+    Mixed in as the first base of a Qt window class — QMainWindow or
+    QDialog. The host is a widget at runtime, so the geometry API is
+    reached through a cast, mirroring the mixins in app.util.
+
+    Interface the host supplies:
+
+    - ``_document_path``: the document this window's state belongs to.
+      It defaults to None, which disables persistence; hosts that track
+      a document assign it. Hosts without a document path (a dialog
+      opened over the active document, say) override
+      ``_persist_enabled`` instead.
+    - ``sources_list``: optional. Hosts that persist the selected source
+      expose a ``sources_list`` attribute (a QListWidget); with it unset,
+      the source part is skipped.
+    """
+
+    # Interface the host window supplies (see the class docstring):
+    _document_path: str | None = None
+
+    def _sources_list(self) -> QListWidget | None:
+        """The host's sources list, if it exposes one."""
+        sources = getattr(self, "sources_list", None)
+        return sources if isinstance(sources, QListWidget) else None
 
     def _state_key(self, suffix: str) -> str:
         """Settings key for *suffix*, qualified by the window's class name.
@@ -45,16 +67,20 @@ class UiStateMixin(QMainWindow):
         """
         return f"{type(self).__name__}.{suffix}"
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        self._save_ui_state()
-        super().closeEvent(event)
+    def _persist_enabled(self) -> bool:
+        """Whether this window persists its state to a document.
+
+        The base ties persistence to an active document path; hosts
+        without one may override.
+        """
+        return self._document_path is not None
 
     def _save_ui_state(self) -> None:
         """Persist the window geometry and current source to the document.
 
-        A no-op when no document is active.
+        A no-op when persistence is disabled.
         """
-        if self._document_path is None:
+        if not self._persist_enabled():
             return
         self._save_window_geometry()
         self._save_current_source()
@@ -65,8 +91,11 @@ class UiStateMixin(QMainWindow):
         When maximized, the underlying rectangle is stored so the restored
         window returns to its pre-maximized size when un-maximized.
         """
-        maximized = self.isMaximized()
-        geometry = self.normalGeometry() if maximized else self.geometry()
+        # The mixin is mixed into a Qt window class, so self is a widget
+        # at runtime; the cast lets the type checker see that here.
+        host = cast(QWidget, self)
+        maximized = host.isMaximized()
+        geometry = host.normalGeometry() if maximized else host.geometry()
         set_setting(
             self._state_key(_KEY_GEOMETRY),
             {
@@ -81,9 +110,13 @@ class UiStateMixin(QMainWindow):
     def _save_current_source(self) -> None:
         """Persist the name of the currently selected source.
 
-        With no selection, any previously saved source is left untouched.
+        Skipped when the host has no sources list. With no selection,
+        any previously saved source is left untouched.
         """
-        current = self.sources_list.currentItem()
+        sources_list = self._sources_list()
+        if sources_list is None:
+            return
+        current = sources_list.currentItem()
         if current is not None:
             source = current.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, SourceItem):
@@ -93,10 +126,11 @@ class UiStateMixin(QMainWindow):
         """Apply the persisted window geometry and source selection.
 
         Reads from the active document's settings; each key that is absent
-        keeps the default set during construction (window size and the
-        first source). A no-op when no document is active.
+        keeps the default set during construction (window size and, for
+        hosts with a sources list, the first source). A no-op when
+        persistence is disabled.
         """
-        if self._document_path is None:
+        if not self._persist_enabled():
             return
         self._restore_window_geometry()
         self._restore_current_source()
@@ -110,25 +144,32 @@ class UiStateMixin(QMainWindow):
         geometry = get_setting(self._state_key(_KEY_GEOMETRY))
         if geometry is None:
             return
-        self.setGeometry(
+        # The mixin is mixed into a Qt window class, so self is a widget
+        # at runtime; the cast lets the type checker see that here.
+        host = cast(QWidget, self)
+        host.setGeometry(
             geometry["x"], geometry["y"], geometry["width"], geometry["height"]
         )
         if geometry.get("maximized", False):
-            self.setWindowState(Qt.WindowState.WindowMaximized)
+            host.setWindowState(Qt.WindowState.WindowMaximized)
 
     def _restore_current_source(self) -> None:
         """Select the persisted source by name.
 
-        An absent or unknown name keeps the default selection made during
-        construction (the first source).
+        Skipped when the host has no sources list. An absent or unknown
+        name keeps the default selection made during construction (the
+        first source).
         """
+        sources_list = self._sources_list()
+        if sources_list is None:
+            return
         last_source = get_setting(self._state_key(_KEY_LAST_SOURCE))
         if last_source is None:
             return
         name = last_source.get("name")
-        for row in range(self.sources_list.count()):
-            item = self.sources_list.item(row)
+        for row in range(sources_list.count()):
+            item = sources_list.item(row)
             source = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, SourceItem) and source.name == name:
-                self.sources_list.setCurrentRow(row)
+                sources_list.setCurrentRow(row)
                 break

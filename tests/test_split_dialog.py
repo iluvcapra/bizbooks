@@ -7,8 +7,10 @@ from decimal import Decimal
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QPushButton
 
+from app.core.database import initialize
 from app.core.fetch import DaybookRow
 from app.core.mutate import SplitLeg
+from app.core.settings import get_setting
 from app.core.types import AccountSide, Amount, EntryStatus
 from app.windows.split_dialog import SplitDialog
 
@@ -641,3 +643,35 @@ def test_post_split_without_database_warns(qtbot, monkeypatch):
 
     assert calls == []
     assert messages == [("warning", "No database is open.")]
+
+
+# --- Geometry persistence ---
+
+
+def test_dialog_geometry_persists_across_opens(qtbot, tmp_path):
+    """The dialog's size and position survive reopening it."""
+    initialize(tmp_path / "test.books")
+    entries = [_entry(Decimal("100.00"))]
+
+    first = _dialog(qtbot, entries)
+    first.setGeometry(120, 90, 820, 420)
+    # accept() fires finished, which saves the state.
+    first.accept()
+
+    assert get_setting("SplitDialog.geometry") == {
+        "x": 120,
+        "y": 90,
+        "width": 820,
+        "height": 420,
+        "maximized": False,
+    }
+
+    second = _dialog(qtbot, entries)
+    assert second.geometry().getRect() == (120, 90, 820, 420)
+
+
+def test_dialog_without_database_skips_persistence(qtbot):
+    # No initialize(): persistence is disabled, so closing the dialog
+    # touches no database and must not raise.
+    dialog = _dialog(qtbot, [_entry(Decimal("100.00"))])
+    dialog.accept()

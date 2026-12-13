@@ -4,12 +4,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QAction, QFont
+from PySide6.QtGui import QAction, QCloseEvent, QFont
 from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QListWidget,
     QListWidgetItem,
+    QMainWindow,
     QMessageBox,
     QSplitter,
     QStyle,
@@ -102,8 +103,12 @@ _SOURCES = [
 ]
 
 
-class MainWindow(UiStateMixin):
+class MainWindow(UiStateMixin, QMainWindow):
     """Main application window."""
+
+    # This window's sources list, built in _build_sources_pane; the
+    # UiStateMixin source persistence reads it via _sources_list().
+    sources_list: QListWidget
 
     def __init__(self, document_path: str | None = None) -> None:
         super().__init__()
@@ -251,3 +256,7 @@ class MainWindow(UiStateMixin):
 
     def _show_about(self) -> None:
         pass
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self._save_ui_state()
+        super().closeEvent(event)
