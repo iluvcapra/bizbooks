@@ -1,3 +1,7 @@
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
 [project]
 name = "BizBooks"
 version = "0.1.0"
@@ -10,6 +14,9 @@ dependencies = [
     "beautifulsoup4>=4.12",
 ]
 
+[project.scripts]
+bizbooks = "app.__main__:main"
+
 [dependency-groups]
 dev = [
     "ruff>=0.17",
@@ -18,8 +25,12 @@ dev = [
     "pytest-qt>=4.5.0",
 ]
 
-[tool.uv]
-package = false
+# The project's Python module is "app", not the project name, and it
+# sits at the repo root rather than under src/, so the build backend
+# needs to be told both.
+[tool.uv.build-backend]
+module-name = "app"
+module-root = "."
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
