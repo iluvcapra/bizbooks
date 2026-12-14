@@ -6,7 +6,9 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.core.database import Database
+from app.core.database import Database, initialize
+from app.core.fetch import fetch_contacts
+from app.core.mutate import ContactData, create_contact
 from app.core.schema import Attachment, Contact
 from app.core.types import ContactKind
 
@@ -111,3 +113,113 @@ def test_attachment_can_be_owned_by_a_contact(tmp_path):
         ).one()
         assert attachment.title == "Signed contract"
         assert attachment.content == b"contract bytes"
+
+
+# --- Fetching ---
+
+
+def _seed_contacts(tmp_path, contacts: list[Contact]):
+    """Activate a default database holding *contacts*."""
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        session.add_all(contacts)
+    return db
+
+
+def test_fetch_contacts_orders_by_name(tmp_path):
+    _seed_contacts(
+        tmp_path,
+        [
+            Contact(name="Zeta Ltd", kind=ContactKind.VENDOR),
+            Contact(name="Acme Consulting", kind=ContactKind.CLIENT),
+        ],
+    )
+    rows = fetch_contacts()
+    assert [row.name for row in rows] == ["Acme Consulting", "Zeta Ltd"]
+
+
+def test_fetch_contacts_search_matches_name_email_and_city(tmp_path):
+    _seed_contacts(
+        tmp_path,
+        [
+            Contact(
+                name="Acme Consulting",
+                kind=ContactKind.CLIENT,
+                email="billing@acme.example",
+                city="Springfield",
+            ),
+            Contact(
+                name="Beta Supplies",
+                kind=ContactKind.VENDOR,
+                email="sales@beta.example",
+                city="Portland",
+            ),
+            Contact(name="Acme Industries", kind=ContactKind.VENDOR, city="Springfield"),
+        ],
+    )
+    # Substring on the name, matched case-insensitively.
+    assert {row.name for row in fetch_contacts(search="acme")} == {
+        "Acme Consulting",
+        "Acme Industries",
+    }
+    # The same search matches the city too.
+    assert {row.name for row in fetch_contacts(search="SPRINGFIELD")} == {
+        "Acme Consulting",
+        "Acme Industries",
+    }
+    # And the email.
+    assert {row.name for row in fetch_contacts(search="billing@")} == {
+        "Acme Consulting",
+    }
+
+
+def test_fetch_contacts_kind_filter_includes_both(tmp_path):
+    _seed_contacts(
+        tmp_path,
+        [
+            Contact(name="Client Only", kind=ContactKind.CLIENT),
+            Contact(name="Vendor Only", kind=ContactKind.VENDOR),
+            Contact(name="Dual Role", kind=ContactKind.BOTH),
+        ],
+    )
+    # A CLIENT or VENDOR filter also matches BOTH contacts.
+    assert {row.name for row in fetch_contacts(kind=ContactKind.CLIENT)} == {
+        "Client Only",
+        "Dual Role",
+    }
+    assert {row.name for row in fetch_contacts(kind=ContactKind.VENDOR)} == {
+        "Vendor Only",
+        "Dual Role",
+    }
+    assert {row.name for row in fetch_contacts(kind=ContactKind.BOTH)} == {"Dual Role"}
+    # No filter lists everything.
+    assert len(fetch_contacts()) == 3
+
+
+# --- Creating ---
+
+
+def test_create_contact_persists_and_returns_id(tmp_path):
+    db = initialize(tmp_path / "test.books")
+    contact_id = create_contact(
+        ContactData(
+            name="Acme Consulting",
+            kind=ContactKind.CLIENT,
+            city="Springfield",
+        )
+    )
+    with db.session_scope() as session:
+        contact = session.get(Contact, contact_id)
+        assert contact is not None
+        assert contact.name == "Acme Consulting"
+        assert contact.kind is ContactKind.CLIENT
+        assert contact.city == "Springfield"
+        # Untouched optional fields stay None.
+        assert contact.email is None
+        assert contact.notes is None
+
+
+def test_create_contact_rejects_blank_name(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        create_contact(ContactData(name="   ", kind=ContactKind.CLIENT))

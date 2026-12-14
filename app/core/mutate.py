@@ -1,4 +1,4 @@
-"""Write operations on accounts, entries, and transactions."""
+"""Write operations on accounts, entries, transactions, and contacts."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from app.core.database import session_scope
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Contact, Entry, Transaction
 from app.core.types import (
     AccountSide,
     Amount,
+    ContactKind,
     Debit,
     EntryStatus,
 )
@@ -214,3 +215,57 @@ def set_entry_status(entry_id: int, status: EntryStatus) -> None:
         if entry is None:
             raise ValueError(f"Entry {entry_id!r} was not found")
         entry.status = status
+
+
+class ContactData(NamedTuple):
+    """A contact's fields as plain values, for creation.
+
+    Optional fields are None when the contact has no value for them;
+    the caller decides what counts as blank (the contact dialog strips
+    whitespace before building one).
+    """
+
+    name: str
+    kind: ContactKind
+    email: str | None = None
+    website: str | None = None
+    main_phone: str | None = None
+    mobile_phone: str | None = None
+    address_line_1: str | None = None
+    address_line_2: str | None = None
+    city: str | None = None
+    region: str | None = None
+    postal_code: str | None = None
+    country: str | None = None
+    notes: str | None = None
+
+
+def create_contact(data: ContactData) -> int:
+    """Persist a new contact and return its id.
+
+    Raises ValueError if the name is blank: a contact without a name
+    cannot be found in the address book.
+    """
+    name = data.name.strip()
+    if not name:
+        raise ValueError("A contact needs a name")
+    with session_scope() as session:
+        contact = Contact(
+            name=name,
+            kind=data.kind,
+            email=data.email,
+            website=data.website,
+            main_phone=data.main_phone,
+            mobile_phone=data.mobile_phone,
+            address_line_1=data.address_line_1,
+            address_line_2=data.address_line_2,
+            city=data.city,
+            region=data.region,
+            postal_code=data.postal_code,
+            country=data.country,
+            notes=data.notes,
+        )
+        session.add(contact)
+        # Assign the id before the scope commits, so it can be returned.
+        session.flush()
+        return contact.id

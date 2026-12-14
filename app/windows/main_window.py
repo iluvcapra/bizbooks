@@ -21,6 +21,7 @@ from app.core.config import set_last_document
 from app.core.database import default_database, initialize
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.sections.chart_of_accounts import ChartOfAccountsItem
+from app.sections.contacts import ContactsItem
 from app.sections.ledger import LedgerItem
 from app.sections.statements import StatementsSourceItem
 from app.views.detail_pane import DetailPane
@@ -65,6 +66,7 @@ _SOURCES = [
     ChartOfAccountsItem(),
     LedgerItem(),
     StatementsSourceItem(),
+    ContactsItem(),
 ]
 
 

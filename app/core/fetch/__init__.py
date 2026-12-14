@@ -9,6 +9,10 @@ from app.core.fetch.accounts import (
     fetch_account_sides,
     fetch_accounts,
 )
+from app.core.fetch.contacts import (
+    ContactRow,
+    fetch_contacts,
+)
 from app.core.fetch.entries import (
     EntryRow,
     fetch_entries,
@@ -24,6 +28,7 @@ from app.core.fetch.transactions import (
 
 __all__ = [
     "AccountRow",
+    "ContactRow",
     "EntryRow",
     "LedgerEntry",
     "LedgerTransaction",
@@ -32,6 +37,7 @@ __all__ = [
     "fetch_account_rows",
     "fetch_account_sides",
     "fetch_accounts",
+    "fetch_contacts",
     "fetch_entries",
     "fetch_ledger_transactions",
     "fetch_transaction_entries",
