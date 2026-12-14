@@ -12,7 +12,7 @@ an entry never makes an already-imported line importable again.
 from __future__ import annotations
 
 import hashlib
-from datetime import date
+from datetime import date, timedelta
 from typing import Literal, NamedTuple
 
 from sqlalchemy import select
@@ -25,6 +25,12 @@ from app.core.types import Amount, EntryStatus, ImportStatus
 # What resolve_line decided about one line: booked fresh, linked to an
 # existing entry, parked for review, or skipped as already imported.
 type Outcome = Literal["imported", "linked", "parked", "skipped"]
+
+# How far apart a statement line's date and an entry's date may be and
+# still count as the same transaction. Bank posted dates often lag a
+# hand-entered date by a day or two, so the auto-match brackets the line's
+# date by this window rather than requiring an exact day.
+DATE_MATCH_WINDOW = timedelta(days=3)
 
 
 class StatementLine(NamedTuple):
@@ -61,18 +67,21 @@ def resolve_line(
     key: str,
     line: StatementLine,
     source: str,
+    import_id: int,
 ) -> Outcome:
     """Resolve one statement line against *account*; returns the outcome.
 
     The caller supplies the identity *key* — the line's FITID when it
-    carries one, the heuristic source_key otherwise — and the file kind
-    *source*. A line whose key is already recorded is skipped, so
-    re-importing a file never duplicates it; that includes a line the
-    user unmatched, which stays unmatched — the review UI's Book action
-    is how it books again. A new line matches the unclaimed entries on
-    the account with the same date and amount: exactly one becomes its
-    counterpart (linked, no entry booked), none books a fresh entry, and
-    several leave it parked for review rather than guessed.
+    carries one, the heuristic source_key otherwise — the file kind
+    *source*, and the *import_id* of the import run this line belongs to.
+    A line whose key is already recorded is skipped, so re-importing a
+    file never duplicates it; that includes a line the user unmatched,
+    which stays unmatched — the review UI's Book action is how it books
+    again. A new line matches the unclaimed entries on the account whose
+    date falls within DATE_MATCH_WINDOW of the line's and whose amount
+    is equal: exactly one becomes its counterpart (linked, no entry
+    booked), none books a fresh entry, and several leave it parked for
+    review rather than guessed.
     """
     record = session.scalars(
         select(ImportedTransaction).where(
@@ -100,6 +109,7 @@ def resolve_line(
             entry,
             booked=False,
             status=ImportStatus.MATCHED,
+            import_id=import_id,
         )
         return "linked"
     if candidates:
@@ -114,6 +124,7 @@ def resolve_line(
             None,
             booked=False,
             status=ImportStatus.UNMATCHED,
+            import_id=import_id,
         )
         return "parked"
     entry = _create_entry(session, account, line)
@@ -126,6 +137,7 @@ def resolve_line(
         entry,
         booked=True,
         status=ImportStatus.MATCHED,
+        import_id=import_id,
     )
     return "imported"
 
@@ -135,7 +147,8 @@ def _unclaimed_matches(
 ) -> list[Entry]:
     """Entries the line could logically match.
 
-    Same account, date, and amount, and not already linked to an
+    Same account, an amount equal to the line's, a date within
+    DATE_MATCH_WINDOW of the line's, and not already linked to an
     imported record: one entry stands for at most one bank line, so a
     line may never claim a counterpart another line already owns.
     """
@@ -149,7 +162,8 @@ def _unclaimed_matches(
             .join(Transaction, Entry.transaction_id == Transaction.id)
             .where(
                 Entry.account_id == account.id,
-                Transaction.date == line.date,
+                Transaction.date >= line.date - DATE_MATCH_WINDOW,
+                Transaction.date <= line.date + DATE_MATCH_WINDOW,
                 Entry.amount == line.amount,
                 ~Entry.id.in_(linked_entry_ids),
             )
@@ -184,13 +198,16 @@ def _add_record(
     *,
     booked: bool,
     status: ImportStatus,
+    import_id: int,
 ) -> ImportedTransaction:
     """Write the permanent record of the line.
 
     *booked* marks whether the counterpart entry was created by this
     import (as opposed to linked to a pre-existing one); *status* is the
-    record's place in its lifecycle. The entry is attached by identity so
-    the record links even before the surrounding flush assigns ids.
+    record's place in its lifecycle; *import_id* ties the record to the
+    import run it came from, so the run can be undone as a whole. The
+    entry is attached by identity so the record links even before the
+    surrounding flush assigns ids.
     """
     record = ImportedTransaction(
         account_id=account.id,
@@ -205,6 +222,7 @@ def _add_record(
         status=status,
         entry=entry,
         booked_entry=booked,
+        import_id=import_id,
     )
     session.add(record)
     return record

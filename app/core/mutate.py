@@ -13,6 +13,7 @@ from app.core.schema import (
     Contact,
     Entry,
     ImportedTransaction,
+    ImportRun,
     Transaction,
 )
 from app.core.types import (
@@ -453,14 +454,15 @@ def _backfill_confirmed_entry(
         entry.reference = reference
 
 
-def book_import(import_id: int) -> None:
+def book_import(import_id: int) -> int:
     """Book an awaiting-review line as a fresh entry and link it.
 
     The entry carries the line's own fields — date, amount, name, memo,
-    reference, and FITID — cleared as an import would book it. The
+    reference, and FITID — cleared as an import would book it, and the
     account's locked guard applies here as everywhere new transactions
-    land. Raises ValueError if the id is unknown or the record is not
-    awaiting review.
+    land. Returns the id of the new transaction, so a caller can open it
+    (e.g. in the split dialog) to add counterpart legs. Raises ValueError
+    if the id is unknown or the record is not awaiting review.
     """
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
@@ -475,6 +477,7 @@ def book_import(import_id: int) -> None:
         account = record.account
         if account.locked:
             raise ValueError(_LOCKED_MESSAGE.format(name=account.name))
+        txn = Transaction(date=record.date)
         entry = Entry(
             amount=record.amount,
             name=record.name,
@@ -483,11 +486,14 @@ def book_import(import_id: int) -> None:
             reference=record.reference,
             status=EntryStatus.CLEARED,
         )
-        entry.transaction = Transaction(date=record.date)
+        entry.transaction = txn
         account.entries.append(entry)
         record.entry = entry
         record.status = ImportStatus.MATCHED
         record.booked_entry = True
+        # Assign the transaction's id so it can be returned.
+        session.flush()
+        return txn.id
 
 
 def ignore_import(import_id: int) -> None:
@@ -567,6 +573,67 @@ def match_import(import_id: int, entry_id: int) -> None:
         _backfill_confirmed_entry(entry, record.fitid, record.reference)
         record.entry = entry
         record.status = ImportStatus.MATCHED
+
+
+def undo_import(import_id: int) -> int:
+    """Undo a whole import run: remove what it booked, unlink what it matched.
+
+    This is the deliberate reversal of an import — distinct from Unmatch,
+    which is a per-line review action that keeps both sides alive. For
+    each record the run created: a booked entry is deleted (its status
+    demoted past CLEARED so the confirmed-entries guard accepts it), a
+    match's backfill is reverted on the manual entry it wrote — leaving the
+    user's own edits alone — and the record is removed either way, so
+    re-importing the file can recreate it. The run itself is removed too.
+    Returns the number of records undone.
+
+    Raises ValueError if the id is unknown, or if any entry in the run has
+    been reconciled: a finalized entry is never removed by an undo, and the
+    whole undo is refused so nothing is half-reversed.
+    """
+    with session_scope() as session:
+        run = session.get(ImportRun, import_id)
+        if run is None:
+            raise ValueError(f"Import run {import_id!r} was not found")
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.import_id == import_id
+            )
+        ).all()
+        # Refuse up front if any entry is reconciled, so the undo is
+        # atomic: nothing is touched when it would be refused.
+        for record in records:
+            entry = record.entry
+            if entry is not None and entry.status == EntryStatus.RECONCILED:
+                raise ValueError(
+                    f"Entry {entry.id!r} is reconciled; the import cannot "
+                    "be undone"
+                )
+        removed = 0
+        for record in records:
+            entry = record.entry
+            if record.booked_entry and entry is not None:
+                # Undo the booking: the entry went in with the import, so
+                # it leaves with the undo. Demoting past CLEARED is what
+                # lets the confirmed-entries guard accept it.
+                entry.status = EntryStatus.UNSET
+                session.delete(entry)
+            elif not record.booked_entry and entry is not None:
+                # Revert the match's backfill, leaving user changes alone.
+                # Entry.status holds the enum's character, not the member.
+                if entry.status == EntryStatus.CLEARED:
+                    entry.status = EntryStatus.UNSET
+                if record.fitid is not None and entry.fitid == record.fitid:
+                    entry.fitid = None
+                if (
+                    record.reference is not None
+                    and entry.reference == record.reference
+                ):
+                    entry.reference = None
+            session.delete(record)
+            removed += 1
+        session.delete(run)
+        return removed
 
 
 class ContactData(NamedTuple):

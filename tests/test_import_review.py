@@ -230,7 +230,10 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
         "Book",
         "Ignore",
     ]
-    assert _menu_labels(item, ImportStatus.MATCHED) == ["Unmatch"]
+    assert _menu_labels(item, ImportStatus.MATCHED) == [
+        "View transaction",
+        "Unmatch",
+    ]
 
     # Ignoring the parked line gives it the ignored menu.
     import_review_mod.ignore_import(review_db.parked_id)
@@ -240,7 +243,20 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
 # --- The action handlers ---
 
 
-def test_book_handler_books_and_reloads(qtbot, review_db):
+def test_book_handler_books_and_reloads(qtbot, review_db, monkeypatch):
+    opened: list[int] = []
+
+    class FakeSplitDialog:
+        def __init__(self, transaction_id, parent=None):
+            opened.append(transaction_id)
+
+        def exec(self):
+            # The booked line's transaction opens for counterpart legs;
+            # cancelling it keeps the single booked leg.
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(import_review_mod, "SplitDialog", FakeSplitDialog)
+
     item = ImportReviewItem()
     detail, table = _detail(item)
     qtbot.addWidget(detail)
@@ -248,7 +264,9 @@ def test_book_handler_books_and_reloads(qtbot, review_db):
 
     item._book(review_db.parked_id)
 
-    # The line left the awaiting-review filter; it is matched and booked.
+    # The booked line opened its transaction in the split dialog...
+    assert len(opened) == 1
+    # ...and left the awaiting-review filter; it is matched and booked.
     assert table.rowCount() == 0
     record = next(
         record
@@ -367,6 +385,72 @@ def test_match_handler_cancel_changes_nothing(qtbot, review_db, monkeypatch):
         if record.id == review_db.parked_id
     )
     assert record.status is ImportStatus.UNMATCHED
+
+
+# --- Viewing a matched line's transaction ---
+
+
+def _fake_split_dialog(monkeypatch, opened: list[int]) -> None:
+    class FakeSplitDialog:
+        def __init__(self, transaction_id, parent=None):
+            opened.append(transaction_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(import_review_mod, "SplitDialog", FakeSplitDialog)
+
+
+def test_view_transaction_opens_the_split_dialog(qtbot, review_db, monkeypatch):
+    opened: list[int] = []
+    _fake_split_dialog(monkeypatch, opened)
+
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    matched = fetch_imported_rows(status=ImportStatus.MATCHED)[0]
+    item._view_transaction(matched)
+
+    assert opened == [matched.transaction_id]
+
+
+def test_double_click_on_a_matched_line_opens_it(qtbot, review_db, monkeypatch):
+    opened: list[int] = []
+    _fake_split_dialog(monkeypatch, opened)
+
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+
+    # Show every line, then double-click one that has a transaction.
+    _status_combo(detail).setCurrentIndex(3)  # All
+    row = next(
+        r
+        for r in range(table.rowCount())
+        if table.item(r, 0).data(Qt.ItemDataRole.UserRole).transaction_id
+        is not None
+    )
+    table.itemDoubleClicked.emit(table.item(row, 0))
+
+    assert len(opened) == 1
+
+
+def test_double_click_on_a_parked_line_does_nothing(
+    qtbot, review_db, monkeypatch
+):
+    opened: list[int] = []
+    _fake_split_dialog(monkeypatch, opened)
+
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+
+    # The default filter shows only the parked line, which has no
+    # transaction to open.
+    table.itemDoubleClicked.emit(table.item(0, 0))
+
+    assert opened == []
 
 
 # --- The Import button ---

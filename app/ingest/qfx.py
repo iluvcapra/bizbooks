@@ -10,7 +10,7 @@ from bs4.element import NavigableString
 from sqlalchemy import select
 
 from app.core.database import Database
-from app.core.schema import Account, Entry
+from app.core.schema import Account, Entry, ImportRun
 from app.core.types import Amount
 from app.ingest.matching import (
     StatementLine,
@@ -138,6 +138,13 @@ def import_qfx(
                 f"Account {target.name!r} is locked and cannot take "
                 "new transactions"
             )
+        # One import run groups every record this call writes, so the
+        # whole import can be undone; it is dropped again if nothing was
+        # recorded (a re-import that skips every line).
+        run = ImportRun(file_name=Path(path).name, account_id=target.id)
+        session.add(run)
+        session.flush()
+        import_id = run.id
         # Legacy guard: entries booked by imports made before the record
         # table existed still carry their FITID; honoring them keeps old
         # files from re-booking.
@@ -169,7 +176,7 @@ def import_qfx(
                     line.date, line.amount, line.reference, line.name
                 )
             )
-            outcome = resolve_line(session, target, key, line, "QFX")
+            outcome = resolve_line(session, target, key, line, "QFX", import_id)
             if outcome == "imported":
                 imported += 1
             elif outcome == "linked":
@@ -178,6 +185,10 @@ def import_qfx(
                 review += 1
             else:
                 matched += 1
+        if imported + linked + review == 0:
+            # Nothing was recorded — every line was already known — so
+            # the run leaves no trace for "undo last import" to hit.
+            session.delete(run)
     return ImportResult(
         imported=imported, matched=matched, linked=linked, review=review
     )

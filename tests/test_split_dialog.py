@@ -12,9 +12,9 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.mutate import EntryUpdate, SplitLeg
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountSide, Amount, EntryStatus
+from app.core.types import AccountSide, Amount, EntryStatus, ImportStatus
 from app.windows.split_dialog import SplitDialog
 
 
@@ -159,6 +159,32 @@ def test_dialog_status_column(qtbot, split_db):
     # Added legs start unset, like the entries they join.
     _button(dialog, "Add Split...").click()
     assert table.item(2, 5).text() == " "
+
+
+def test_dialog_shows_the_matched_mark(qtbot, split_db):
+    """An entry standing for an imported bank line shows the mark."""
+    txn_id = _transaction(split_db, [_Leg("Cash", Decimal("100.00"))])
+    # Link the entry to an import record so it comes back matched.
+    with split_db.session_scope() as session:
+        entry = session.scalars(
+            select(Entry).where(Entry.transaction_id == txn_id)
+        ).one()
+        session.add(
+            ImportedTransaction(
+                account_id=entry.account_id,
+                source="QFX",
+                source_key="matched",
+                date=date(2026, 1, 15),
+                amount=Decimal("100.00"),
+                status=ImportStatus.MATCHED,
+                entry_id=entry.id,
+            )
+        )
+
+    dialog = SplitDialog(txn_id)
+    qtbot.addWidget(dialog)
+    # The leg is unset, so the mark stands alone in the status column.
+    assert dialog._table.item(0, 5).text() == "✓"
 
 
 def test_dialog_empty_selection(qtbot, split_db):

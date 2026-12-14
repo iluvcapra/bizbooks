@@ -1,6 +1,10 @@
 #pyright: reportOptionalMemberAccess=false
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QComboBox, QLineEdit, QMessageBox
@@ -9,10 +13,12 @@ from sqlalchemy import select
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
 from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.core.schema import Account, Settings
+from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
+from app.ingest.qfx import import_qfx
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
+from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
 from app.sections.statements import StatementsSourceItem
 from app.windows.main_window import (
@@ -545,3 +551,41 @@ def test_maximized_state_round_trip(qtbot, tmp_path):
     assert restored.isMaximized()
     assert restored.geometry().width() == 800
     assert restored.geometry().height() == 600
+
+
+def test_import_badge_counts_pending_review(qtbot, initialized_db):
+    """The Import source's label counts the lines awaiting review."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    # Two identical manual entries park the first imported line, so
+    # exactly one line awaits review.
+    cash_id = _account_id("Cash")
+    with session_scope() as session:
+        cash = session.get(Account, cash_id)
+        for name in ("First", "Second"):
+            entry = Entry(amount=Decimal("3850.00"), name=name)
+            entry.transaction = Transaction(date=date(2025, 1, 2))
+            cash.entries.append(entry)
+    qfx_path = (
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qfx"
+    )
+    import_qfx(qfx_path, Account(id=cash_id), initialized_db)
+
+    window._refresh_import_badge()
+
+    row, _source = _source_row(window, ImportReviewItem)
+    item = window.sources_list.item(row)
+    assert item.text() == "Import (1)"
+
+
+def test_import_badge_is_plain_when_nothing_is_parked(qtbot, initialized_db):
+    """With no lines awaiting review, the Import source carries no count."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    window._refresh_import_badge()
+
+    row, _source = _source_row(window, ImportReviewItem)
+    item = window.sources_list.item(row)
+    assert item.text() == "Import"

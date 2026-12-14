@@ -29,6 +29,7 @@ class TransactionEntryRow(NamedTuple):
     reference: str | None
     fitid: str | None
     status: EntryStatus
+    matched: bool  # stands for an imported bank line (see fetch_matched_entry_ids)
     amount: Amount
 
 
@@ -71,6 +72,7 @@ def _entry_rows(
             Amount,
         ]
     ],
+    matched_ids: set[int],
 ) -> list[TransactionEntryRow]:
     """Map fetched entry rows to TransactionEntryRow display values."""
     full_names = fetch_account_full_names()
@@ -88,6 +90,7 @@ def _entry_rows(
             reference=r,
             fitid=f,
             status=EntryStatus(s),
+            matched=entry_id in matched_ids,
             amount=a,
         )
         for txn_id, entry_id, d, acct, acct_id, side, n, m, r, f, s, a in rows
@@ -135,7 +138,7 @@ def fetch_transaction_entries(transaction_id: int) -> list[TransactionEntryRow]:
     )
     with session_scope() as session:
         rows = session.execute(query).all()
-    return _entry_rows(rows)
+    return _entry_rows(rows, fetch_matched_entry_ids())
 
 
 class LedgerEntry(NamedTuple):

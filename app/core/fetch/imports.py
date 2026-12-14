@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.schema import Account, Entry, ImportedTransaction, Transaction
+from app.core.schema import (
+    Account,
+    Entry,
+    ImportedTransaction,
+    ImportRun,
+    Transaction,
+)
 from app.core.types import Amount, EntryStatus, ImportStatus
 
 
@@ -27,7 +33,26 @@ class ImportedRow(NamedTuple):
     account_id: int
     account_name: str
     entry_id: int | None
+    # The transaction the counterpart entry belongs to, so the review
+    # view can open it; None when the record has no entry (parked).
+    transaction_id: int | None
     booked_entry: bool
+
+
+class ImportRunRow(NamedTuple):
+    """One import run as fetched for the undo confirmation.
+
+    ``booked_count`` is the records whose booked entry an undo would
+    delete; the rest are matched to pre-existing entries or parked.
+    """
+
+    id: int
+    file_name: str
+    account_id: int
+    account_name: str
+    imported_at: datetime
+    record_count: int
+    booked_count: int
 
 
 class MatchCandidate(NamedTuple):
@@ -50,7 +75,7 @@ class MatchCandidate(NamedTuple):
 
 
 def _to_row(
-    record: ImportedTransaction, account_name: str
+    record: ImportedTransaction, account_name: str, transaction_id: int | None
 ) -> ImportedRow:
     """Build the display row for one record."""
     return ImportedRow(
@@ -66,6 +91,7 @@ def _to_row(
         account_id=record.account_id,
         account_name=account_name,
         entry_id=record.entry_id,
+        transaction_id=transaction_id,
         booked_entry=record.booked_entry,
     )
 
@@ -80,8 +106,10 @@ def fetch_imported_rows(
     case-insensitive substring matched against the line's name, memo,
     reference, and FITID.
     """
-    stmt = select(ImportedTransaction, Account.name).join(
-        Account, ImportedTransaction.account_id == Account.id
+    stmt = (
+        select(ImportedTransaction, Account.name, Entry.transaction_id)
+        .join(Account, ImportedTransaction.account_id == Account.id)
+        .outerjoin(Entry, ImportedTransaction.entry_id == Entry.id)
     )
     if status is not None:
         stmt = stmt.where(ImportedTransaction.status == status)
@@ -97,22 +125,26 @@ def fetch_imported_rows(
         rows = session.execute(
             stmt.order_by(ImportedTransaction.date, ImportedTransaction.id)
         ).all()
-    return [_to_row(record, account_name) for record, account_name in rows]
+    return [
+        _to_row(record, account_name, transaction_id)
+        for record, account_name, transaction_id in rows
+    ]
 
 
 def fetch_imported_record(import_id: int) -> ImportedRow | None:
     """One imported line with its account's name, or None if unknown."""
     stmt = (
-        select(ImportedTransaction, Account.name)
+        select(ImportedTransaction, Account.name, Entry.transaction_id)
         .join(Account, ImportedTransaction.account_id == Account.id)
+        .outerjoin(Entry, ImportedTransaction.entry_id == Entry.id)
         .where(ImportedTransaction.id == import_id)
     )
     with session_scope() as session:
         row = session.execute(stmt).one_or_none()
     if row is None:
         return None
-    record, account_name = row
-    return _to_row(record, account_name)
+    record, account_name, transaction_id = row
+    return _to_row(record, account_name, transaction_id)
 
 
 def fetch_matched_entry_ids() -> set[int]:
@@ -176,3 +208,60 @@ def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
         )
         for entry_id, txn_date, amount, name, memo, status in rows
     ]
+
+
+def fetch_last_import_run() -> ImportRunRow | None:
+    """The most recent import run, with its counts, or None if there are none.
+
+    Runs are ordered by import time then id, so the newest wins. Empty
+    runs — a re-import that skipped every line — never exist: the
+    importers drop them, so this is always a run that recorded something.
+    """
+    with session_scope() as session:
+        row = session.execute(
+            select(ImportRun, Account.name)
+            .join(Account, ImportRun.account_id == Account.id)
+            .order_by(ImportRun.imported_at.desc(), ImportRun.id.desc())
+            .limit(1)
+        ).one_or_none()
+        if row is None:
+            return None
+        run, account_name = row
+        record_count = session.scalar(
+            select(func.count())
+            .select_from(ImportedTransaction)
+            .where(ImportedTransaction.import_id == run.id)
+        )
+        booked_count = session.scalar(
+            select(func.count())
+            .select_from(ImportedTransaction)
+            .where(
+                ImportedTransaction.import_id == run.id,
+                ImportedTransaction.booked_entry.is_(True),
+            )
+        )
+    return ImportRunRow(
+        id=run.id,
+        file_name=run.file_name,
+        account_id=run.account_id,
+        account_name=account_name,
+        imported_at=run.imported_at,
+        record_count=record_count or 0,
+        booked_count=booked_count or 0,
+    )
+
+
+def fetch_pending_review_count() -> int:
+    """How many imported lines are awaiting review (UNMATCHED).
+
+    The Import source's badge counts these.
+    """
+    with session_scope() as session:
+        return (
+            session.scalar(
+                select(func.count())
+                .select_from(ImportedTransaction)
+                .where(ImportedTransaction.status == ImportStatus.UNMATCHED)
+            )
+            or 0
+        )

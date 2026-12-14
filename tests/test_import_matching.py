@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +14,9 @@ from app.core.database import initialize
 from app.core.fetch import (
     fetch_imported_record,
     fetch_imported_rows,
+    fetch_last_import_run,
     fetch_match_candidates,
+    fetch_pending_review_count,
 )
 from app.core.mutate import (
     book_import,
@@ -23,6 +25,7 @@ from app.core.mutate import (
     ignore_import,
     match_import,
     restore_import,
+    undo_import,
     unmatch_import,
 )
 from app.core.schema import (
@@ -877,3 +880,172 @@ def test_fetch_match_candidates(tmp_path):
     assert [(c.entry_id, c.claimed) for c in savings_candidates] != []
     assert all(not c.claimed for c in savings_candidates)
     assert savings_candidates[0].name == "Savings entry"
+
+
+# --- Undoing an import run ---
+
+
+def test_undo_import_removes_booked_entries_and_records(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+
+    run = fetch_last_import_run()
+    assert run is not None
+    assert run.file_name == BANK_QFX.name
+    assert run.record_count == 20
+    assert run.booked_count == 20
+
+    removed = undo_import(run.id)
+
+    assert removed == 20
+    # The records, the booked entries, and the run itself are all gone.
+    assert fetch_imported_rows() == []
+    assert fetch_last_import_run() is None
+    with db.session_scope() as session:
+        assert session.scalars(select(Entry)).all() == []
+
+
+def test_undo_import_reverts_a_manual_match_and_keeps_the_entry(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    manual_id = _add_entry(
+        db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="My deposit"
+    )
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    # The first line linked to the manual entry and backfilled it.
+    linked = next(
+        row for row in fetch_imported_rows() if row.fitid == FIRST_LINE_FITID
+    )
+    assert linked.status is ImportStatus.MATCHED
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        assert manual.status == EntryStatus.CLEARED
+        assert manual.fitid == FIRST_LINE_FITID
+
+    run = fetch_last_import_run()
+    assert run is not None
+    removed = undo_import(run.id)
+
+    # 19 booked plus 1 linked: 20 records undone.
+    assert removed == 20
+    # The manual entry survives with its backfill reverted.
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        assert manual is not None
+        assert manual.status == EntryStatus.UNSET
+        assert manual.fitid is None
+        assert manual.name == "My deposit"
+    assert fetch_imported_rows() == []
+
+
+def test_undo_import_refuses_when_an_entry_is_reconciled(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    run = fetch_last_import_run()
+    assert run is not None
+    with db.session_scope() as session:
+        first = session.scalars(
+            select(ImportedTransaction).order_by(ImportedTransaction.id)
+        ).first()
+        assert first.entry is not None
+        first.entry.status = EntryStatus.RECONCILED
+
+    # The undo is refused up front, so nothing is touched.
+    with pytest.raises(ValueError):
+        undo_import(run.id)
+    assert len(fetch_imported_rows()) == 20
+    assert fetch_last_import_run() is not None
+
+
+def test_undo_import_unknown_id_is_refused(tmp_path):
+    _cash_db(tmp_path)
+    with pytest.raises(ValueError):
+        undo_import(999)
+
+
+def test_a_reimport_that_skips_every_line_records_no_run(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    first_run = fetch_last_import_run()
+    assert first_run is not None
+
+    # Re-importing the same file skips every line; its run is dropped
+    # again, so the most recent run is still the original one.
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    latest = fetch_last_import_run()
+    assert latest is not None
+    assert latest.id == first_run.id
+    assert latest.record_count == 20
+
+
+# --- The auto-match date window ---
+
+
+def test_auto_match_brackets_the_date_with_a_window(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    # A manual entry two days after the first line, same amount: inside
+    # the window, so the line links instead of booking a duplicate.
+    manual_id = _add_entry(
+        db,
+        cash_id,
+        FIRST_LINE_DATE + timedelta(days=2),
+        FIRST_LINE_AMOUNT,
+        name="My deposit",
+    )
+
+    result = import_qfx(BANK_QFX, Account(id=cash_id), db)
+
+    assert (result.imported, result.linked) == (19, 1)
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        assert manual.status == EntryStatus.CLEARED
+
+
+def test_auto_match_outside_the_window_books_fresh(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    # Five days out is beyond the ±3-day window, so there is no match
+    # and the line books its own entry.
+    _add_entry(
+        db,
+        cash_id,
+        FIRST_LINE_DATE + timedelta(days=5),
+        FIRST_LINE_AMOUNT,
+        name="Far away",
+    )
+
+    result = import_qfx(BANK_QFX, Account(id=cash_id), db)
+
+    assert (result.imported, result.linked) == (20, 0)
+
+
+# --- Review-view fetches ---
+
+
+def test_imported_rows_carry_the_transaction_id(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+
+    rows = fetch_imported_rows()
+    matched = next(row for row in rows if row.entry_id is not None)
+    assert matched.transaction_id is not None
+    # The id is the one the counterpart entry belongs to.
+    with db.session_scope() as session:
+        entry = session.get(Entry, matched.entry_id)
+        assert entry.transaction_id == matched.transaction_id
+
+
+def test_fetch_pending_review_count(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    assert fetch_pending_review_count() == 0
+    # Two identical manual entries park the first imported line.
+    _add_entry(db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="First")
+    _add_entry(db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="Second")
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    assert fetch_pending_review_count() == 1

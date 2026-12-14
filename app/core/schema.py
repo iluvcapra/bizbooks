@@ -97,6 +97,9 @@ class Account(Base):
     imports: Mapped[list[ImportedTransaction]] = relationship(
         back_populates="account", cascade="all, delete-orphan"
     )
+    import_runs: Mapped[list[ImportRun]] = relationship(
+        back_populates="account", cascade="all, delete-orphan"
+    )
 
     # Account names double as colon-delimited path segments in the sort
     # key built by fetch_account_rows, so the database itself rejects
@@ -159,6 +162,27 @@ def _block_deletion_of_confirmed_entries(mapper, connection, target):
         )
 
 
+class ImportRun(Base):
+    """One import operation: a statement file booked into an account.
+
+    Every record an import creates belongs to the run it came from, so a
+    whole import can be undone at once — the entries it booked are
+    removed, the backfills it wrote are reverted, and the records go —
+    instead of reversing it line by line.
+    """
+
+    __tablename__ = "imports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # The statement file's name, for the undo confirmation to show.
+    file_name: Mapped[str] = mapped_column(String(255))
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    account: Mapped[Account] = relationship(back_populates="import_runs")
+    imported_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC)
+    )
+
+
 class ImportedTransaction(Base):
     """Permanent record of one line parsed from a QFX or QIF import.
 
@@ -197,6 +221,11 @@ class ImportedTransaction(Base):
     entry_id: Mapped[int | None] = mapped_column(ForeignKey("entries.id"))
     entry: Mapped[Entry | None] = relationship()
     booked_entry: Mapped[bool] = mapped_column(default=False)
+
+    # The import run this record came from. Undoing a run removes the
+    # records it grouped together along with the entries they booked.
+    # Nullable: records made before runs were tracked have no run.
+    import_id: Mapped[int | None] = mapped_column(ForeignKey("imports.id"))
 
     imported_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC)

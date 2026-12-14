@@ -24,11 +24,14 @@ from app.core.fetch.entries import (
 )
 from app.core.fetch.imports import (
     ImportedRow,
+    ImportRunRow,
     MatchCandidate,
     fetch_imported_record,
     fetch_imported_rows,
+    fetch_last_import_run,
     fetch_match_candidates,
     fetch_matched_entry_ids,
+    fetch_pending_review_count,
 )
 from app.core.fetch.transactions import (
     LedgerEntry,
@@ -43,6 +46,7 @@ __all__ = [
     "AccountRow",
     "ContactRow",
     "EntryRow",
+    "ImportRunRow",
     "ImportedRow",
     "LedgerEntry",
     "LedgerTransaction",
@@ -60,10 +64,12 @@ __all__ = [
     "fetch_entries",
     "fetch_imported_record",
     "fetch_imported_rows",
+    "fetch_last_import_run",
     "fetch_ledger_transactions",
     "fetch_locked_account_ids",
     "fetch_match_candidates",
     "fetch_matched_entry_ids",
+    "fetch_pending_review_count",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
 ]

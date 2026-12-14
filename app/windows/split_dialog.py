@@ -289,11 +289,12 @@ class SplitDialog(UiStateMixin, QDialog):
                     i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or "")
                 )
                 # The entry's status flag, shown read-only: toggling it
-                # is the ledger table's job, not the dialog's.
+                # is the ledger table's job, not the dialog's. A matched
+                # entry shows the mark beside its status.
                 table.setItem(
                     i,
                     _STATUS_COLUMN,
-                    _lock(status_item(entry.status, entry.fitid)),
+                    _lock(status_item(entry.status, entry.fitid, entry.matched)),
                 )
                 debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))

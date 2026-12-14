@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import set_last_document
 from app.core.database import default_database, initialize
+from app.core.fetch import fetch_pending_review_count
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
@@ -152,6 +153,9 @@ class MainWindow(UiStateMixin, QMainWindow):
         # case no signal fired to rebuild the view against the new
         # document; do it explicitly.
         self._refresh_detail()
+        # The new document has its own import records; re-badge the
+        # Import source against them.
+        self._refresh_import_badge()
 
     def _refresh_detail(self) -> None:
         """Rebuild the detail pane for the currently selected source.
@@ -213,6 +217,7 @@ class MainWindow(UiStateMixin, QMainWindow):
         layout.addWidget(self.sources_list)
 
         self._wire_source_navigation()
+        self._refresh_import_badge()
 
         return pane
 
@@ -226,6 +231,31 @@ class MainWindow(UiStateMixin, QMainWindow):
             chart.on_view_statement = lambda account_id: self._show_statement_for(
                 statements, account_id
             )
+        # The Import view refreshes its pending-review badge on the
+        # source after an import or a review action changes the counts.
+        import_review = next(
+            (s for s in _SOURCES if isinstance(s, ImportReviewItem)), None
+        )
+        if import_review is not None:
+            import_review.on_counts_changed = self._refresh_import_badge
+
+    def _refresh_import_badge(self) -> None:
+        """Show how many imported lines await review on the Import source.
+
+        A no-op when no database is open — there are no records to count.
+        """
+        if default_database() is None or not hasattr(self, "sources_list"):
+            return
+        count = fetch_pending_review_count()
+        for row in range(self.sources_list.count()):
+            item = self.sources_list.item(row)
+            source = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(source, ImportReviewItem):
+                item.setText(
+                    source.name
+                    if count == 0
+                    else f"{source.name} ({count})"
+                )
 
     def _show_statement_for(
         self, statements: StatementsSourceItem, account_id: int

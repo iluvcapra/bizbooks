@@ -9,7 +9,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app.core.database import Database
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Entry, ImportRun, Transaction
 from app.core.types import Amount
 from app.ingest.matching import (
     StatementLine,
@@ -109,6 +109,13 @@ def import_qif(
                 f"Account {target.name!r} is locked and cannot take "
                 "new transactions"
             )
+        # One import run groups every record this call writes, so the
+        # whole import can be undone; it is dropped again if nothing was
+        # recorded (a re-import that skips every line).
+        run = ImportRun(file_name=Path(path).name, account_id=target.id)
+        session.add(run)
+        session.flush()
+        import_id = run.id
         # Legacy guard: entries on the account — imported or entered by
         # hand — whose fields match a line's identity are honored, so old
         # files don't re-book what the account already holds.
@@ -134,7 +141,7 @@ def import_qif(
             if key in known:
                 matched += 1
                 continue
-            outcome = resolve_line(session, target, key, line, "QIF")
+            outcome = resolve_line(session, target, key, line, "QIF", import_id)
             if outcome == "imported":
                 imported += 1
             elif outcome == "linked":
@@ -143,6 +150,10 @@ def import_qif(
                 review += 1
             else:
                 matched += 1
+        if imported + linked + review == 0:
+            # Nothing was recorded — every line was already known — so
+            # the run leaves no trace for "undo last import" to hit.
+            session.delete(run)
     return ImportResult(
         imported=imported, matched=matched, linked=linked, review=review
     )

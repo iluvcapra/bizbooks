@@ -27,6 +27,7 @@ from app.core.fetch import (
     ImportedRow,
     fetch_account_by_bank_ids,
     fetch_imported_rows,
+    fetch_last_import_run,
 )
 from app.core.mutate import (
     book_import,
@@ -34,6 +35,7 @@ from app.core.mutate import (
     match_import,
     restore_import,
     set_account_bank_ids,
+    undo_import,
     unmatch_import,
 )
 from app.core.schema import Account
@@ -46,6 +48,7 @@ from app.util import money_item
 from app.views.source_item import SourceItem
 from app.windows.import_dialog import ImportDialog
 from app.windows.match_dialog import MatchDialog
+from app.windows.split_dialog import SplitDialog
 
 # Table columns.
 _COL_DATE = 0
@@ -134,12 +137,15 @@ class ImportReviewItem(SourceItem):
     """The Import view: importing QIF/QFX files and reviewing their lines.
 
     The Import button imports a QIF or QFX file into an account picked
-    in a dialog. Below it, a table of the lines the import recorded,
-    narrowed by a status filter and a search box, shows the decisions on
-    them. Right-clicking a line offers its actions: an awaiting-review
-    line can be Matched to an existing entry, Booked as a fresh one, or
-    Ignored; a matched line can be Unmatched, which unlinks it — leaving
-    the entry alive — and puts it back in review; an ignored line can be
+    in a dialog; Undo last import reverses the most recent one as a
+    whole. Below, a table of the lines the imports recorded, narrowed by
+    a status filter and a search box, shows the decisions on them.
+    Right-clicking a line offers its actions: an awaiting-review line
+    can be Matched to an existing entry, Booked as a fresh one (the
+    split dialog then opens so it can gain counterpart legs), or
+    Ignored; a matched line can be viewed in its transaction — by
+    double-click or its action — or Unmatched, which unlinks it, leaving
+    the entry alive, and puts it back in review; an ignored line can be
     Restored.
     """
 
@@ -149,6 +155,9 @@ class ImportReviewItem(SourceItem):
         # the reload the action handlers run after a database change.
         self._table: QTableWidget
         self._reload_imports: Callable[[], None]
+        # Set by the host window to refresh the source's pending-review
+        # badge after an import or a review action changes the counts.
+        self.on_counts_changed: Callable[[], None] | None = None
 
     def detail(self) -> QWidget:
         container = QWidget()
@@ -206,6 +215,8 @@ class ImportReviewItem(SourceItem):
         table.customContextMenuRequested.connect(
             lambda pos: self._show_context_menu(table, pos)
         )
+        # Double-clicking a line whose counterpart exists opens it.
+        table.itemDoubleClicked.connect(self._on_row_double_clicked)
 
         search_edit.textChanged.connect(lambda _text: reload_imports())
         status_combo.currentIndexChanged.connect(
@@ -214,9 +225,11 @@ class ImportReviewItem(SourceItem):
 
         reload_imports()
 
+        undo_button = QPushButton("Undo last import...")
         import_button = QPushButton("Import...")
         button_row = QHBoxLayout()
         button_row.addStretch()
+        button_row.addWidget(undo_button)
         button_row.addWidget(import_button)
         layout.addLayout(button_row)
 
@@ -279,9 +292,11 @@ class ImportReviewItem(SourceItem):
                 )
             # The review table reflects what the import just recorded.
             reload_imports()
+            self._notify_counts()
             QMessageBox.information(container, "Import", _import_message(result))
 
         import_button.clicked.connect(run_import)
+        undo_button.clicked.connect(self._undo_last_import)
 
         return container
 
@@ -332,7 +347,8 @@ class ImportReviewItem(SourceItem):
 
         Which actions apply follows the line's status: awaiting-review
         lines can be matched, booked, or ignored; matched lines can be
-        unmatched; ignored lines can be restored to review.
+        viewed in their transaction or unmatched; ignored lines can be
+        restored to review.
         """
         menu = QMenu()
         if imported.status is ImportStatus.UNMATCHED:
@@ -345,6 +361,10 @@ class ImportReviewItem(SourceItem):
             book_action.triggered.connect(lambda: self._book(imported.id))
             ignore_action.triggered.connect(lambda: self._ignore(imported.id))
         elif imported.status is ImportStatus.MATCHED:
+            view_action = menu.addAction("View transaction")
+            view_action.triggered.connect(
+                lambda: self._view_transaction(imported)
+            )
             unmatch_action = menu.addAction("Unmatch")
             unmatch_action.triggered.connect(
                 lambda: self._unmatch(imported.id)
@@ -355,6 +375,74 @@ class ImportReviewItem(SourceItem):
                 lambda: self._restore(imported.id)
             )
         return menu
+
+    def _notify_counts(self) -> None:
+        """Tell the host window the pending-review counts may have moved."""
+        if self.on_counts_changed is not None:
+            self.on_counts_changed()
+
+    def _on_row_double_clicked(self, item: QTableWidgetItem) -> None:
+        """Double-clicking a line opens its transaction, when it has one."""
+        # itemDoubleClicked carries the clicked item; the line travels on
+        # that row's date cell.
+        date_item = self._table.item(item.row(), _COL_DATE)
+        if date_item is None:
+            return
+        imported = date_item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(imported, ImportedRow) and imported.transaction_id is not None:
+            self._view_transaction(imported)
+
+    def _view_transaction(self, imported: ImportedRow) -> None:
+        """Open the line's counterpart transaction in the split dialog."""
+        if imported.transaction_id is None:
+            return
+        dialog = SplitDialog(imported.transaction_id, self._table)
+        dialog.exec()
+        # The dialog may have removed or moved the counterpart entry, so
+        # the line's matched state can have changed underneath it.
+        self._reload_imports()
+        self._notify_counts()
+
+    def _undo_last_import(self) -> None:
+        """Undo the most recent import run, after confirming what it did."""
+        run = fetch_last_import_run()
+        if run is None:
+            QMessageBox.information(
+                self._table, "Undo Import", "There are no imports to undo."
+            )
+            return
+        booked_phrase = (
+            f"the {run.booked_count} entr"
+            f"{'y' if run.booked_count == 1 else 'ies'} they booked will be "
+            "deleted, "
+            if run.booked_count
+            else ""
+        )
+        answer = QMessageBox.question(
+            self._table,
+            "Undo Import",
+            f"Undo the import of {run.file_name!r} into "
+            f"{run.account_name}?\n\n"
+            f"This removes {run.record_count} record"
+            f"{'' if run.record_count == 1 else 's'}; "
+            f"{booked_phrase}and lines matched to existing entries are "
+            "unlinked, leaving those entries in place.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            removed = undo_import(run.id)
+        except ValueError as exc:
+            QMessageBox.warning(self._table, "Undo Import", str(exc))
+            return
+        self._reload_imports()
+        self._notify_counts()
+        QMessageBox.information(
+            self._table,
+            "Undo Import",
+            f"Undid the import; {removed} record"
+            f"{'' if removed == 1 else 's'} removed.",
+        )
 
     def _match(self, import_id: int) -> None:
         """Open the picker for a line's counterpart entry."""
@@ -369,15 +457,21 @@ class ImportReviewItem(SourceItem):
             )
             return
         self._reload_imports()
+        self._notify_counts()
 
     def _book(self, import_id: int) -> None:
-        """Book a line as a fresh entry carrying its own fields."""
+        """Book a line as a fresh entry, then offer to add counterpart legs."""
         try:
-            book_import(import_id)
+            transaction_id = book_import(import_id)
         except ValueError as exc:
             QMessageBox.warning(self._table, "Book Transaction", str(exc))
             return
+        # The split dialog lets the booked line become a multi-leg
+        # transaction; cancelling it keeps the single booked leg.
+        dialog = SplitDialog(transaction_id, self._table)
+        dialog.exec()
         self._reload_imports()
+        self._notify_counts()
 
     def _ignore(self, import_id: int) -> None:
         """Mark a line as needing no counterpart entry."""
@@ -387,6 +481,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(self._table, "Ignore Transaction", str(exc))
             return
         self._reload_imports()
+        self._notify_counts()
 
     def _unmatch(self, import_id: int) -> None:
         """Unlink a matched line; the entry survives, the line returns
@@ -397,6 +492,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(self._table, "Unmatch Transaction", str(exc))
             return
         self._reload_imports()
+        self._notify_counts()
 
     def _restore(self, import_id: int) -> None:
         """Return an ignored line to awaiting review."""
@@ -408,3 +504,4 @@ class ImportReviewItem(SourceItem):
             )
             return
         self._reload_imports()
+        self._notify_counts()
