@@ -1,7 +1,7 @@
 [project]
 name = "BizBooks"
 version = "0.1.0"
-description = "Skeleton Qt application built with PySide6"
+description = "Small-business Qt accounting app"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
