@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import cast
 
 import pytest
 from PySide6.QtCore import QDate, Qt
@@ -11,6 +12,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDateEdit,
     QDialog,
+    QMenu,
     QPushButton,
     QWidget,
 )
@@ -455,6 +457,79 @@ def test_ledger_double_click_reloads_after_accept(ledger_db, qtbot, monkeypatch)
 
     # The post-save reload ran with the view's current filters.
     assert reloads == [(None, None)]
+
+
+def test_ledger_balance_with_books_entry(ledger_db, qtbot):
+    """Balance With on the lone debit books the leg and balances it."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    # The March transaction is the single-leg, unbalanced one.
+    txn = fetch_ledger_transactions()[-1]
+    menu = table._context_menu_for(txn)
+    balance_menu = next(
+        action for action in menu.actions() if action.text() == "Balance With"
+    )
+    assert balance_menu.isEnabled()
+
+    # Balancing with Sales Revenue books a -89.99 leg: the cash debit
+    # contributes -89.99 on the debit-positive scale, so the new leg
+    # must contribute +89.99, and the credit side stores it flipped.
+    with ledger_db.session_scope() as session:
+        revenue_id = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one().id
+    action = next(
+        a
+        for a in cast(QMenu, balance_menu.menu()).actions()
+        if a.data() == revenue_id
+    )
+    action.trigger()
+
+    with ledger_db.session_scope() as session:
+        balanced = session.get(Transaction, txn.transaction_id)
+        assert balanced is not None
+        assert balanced.is_balanced is True
+        legs = {e.account.name: e.amount for e in balanced.entries}
+        assert legs == {
+            "Cash": Decimal("-89.99"),
+            "Sales Revenue": Decimal("-89.99"),
+        }
+        # The new leg inherited the base entry's name.
+        revenue_leg = next(
+            e for e in balanced.entries if e.account.name == "Sales Revenue"
+        )
+        assert revenue_leg.name == "Office supplies"
+
+    # The table reloaded from the signal: the March block gained a
+    # sub-row, and its Unbalanced badge is gone.
+    assert table.rowCount() == 10
+    assert table.item(7, LedgerTable.COL_NAME).data(BADGE_ROLE) is None
+
+
+def test_ledger_balance_with_disabled_when_uncounterable(ledger_db, qtbot):
+    """The submenu disables on transactions that can take no leg."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+    txns = fetch_ledger_transactions()
+
+    def balance_action(txn):
+        menu = table._context_menu_for(txn)
+        return next(
+            action
+            for action in menu.actions()
+            if action.text() == "Balance With"
+        )
+
+    # The two-leg rent payment and the three-leg split can take no
+    # counterpart leg; the lone debit can.
+    assert not balance_action(txns[0]).isEnabled()
+    assert not balance_action(txns[1]).isEnabled()
+    assert balance_action(txns[2]).isEnabled()
 
 
 def test_ledger_sort_and_widths_persist(ledger_db, qtbot):

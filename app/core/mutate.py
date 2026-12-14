@@ -166,6 +166,36 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
             entry.amount = update.amount
 
 
+def delete_entries(entry_ids: Sequence[int]) -> None:
+    """Delete the listed entries in one session.
+
+    Raises ValueError if any entry id is unknown, or if any entry is a
+    confirmed bank record: the Entry mapper refuses to delete cleared or
+    reconciled entries, and the whole session rolls back.
+    """
+    with session_scope() as session:
+        for entry_id in entry_ids:
+            entry = session.get(Entry, entry_id)
+            if entry is None:
+                raise ValueError(f"Entry {entry_id!r} was not found")
+            session.delete(entry)
+
+
+def delete_transaction(transaction_id: int) -> None:
+    """Delete the transaction, cascading its entries away with it.
+
+    Raises ValueError if the transaction id is unknown. The cascade
+    deletes the entries with the transaction, and confirmed entries
+    (cleared or reconciled) block it — the Entry mapper refuses to
+    delete them — so a transaction still holding any also raises.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        session.delete(txn)
+
+
 def set_entry_status(entry_id: int, status: EntryStatus) -> None:
     """Set an entry's status flag.
 

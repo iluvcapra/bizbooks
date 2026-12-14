@@ -127,6 +127,7 @@ class LedgerItem(SourceItem):
         date_filter.filter_changed.connect(reload_transactions)
         unbalanced_check.toggled.connect(reload_transactions)
         table.transaction_opened.connect(open_transaction)
+        table.entries_changed.connect(reload_transactions)
 
         reload_transactions()
 

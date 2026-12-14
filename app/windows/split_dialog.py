@@ -31,6 +31,8 @@ from app.core.mutate import (
     EntryUpdate,
     SplitLeg,
     add_split_entries,
+    delete_entries,
+    delete_transaction,
     update_transaction_entries,
 )
 from app.core.types import CONFIRMED_STATUSES, AccountSide, Debit, EntryStatus
@@ -117,8 +119,10 @@ class SplitDialog(UiStateMixin, QDialog):
     """Modal dialog editing one transaction.
 
     The transaction's existing entries are fetched by id and editable in
-    place; the user may also add counterpart legs. Posting saves the
-    edited entries and books the added legs onto the same transaction.
+    place; the user may remove them or add counterpart legs. Posting
+    saves the edited entries, deletes the removed ones, and books the
+    added legs onto the same transaction — removing every entry deletes
+    the transaction itself.
     """
 
     def __init__(
@@ -141,6 +145,8 @@ class SplitDialog(UiStateMixin, QDialog):
         # rows that changed become updates.
         self._fetched: list[TransactionEntryRow] = list(self._entries)
         self._added_legs: list[_SplitLeg] = []
+        # Fetched entries the user removed, by id; posting deletes them.
+        self._removed_entry_ids: list[int] = []
         self._repainting = False
 
         layout = QVBoxLayout(self)
@@ -465,8 +471,18 @@ class SplitDialog(UiStateMixin, QDialog):
         try:
             if updates:
                 update_transaction_entries(updates)
+            if self._removed_entry_ids:
+                delete_entries(self._removed_entry_ids)
             if legs:
                 add_split_entries(self._transaction_id, legs)
+            if (
+                self._removed_entry_ids
+                and not self._entries
+                and not self._added_legs
+            ):
+                # Every entry is gone: drop the transaction too rather
+                # than leaving a date-only shell behind.
+                delete_transaction(self._transaction_id)
         except ValueError as exc:
             QMessageBox.critical(self, "Post Split", f"Post failed:\n{exc}")
             return
@@ -585,9 +601,12 @@ class SplitDialog(UiStateMixin, QDialog):
         self._table.clearSelection()
         for row in rows:
             if row < len(self._entries):
+                # Remember the id so posting deletes it from the
+                # database. Keep the pristine copy aligned so
+                # posting's diff still matches rows to their
+                # fetched originals.
+                self._removed_entry_ids.append(self._entries[row].entry_id)
                 del self._entries[row]
-                # Keep the pristine copy aligned so posting's diff
-                # still matches rows to their fetched originals.
                 del self._fetched[row]
             else:
                 del self._added_legs[row - len(self._entries)]

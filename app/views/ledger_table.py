@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, Signal
+from PySide6.QtCore import (
+    QModelIndex,
+    QPersistentModelIndex,
+    QPoint,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QPainter,
@@ -12,6 +18,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
+    QMenu,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTableWidget,
@@ -19,7 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import LedgerEntry, LedgerTransaction
+from app.core.fetch import LedgerEntry, LedgerTransaction, fetch_accounts
+from app.core.mutate import add_counterpart_entry, can_counter
 from app.core.types import AccountSide, EntryStatus
 from app.util import (
     GRIDLINE_COLOR,
@@ -84,10 +92,16 @@ class LedgerTable(
 
     The Status column tracks each entry's clearing flag on its sub-row;
     the Attachment column shows a paperclip on the transaction's main
-    row when it carries one.
+    row when it carries one. Right-clicking a transaction's block opens
+    a context menu whose "Balance With" submenu books a counterpart leg
+    — enabled only when can_counter accepts the transaction — and emits
+    ``entries_changed`` so the host reloads.
     """
 
     transaction_opened = Signal(int)
+    # Emitted after booking a counterpart entry, so the host can
+    # re-fetch the transactions behind the table.
+    entries_changed = Signal()
 
     COL_DATE = 0
     COL_NAME = 1
@@ -142,6 +156,8 @@ class LedgerTable(
         self.cellDoubleClicked.connect(self._on_cell_double_clicked)
         self.cellClicked.connect(self._on_cell_clicked)
         self.cellClicked.connect(self._on_attachment_cell_clicked)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_context_menu)
         self._header = header
         # The Name column paints unbalanced transactions' badge.
         self.setItemDelegateForColumn(self.COL_NAME, _BadgeDelegate(self))
@@ -233,6 +249,39 @@ class LedgerTable(
         """Open the transaction whose block covers the clicked row."""
         if 0 <= row < len(self._row_txns):
             self.transaction_opened.emit(self._row_txns[row].transaction_id)
+
+    def _show_context_menu(self, pos: QPoint) -> None:
+        """Show the per-transaction context menu at a viewport position."""
+        row = self.rowAt(pos.y())
+        if row < 0 or row >= len(self._row_txns):
+            return
+        menu = self._context_menu_for(self._row_txns[row])
+        menu.exec(self.viewport().mapToGlobal(pos))
+
+    def _context_menu_for(self, txn: LedgerTransaction) -> QMenu:
+        """Build the context menu offered for one transaction's block."""
+        menu = QMenu(self)
+        # "Balance With" books a counterpart leg via
+        # add_counterpart_entry; the submenu stays disabled unless the
+        # transaction passes can_counter, since booking would fail on
+        # a balanced, split, or empty one.
+        balance_menu = menu.addMenu("Balance With")
+        balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
+        for account_id, display_name in fetch_accounts():
+            action = balance_menu.addAction(display_name)
+            action.setData(account_id)
+            action.triggered.connect(
+                lambda checked=False, tid=txn.transaction_id, aid=account_id:
+                self._balance_transaction_with(tid, aid)
+            )
+        return menu
+
+    def _balance_transaction_with(
+        self, transaction_id: int, account_id: int
+    ) -> None:
+        """Book the counterpart entry and ask the host to reload."""
+        add_counterpart_entry(transaction_id, account_id)
+        self.entries_changed.emit()
 
     def _replace_entry(
         self, entry: LedgerEntry, new_status: EntryStatus

@@ -14,6 +14,9 @@ from app.core.mutate import (
     add_counterpart_entry,
     add_split_entries,
     can_counter,
+    delete_entries,
+    delete_transaction,
+    set_entry_status,
     update_transaction_entries,
 )
 from app.core.schema import Account, Entry, Transaction
@@ -643,6 +646,98 @@ def test_add_split_entries_rejects_unknown_ids(tmp_path):
     # Nothing was booked.
     with db.session_scope() as session:
         assert len(session.scalars(select(Entry)).all()) == 1
+
+def test_delete_entries(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[
+                Entry(amount=Decimal("10.00"), account=cash),
+                Entry(amount=Decimal("-10.00"), account=cash),
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+        removed_id, kept_id = txn.entries[0].id, txn.entries[1].id
+
+    delete_entries([removed_id])
+
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert [entry.id for entry in txn.entries] == [kept_id]
+
+    with pytest.raises(ValueError):
+        delete_entries([999])
+
+
+def test_delete_entries_refuses_confirmed_and_rolls_back(tmp_path):
+    # A confirmed entry blocks the whole delete: the mapper's guard
+    # raises at flush, and the session rolls back — even an unset
+    # entry in the same batch survives.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[
+                Entry(amount=Decimal("10.00"), account=cash),
+                Entry(amount=Decimal("-10.00"), account=cash),
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+        unset_id, cleared_id = txn.entries[0].id, txn.entries[1].id
+
+    set_entry_status(cleared_id, EntryStatus.CLEARED)
+
+    with pytest.raises(ValueError):
+        delete_entries([unset_id, cleared_id])
+
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert {entry.id for entry in txn.entries} == {unset_id, cleared_id}
+
+
+def test_delete_transaction(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[
+                Entry(amount=Decimal("10.00"), account=cash),
+                Entry(amount=Decimal("-10.00"), account=cash),
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+
+    delete_transaction(txn_id)
+
+    with db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is None
+        # The entries cascade away with the transaction.
+        assert session.scalars(select(Entry)).all() == []
+
+    with pytest.raises(ValueError):
+        delete_transaction(999)
+
 
 def test_deleting_confirmed_entry_is_blocked(tmp_path):
     # Cleared and reconciled entries are confirmed bank records: the

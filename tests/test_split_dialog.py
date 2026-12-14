@@ -751,6 +751,87 @@ def test_post_split_books_legs_on_empty_transaction(qtbot, split_db, monkeypatch
     assert len(calls) == 1
 
 
+def test_post_split_persists_removed_leg(qtbot, split_db):
+    """Removing a fetched leg and saving deletes it from the database."""
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [
+            _Leg("Cash", Decimal("100.00")),
+            _Leg("Rent Expense", Decimal("-100.00")),
+        ],
+    )
+    txn_id = dialog._transaction_id
+    dialog._table.selectRow(0)
+
+    _button(dialog, "Remove").click()
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert len(txn.entries) == 1
+        assert txn.entries[0].account.name == "Rent Expense"
+
+
+def test_post_split_deletes_emptied_transaction(qtbot, split_db):
+    """Removing every leg deletes the transaction itself."""
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [
+            _Leg("Cash", Decimal("100.00")),
+            _Leg("Rent Expense", Decimal("-100.00")),
+        ],
+    )
+    txn_id = dialog._transaction_id
+    dialog._table.selectRow(0)
+    _button(dialog, "Remove").click()
+    # The remaining leg shifts to row 0; remove it too.
+    dialog._table.selectRow(0)
+    _button(dialog, "Remove").click()
+
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is None
+        assert session.scalars(select(Entry)).all() == []
+
+
+def test_post_split_keeps_transaction_when_legs_replace_it(
+    qtbot, split_db, monkeypatch
+):
+    """Removing the last fetched leg but adding one keeps the transaction."""
+    # Unlike the recorded-call tests, this one posts for real, so the
+    # account must actually exist: a bogus id would make the genuine
+    # add_split_entries raise, and its error dialog would block the
+    # headless test.
+    with split_db.session_scope() as session:
+        revenue_id = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one().id
+    _patch_accounts(monkeypatch, [(revenue_id, "Sales Revenue")])
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    _button(dialog, "Add Split...").click()
+    dialog._table.item(1, 6).setText("100.00")
+    dialog._account_menu(0).actions()[0].trigger()
+    # Remove the fetched leg; the added leg stays.
+    dialog._table.selectRow(0)
+    _button(dialog, "Remove").click()
+    txn_id = dialog._transaction_id
+
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert len(txn.entries) == 1
+        assert txn.entries[0].account_id == revenue_id
+
+
 def test_post_split_requires_an_account_on_every_leg(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     _button(dialog, "Add Split...").click()
