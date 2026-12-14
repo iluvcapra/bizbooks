@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QFont
 from PySide6.QtWidgets import (
-    QDialog,
     QFileDialog,
     QListWidget,
     QListWidgetItem,
@@ -17,8 +15,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.database import initialize
+from app.core.config import set_last_document
+from app.core.database import default_database, initialize
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.ledger import LedgerItem
@@ -27,9 +27,8 @@ from app.views.detail_pane import DetailPane
 from app.views.source_item import (
     SourceItem,
 )
+from app.windows import APP_NAME
 from app.windows.ui_state import UiStateMixin
-
-_APP_NAME = "Qt Test"
 
 # Documents are SQLite databases stored with this extension.
 DOCUMENT_EXTENSION = ".books"
@@ -42,40 +41,6 @@ def _ensure_document_extension(path: str) -> str:
     if candidate.suffix:
         return str(candidate)
     return str(candidate.with_suffix(DOCUMENT_EXTENSION))
-
-
-def prompt_for_startup_choice(parent: QWidget | None = None) -> str | None:
-    """Ask whether to open an existing document or create a new one.
-
-    Returns ``"open"``, ``"new"``, or ``None`` if cancelled.
-    """
-    box = QMessageBox(parent)
-    box.setIcon(QMessageBox.Icon.Question)
-    box.setWindowTitle(_APP_NAME)
-    box.setText("How would you like to start?")
-    box.setInformativeText("Open an existing document, or create a new one.")
-
-    choice: dict[str, str | None] = {"value": None}
-
-    def pick(value: str) -> Callable[[], None]:
-        def handler() -> None:
-            choice["value"] = value
-            # done() rather than accept(): keeps the outcome explicit and
-            # immune to dialogs that validate accept() (see below).
-            box.done(QDialog.DialogCode.Accepted)
-
-        return handler
-
-    open_button = box.addButton("Open...", QMessageBox.ButtonRole.AcceptRole)
-    new_button = box.addButton("New...", QMessageBox.ButtonRole.ActionRole)
-    cancel_button = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-
-    open_button.clicked.connect(pick("open"))
-    new_button.clicked.connect(pick("new"))
-    cancel_button.clicked.connect(lambda: box.done(QDialog.DialogCode.Rejected))
-
-    box.exec()
-    return choice["value"]
 
 
 def prompt_for_new_database(parent: QWidget | None = None) -> str | None:
@@ -148,28 +113,65 @@ class MainWindow(UiStateMixin, QMainWindow):
     def _on_new_database(self) -> None:
         path = prompt_for_new_database(self)
         if path:
-            self._activate_database(path)
+            self.open_document(path)
 
     def _on_open_database(self) -> None:
         path = prompt_for_database(self)
         if path:
+            self.open_document(path)
+
+    def open_document(self, path: str) -> bool:
+        """Activate *path* as this window's document.
+
+        Returns True on success. On failure the error is reported and
+        False is returned, leaving the current document in place.
+        """
+        try:
             self._activate_database(path)
+        except (OSError, SQLAlchemyError) as exc:
+            # Database failures arrive as SQLAlchemy errors (the driver
+            # wraps the rest); OSError covers file-level surprises.
+            QMessageBox.critical(
+                self, APP_NAME, f"Could not open {path}.\n\n{exc}"
+            )
+            return False
+        return True
 
     def _activate_database(self, path: str) -> None:
         # Persist the outgoing document's UI state while its database is
         # still the default; initialize() below disposes of it.
         self._save_ui_state()
         initialize(path, SAMPLE_ACCOUNTS)
+        # Remember this document, so the next startup can offer it.
+        set_last_document(path)
         self._set_document(path)
         self._restore_ui_state()
+        # The restored source selection may already be current, in which
+        # case no signal fired to rebuild the view against the new
+        # document; do it explicitly.
+        self._refresh_detail()
+
+    def _refresh_detail(self) -> None:
+        """Rebuild the detail pane for the currently selected source.
+
+        Used after switching documents: without this, the pane would
+        keep showing the outgoing document's view when the same source
+        stays selected across the switch.
+        """
+        current = self.sources_list.currentItem()
+        if current is None:
+            return
+        source = current.data(Qt.ItemDataRole.UserRole)
+        if isinstance(source, SourceItem):
+            self.detail_pane.set_detail(source.detail())
 
     def _set_document(self, path: str | None) -> None:
         """Record the active document and sync the window title."""
         self._document_path = path
         if path is None:
-            self.setWindowTitle(_APP_NAME)
+            self.setWindowTitle(APP_NAME)
         else:
-            self.setWindowTitle(f"{Path(path).name} — {_APP_NAME}")
+            self.setWindowTitle(f"{Path(path).name} — {APP_NAME}")
 
     def _build_central_widget(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -248,6 +250,12 @@ class MainWindow(UiStateMixin, QMainWindow):
     def _on_source_changed(
         self, current: QListWidgetItem | None, previous: QListWidgetItem | None
     ) -> None:
+        if default_database() is None:
+            # No database to query yet — e.g. the window was built before
+            # the startup prompt resolved a document. The sources' detail
+            # views query the database directly, so keep the pane empty.
+            self.detail_pane.set_detail(None)
+            return
         source = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
         if isinstance(source, SourceItem):
             self.detail_pane.set_detail(source.detail())

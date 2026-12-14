@@ -18,6 +18,17 @@ def _reset_default_database():
     database_module._default_db = None
 
 
+@pytest.fixture(autouse=True)
+def _isolate_app_config(tmp_path, monkeypatch):
+    """No test may read or write the user's real app config.
+
+    Pointing XDG_CONFIG_HOME at a per-test directory routes the INI file
+    app.core.config reads and writes into tmp; tests probing the config
+    location itself override the variable again.
+    """
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+
+
 @pytest.fixture
 def initialized_db(tmp_path):
     """Activate a default database seeded with the sample chart of accounts."""

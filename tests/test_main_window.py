@@ -6,6 +6,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QComboBox, QMessageBox
 from sqlalchemy import select
 
+from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Settings
@@ -18,8 +19,8 @@ from app.windows.main_window import (
     _ensure_document_extension,
     prompt_for_database,
     prompt_for_new_database,
-    prompt_for_startup_choice,
 )
+from app.windows.startup import StartupDialog
 
 
 def test_main_window_builds_with_all_sources(qtbot, initialized_db):
@@ -49,35 +50,67 @@ def test_ensure_document_extension_keeps_existing_suffix():
     assert _ensure_document_extension("/tmp/ledger.sqlite") == "/tmp/ledger.sqlite"
 
 
-# --- Startup choice prompt ---
+# --- Startup choice dialog ---
 
 
-def _click_button_during_exec(target_text: str):
-    """A QMessageBox.exec replacement that clicks the named button."""
+def test_startup_dialog_lists_both_choices(qtbot):
+    dialog = StartupDialog()
+    qtbot.addWidget(dialog)
 
-    def fake_exec(self):
-        for button in self.buttons():
-            if button.text() == target_text:
-                button.click()
-                return
-        raise AssertionError(f"no button named {target_text!r}")
-
-    return fake_exec
+    assert dialog.table.rowCount() == 2
+    # The first option is highlighted, so Enter confirms straight away.
+    assert dialog.table.currentRow() == 0
+    assert dialog.choice() is None
 
 
-def test_prompt_for_startup_choice_open(monkeypatch):
-    monkeypatch.setattr(QMessageBox, "exec", _click_button_during_exec("Open..."))
-    assert prompt_for_startup_choice() == "open"
+def test_startup_dialog_double_click_confirms(qtbot):
+    dialog = StartupDialog()
+    qtbot.addWidget(dialog)
+
+    dialog.table.itemDoubleClicked.emit(dialog.table.item(1, 0))
+    assert dialog.choice() == "new"
 
 
-def test_prompt_for_startup_choice_new(monkeypatch):
-    monkeypatch.setattr(QMessageBox, "exec", _click_button_during_exec("New..."))
-    assert prompt_for_startup_choice() == "new"
+def test_startup_dialog_enter_confirms_selection(qtbot):
+    dialog = StartupDialog()
+    qtbot.addWidget(dialog)
+
+    # The key reaches the dialog through the table: unhandled keys
+    # propagate up the widget hierarchy, as they do for Escape in
+    # everyday use.
+    dialog.table.selectRow(1)
+    qtbot.keyClick(dialog.table, Qt.Key.Key_Return)
+    assert dialog.choice() == "new"
 
 
-def test_prompt_for_startup_choice_cancelled(monkeypatch):
-    monkeypatch.setattr(QMessageBox, "exec", _click_button_during_exec("Cancel"))
-    assert prompt_for_startup_choice() is None
+def test_startup_dialog_escape_cancels(qtbot):
+    dialog = StartupDialog()
+    qtbot.addWidget(dialog)
+
+    qtbot.keyClick(dialog.table, Qt.Key.Key_Escape)
+    assert dialog.choice() is None
+
+
+def test_startup_dialog_offers_last_document(qtbot):
+    """The remembered document appears as a third row when given."""
+    dialog = StartupDialog(last_document="/tmp/ledger.books")
+    qtbot.addWidget(dialog)
+
+    assert dialog.table.rowCount() == 3
+    assert dialog.table.item(2, 1).text() == "/tmp/ledger.books"
+
+    dialog.table.itemDoubleClicked.emit(dialog.table.item(2, 0))
+    assert dialog.choice() == "last"
+
+
+def test_open_document_records_last_document(qtbot, tmp_path):
+    """Activating a document records it as the last one opened."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    path = tmp_path / "ledger.books"
+    assert window.open_document(str(path)) is True
+    assert last_document() == str(path.resolve())
 
 
 # --- File dialogs ---
@@ -223,6 +256,78 @@ def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
     )
     window._on_open_database()
     assert window.windowTitle() == "Qt Test"
+
+
+# --- Launch: window before document ---
+
+
+def test_window_without_database_shows_empty_detail(qtbot):
+    """The window can be built before any document is chosen.
+
+    The sources' detail views query the database directly, so with no
+    database active the pane must stay empty rather than raise.
+    """
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    assert window.sources_list.currentRow() == 0
+    assert window.detail_pane._content_layout.count() == 0
+
+
+def test_open_document_activates_and_builds_detail(qtbot, tmp_path):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    path = tmp_path / "ledger.books"
+    assert window.open_document(str(path)) is True
+    assert window.windowTitle() == "ledger.books — Qt Test"
+    # The detail pane, empty for lack of a database, was rebuilt
+    # against the new document.
+    assert window.detail_pane._content_layout.count() == 1
+
+
+def test_open_document_failure_reports_and_keeps_window(
+    qtbot, tmp_path, monkeypatch
+):
+    reported = []
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *args: reported.append(args)
+    )
+
+    path = tmp_path / "real.books"
+    initialize(path, SAMPLE_ACCOUNTS)
+    window = MainWindow(str(path))
+    qtbot.addWidget(window)
+
+    # A directory cannot be opened as a SQLite database.
+    blocked = tmp_path / "not-a-db"
+    blocked.mkdir()
+    assert window.open_document(str(blocked)) is False
+
+    assert len(reported) == 1
+    # The window still shows the document it had.
+    assert window.windowTitle() == "real.books — Qt Test"
+
+
+def test_activate_database_rebuilds_current_detail(qtbot, tmp_path):
+    """Switching documents rebuilds the detail of the current source.
+
+    The same source is selected across the switch, so no selection
+    signal fires; the refresh must rebuild the pane against the new
+    document instead of leaving the old one's view in place.
+    """
+    path_a = tmp_path / "a.books"
+    path_b = tmp_path / "b.books"
+    initialize(path_a, SAMPLE_ACCOUNTS)
+
+    window = MainWindow(str(path_a))
+    qtbot.addWidget(window)
+    before = window.detail_pane._content_layout.itemAt(0).widget()
+
+    window._activate_database(str(path_b))
+    after = window.detail_pane._content_layout.itemAt(0).widget()
+
+    assert after is not before
 
 
 # --- Source navigation ---
