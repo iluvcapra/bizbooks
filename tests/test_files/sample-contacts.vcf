@@ -1,0 +1,26 @@
+BEGIN:VCARD
+VERSION:3.0
+FN:John Smith
+N:Smith;John;Q.;;;
+EMAIL;TYPE=WORK:john.smith@example.com
+TEL;TYPE=CELL:+1-555-0100
+TEL;TYPE=WORK:+1-555-0101
+ADR;TYPE=WORK:;;12 Main St;Springfield;IL;62701;USA
+URL:https://example.com
+NOTE:Prefers email
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+FN:Acme Corp
+ORG:Acme Corporation
+EMAIL:info@acme.example
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+ORG:Beta Industries
+EMAIL:contact@beta.example
+END:VCARD
+BEGIN:VCARD
+VERSION:3.0
+EMAIL:anonymous@example.com
+END:VCARD

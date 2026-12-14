@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -7,12 +9,14 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QTableWidget,
+    QWidget,
 )
 from sqlalchemy import select
 
 from app.core.database import session_scope
 from app.core.mutate import ContactData
 from app.core.schema import Contact
+from app.core.settings import get_setting
 from app.core.types import ContactKind
 from app.sections.contacts import (
     _COL_MAIN_PHONE,
@@ -21,6 +25,8 @@ from app.sections.contacts import (
     ContactsItem,
 )
 from app.windows.contact_dialog import ContactDialog
+
+SAMPLE_VCF = Path(__file__).parent / "test_files" / "sample-contacts.vcf"
 
 
 def _ok_button(dialog: ContactDialog) -> QPushButton:
@@ -81,6 +87,96 @@ def test_contact_dialog_ok_disabled_until_name(qtbot):
     assert not ok_button.isEnabled()
 
 
+def test_contact_dialog_new_is_empty(qtbot):
+    dialog = ContactDialog()
+    qtbot.addWidget(dialog)
+    assert dialog.windowTitle() == "New Contact"
+    assert dialog.name_edit.text() == ""
+
+
+def test_contact_dialog_populates_for_editing(qtbot, initialized_db):
+    with session_scope() as session:
+        session.add(
+            Contact(
+                name="Acme Consulting",
+                kind=ContactKind.VENDOR,
+                email="billing@acme.example",
+                city="Springfield",
+            )
+        )
+    with session_scope() as session:
+        contact_id = session.scalars(select(Contact)).one().id
+
+    dialog = ContactDialog(contact_id=contact_id)
+    qtbot.addWidget(dialog)
+
+    assert dialog.windowTitle() == "Edit Contact"
+    assert dialog.name_edit.text() == "Acme Consulting"
+    assert dialog.kind_combo.currentData() is ContactKind.VENDOR
+    assert dialog.email_edit.text() == "billing@acme.example"
+    assert dialog.city_edit.text() == "Springfield"
+
+    # The loaded values round-trip back out unchanged.
+    data = dialog.contact_data()
+    assert data.name == "Acme Consulting"
+    assert data.kind is ContactKind.VENDOR
+    assert data.email == "billing@acme.example"
+    assert data.city == "Springfield"
+
+
+def test_contact_dialog_fields_are_roomy_and_grow_with_window(qtbot):
+    dialog = ContactDialog()
+    qtbot.addWidget(dialog)
+    dialog.show()
+
+    # The fields start out wide rather than hugging their content.
+    initial_width = dialog.name_edit.width()
+    assert initial_width >= 280
+
+    # Widening the window widens the fields too.
+    dialog.resize(900, 600)
+    qtbot.waitExposed(dialog)
+    assert dialog.name_edit.width() > initial_width
+
+
+def test_contact_dialog_height_is_locked(qtbot):
+    dialog = ContactDialog()
+    qtbot.addWidget(dialog)
+    dialog.show()
+
+    # The height is fixed: minimum and maximum agree.
+    assert dialog.minimumHeight() == dialog.maximumHeight()
+    locked_height = dialog.height()
+    assert locked_height > 0
+
+    # Resizing changes the width but never the height.
+    dialog.resize(900, 200)
+    assert dialog.height() == locked_height
+    dialog.resize(900, 1400)
+    assert dialog.height() == locked_height
+    assert dialog.width() == 900
+
+
+def test_contact_dialog_size_persists(qtbot, initialized_db):
+    """The dialog's window size survives a close-and-reopen cycle."""
+    first = ContactDialog()
+    qtbot.addWidget(first)
+    first.show()
+    first.resize(800, first.height())
+    first.accept()  # fires finished, which saves the geometry
+
+    # The geometry was written to the document's settings.
+    saved = get_setting("ContactDialog.geometry")
+    assert saved is not None
+    assert saved["width"] == 800
+
+    # A new dialog restores the saved width.
+    second = ContactDialog()
+    qtbot.addWidget(second)
+    second.show()
+    assert second.width() == 800
+
+
 # --- The section's detail view ---
 
 
@@ -92,6 +188,18 @@ def _detail(item: ContactsItem):
     assert table is not None
     assert search is not None
     return detail, table, search
+
+
+def _button(detail: QWidget, text: str) -> QPushButton:
+    """The QPushButton in *detail* whose label is *text*.
+
+    The detail view has more than one button, so findChild alone is
+    ambiguous; matching on the label picks the right one.
+    """
+    for button in detail.findChildren(QPushButton):
+        if button.text() == text:
+            return button
+    raise AssertionError(f"no button labelled {text!r}")
 
 
 def test_contacts_detail_lists_contacts(qtbot, initialized_db):
@@ -183,9 +291,7 @@ def test_new_contact_button_creates_contact(qtbot, initialized_db, monkeypatch):
     detail, table, _ = _detail(ContactsItem())
     assert table.rowCount() == 0
 
-    button = detail.findChild(QPushButton)
-    assert button is not None
-    button.click()
+    _button(detail, "New Contact...").click()
 
     assert table.rowCount() == 1
     assert table.item(0, 0).text() == "Acme Consulting"
@@ -209,10 +315,102 @@ def test_new_contact_button_cancel_creates_nothing(qtbot, initialized_db, monkey
     monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
 
     detail, table, _ = _detail(ContactsItem())
-    button = detail.findChild(QPushButton)
-    assert button is not None
-    button.click()
+    _button(detail, "New Contact...").click()
 
     assert table.rowCount() == 0
     with session_scope() as session:
         assert session.scalars(select(Contact)).all() == []
+
+
+def test_double_click_opens_editor_and_updates(qtbot, initialized_db, monkeypatch):
+    with session_scope() as session:
+        session.add(Contact(name="Acme Consulting", kind=ContactKind.CLIENT))
+    with session_scope() as session:
+        contact_id = session.scalars(select(Contact)).one().id
+
+    opened: list[int | None] = []
+
+    class _FakeDialog:
+        def __init__(self, parent=None, contact_id=None):
+            opened.append(contact_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def contact_data(self):
+            return ContactData(name="Acme Consulting LLC", kind=ContactKind.BOTH)
+
+    monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
+
+    _, table, _ = _detail(ContactsItem())
+    table.cellDoubleClicked.emit(0, 0)
+
+    # The dialog opened on the row's contact, and saving rewrote it.
+    assert opened == [contact_id]
+    with session_scope() as session:
+        contact = session.get(Contact, contact_id)
+        assert contact.name == "Acme Consulting LLC"
+        assert contact.kind is ContactKind.BOTH
+    # The table reloaded with the edited contact.
+    assert table.item(0, 0).text() == "Acme Consulting LLC"
+
+
+def test_double_click_cancel_leaves_contact_unchanged(
+    qtbot, initialized_db, monkeypatch
+):
+    with session_scope() as session:
+        session.add(Contact(name="Acme Consulting", kind=ContactKind.CLIENT))
+
+    class _FakeDialog:
+        def __init__(self, parent=None, contact_id=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def contact_data(self):
+            raise AssertionError("contact_data must not be read on cancel")
+
+    monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
+
+    _, table, _ = _detail(ContactsItem())
+    table.cellDoubleClicked.emit(0, 0)
+
+    with session_scope() as session:
+        contact = session.scalars(select(Contact)).one()
+        assert contact.name == "Acme Consulting"
+        assert contact.kind is ContactKind.CLIENT
+
+
+def test_import_button_imports_vcf(qtbot, initialized_db, monkeypatch):
+    shown = []
+
+    class _FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(SAMPLE_VCF), "")
+
+    class _FakeMessageBox:
+        @staticmethod
+        def information(*args):
+            shown.append(args)
+
+        @staticmethod
+        def warning(*args):
+            shown.append(args)
+
+        @staticmethod
+        def critical(*args):
+            shown.append(args)
+
+    monkeypatch.setattr("app.sections.contacts.QFileDialog", _FakeFileDialog)
+    monkeypatch.setattr("app.sections.contacts.QMessageBox", _FakeMessageBox)
+
+    detail, table, _ = _detail(ContactsItem())
+    assert table.rowCount() == 0
+
+    _button(detail, "Import...").click()
+
+    # The three named cards imported; the nameless one was skipped.
+    assert table.rowCount() == 3
+    assert shown

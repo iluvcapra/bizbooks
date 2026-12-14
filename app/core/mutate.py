@@ -269,3 +269,32 @@ def create_contact(data: ContactData) -> int:
         # Assign the id before the scope commits, so it can be returned.
         session.flush()
         return contact.id
+
+
+def update_contact(contact_id: int, data: ContactData) -> None:
+    """Rewrite an existing contact's fields from *data*.
+
+    Every field is replaced, so a field left blank in *data* clears the
+    contact's value for it. Raises ValueError if the contact id is
+    unknown or the name is blank.
+    """
+    name = data.name.strip()
+    if not name:
+        raise ValueError("A contact needs a name")
+    with session_scope() as session:
+        contact = session.get(Contact, contact_id)
+        if contact is None:
+            raise ValueError(f"Contact {contact_id!r} was not found")
+        contact.name = name
+        contact.kind = data.kind
+        contact.email = data.email
+        contact.website = data.website
+        contact.main_phone = data.main_phone
+        contact.mobile_phone = data.mobile_phone
+        contact.address_line_1 = data.address_line_1
+        contact.address_line_2 = data.address_line_2
+        contact.city = data.city
+        contact.region = data.region
+        contact.postal_code = data.postal_code
+        contact.country = data.country
+        contact.notes = data.notes

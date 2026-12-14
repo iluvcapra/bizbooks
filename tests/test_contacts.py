@@ -7,8 +7,8 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
-from app.core.fetch import fetch_contacts
-from app.core.mutate import ContactData, create_contact
+from app.core.fetch import fetch_contact, fetch_contacts
+from app.core.mutate import ContactData, create_contact, update_contact
 from app.core.schema import Attachment, Contact
 from app.core.types import ContactKind
 
@@ -223,3 +223,82 @@ def test_create_contact_rejects_blank_name(tmp_path):
     initialize(tmp_path / "test.books")
     with pytest.raises(ValueError):
         create_contact(ContactData(name="   ", kind=ContactKind.CLIENT))
+
+
+# --- Fetching one contact ---
+
+
+def test_fetch_contact_returns_full_data(tmp_path):
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        session.add(
+            Contact(
+                name="Acme Consulting",
+                kind=ContactKind.CLIENT,
+                email="billing@acme.example",
+                website="https://acme.example",
+                city="Springfield",
+            )
+        )
+    with db.session_scope() as session:
+        contact_id = session.scalars(select(Contact)).one().id
+    data = fetch_contact(contact_id)
+    assert data is not None
+    assert data.name == "Acme Consulting"
+    assert data.kind is ContactKind.CLIENT
+    assert data.email == "billing@acme.example"
+    assert data.website == "https://acme.example"
+    assert data.city == "Springfield"
+    # Fields the contact never set come back as None.
+    assert data.notes is None
+    assert data.postal_code is None
+
+
+def test_fetch_contact_unknown_id_returns_none(tmp_path):
+    initialize(tmp_path / "test.books")
+    assert fetch_contact(999) is None
+
+
+# --- Editing ---
+
+
+def test_update_contact_rewrites_fields(tmp_path):
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        session.add(
+            Contact(
+                name="Acme Consulting",
+                kind=ContactKind.CLIENT,
+                email="billing@acme.example",
+                city="Springfield",
+            )
+        )
+    with db.session_scope() as session:
+        contact_id = session.scalars(select(Contact)).one().id
+    update_contact(
+        contact_id,
+        ContactData(name="Acme Consulting LLC", kind=ContactKind.BOTH, city="Portland"),
+    )
+    with db.session_scope() as session:
+        contact = session.get(Contact, contact_id)
+        assert contact.name == "Acme Consulting LLC"
+        assert contact.kind is ContactKind.BOTH
+        assert contact.city == "Portland"
+        # A field dropped from the update is cleared.
+        assert contact.email is None
+
+
+def test_update_contact_unknown_id_raises(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        update_contact(999, ContactData(name="X", kind=ContactKind.CLIENT))
+
+
+def test_update_contact_rejects_blank_name(tmp_path):
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        session.add(Contact(name="Acme Consulting", kind=ContactKind.CLIENT))
+    with db.session_scope() as session:
+        contact_id = session.scalars(select(Contact)).one().id
+    with pytest.raises(ValueError):
+        update_contact(contact_id, ContactData(name="  ", kind=ContactKind.CLIENT))

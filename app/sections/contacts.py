@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QStyle,
     QTableWidget,
@@ -15,9 +18,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.database import default_database
 from app.core.fetch import ContactRow, fetch_contacts
-from app.core.mutate import create_contact
+from app.core.mutate import create_contact, update_contact
 from app.core.types import ContactKind
+from app.ingest.vcf import import_vcf
 from app.views.source_item import SourceItem
 from app.windows.contact_dialog import ContactDialog
 
@@ -58,7 +63,9 @@ class ContactsItem(SourceItem):
 
     A search box and a kind filter narrow the list; the table shows
     each contact's name, kind, email, phones, and city. The New
-    Contact button opens a dialog that creates a contact.
+    Contact button opens a dialog that creates a contact, double-clicking
+    a row opens the same dialog to edit it, and the Import button loads
+    contacts from a vCard file.
     """
 
     def __init__(self) -> None:
@@ -109,15 +116,67 @@ class ContactsItem(SourceItem):
                 create_contact(dialog.contact_data())
                 reload_contacts()
 
+        def edit_contact(contact_id: int) -> None:
+            """Open the dialog on an existing contact; saving rewrites it."""
+            dialog = ContactDialog(container, contact_id=contact_id)
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                update_contact(contact_id, dialog.contact_data())
+                reload_contacts()
+
+        def on_row_double_clicked(row: int, _column: int) -> None:
+            """Treat a double-click on a contact row as 'edit this contact'."""
+            item = table.item(row, _COL_NAME)
+            if item is None:
+                return
+            contact_id = item.data(Qt.ItemDataRole.UserRole)
+            if not isinstance(contact_id, int):
+                return
+            edit_contact(contact_id)
+
+        def run_import() -> None:
+            """Import contacts from a vCard file."""
+            path, _ = QFileDialog.getOpenFileName(
+                container,
+                "Import contacts",
+                "",
+                "vCard files (*.vcf);;All files (*)",
+            )
+            if not path:
+                return
+            db = default_database()
+            if db is None:
+                QMessageBox.warning(container, "Import", "No database is open.")
+                return
+            try:
+                result = import_vcf(path, db)
+            except (OSError, ValueError) as exc:
+                QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
+                return
+            reload_contacts()
+            message = (
+                f"Imported {result.imported}"
+                f" contact{'' if result.imported == 1 else 's'}"
+            )
+            if result.matched:
+                message += (
+                    f", matched {result.matched}"
+                    f" duplicate{'' if result.matched == 1 else 's'}"
+                )
+            QMessageBox.information(container, "Import", message + ".")
+
         new_button = QPushButton("New Contact...")
         new_button.clicked.connect(new_contact)
+        import_button = QPushButton("Import...")
+        import_button.clicked.connect(run_import)
         button_row = QHBoxLayout()
         button_row.addStretch()
+        button_row.addWidget(import_button)
         button_row.addWidget(new_button)
         layout.addLayout(button_row)
 
         search_edit.textChanged.connect(lambda _text: reload_contacts())
         kind_combo.currentIndexChanged.connect(lambda _index: reload_contacts())
+        table.cellDoubleClicked.connect(on_row_double_clicked)
 
         reload_contacts()
 
@@ -136,3 +195,6 @@ class ContactsItem(SourceItem):
         ]
         for column, value in enumerate(values):
             table.setItem(row, column, QTableWidgetItem(value))
+        # Carry the contact id on the name cell so a double-click can
+        # open the row for editing.
+        table.item(row, _COL_NAME).setData(Qt.ItemDataRole.UserRole, contact.id)

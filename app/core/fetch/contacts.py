@@ -5,6 +5,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app.core.database import session_scope
+from app.core.mutate import ContactData
 from app.core.schema import Contact
 from app.core.types import ContactKind
 
@@ -64,3 +65,30 @@ def fetch_contacts(
         )
         for contact in contacts
     ]
+
+
+def fetch_contact(contact_id: int) -> ContactData | None:
+    """One contact's full data as plain values, or None if the id is unknown.
+
+    Unlike ContactRow, which carries only the fields the table shows,
+    this returns every field, so an editor can prefill from it.
+    """
+    with session_scope() as session:
+        contact = session.get(Contact, contact_id)
+        if contact is None:
+            return None
+        return ContactData(
+            name=contact.name,
+            kind=contact.kind,
+            email=contact.email,
+            website=contact.website,
+            main_phone=contact.main_phone,
+            mobile_phone=contact.mobile_phone,
+            address_line_1=contact.address_line_1,
+            address_line_2=contact.address_line_2,
+            city=contact.city,
+            region=contact.region,
+            postal_code=contact.postal_code,
+            country=contact.country,
+            notes=contact.notes,
+        )
