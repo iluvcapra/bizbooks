@@ -338,6 +338,19 @@ class SplitDialog(UiStateMixin, QDialog):
             return row.amount if row.side == AccountSide.DEBIT else -row.amount
         return row.amount
 
+    @staticmethod
+    def _parse_money(text: str) -> Decimal | None:
+        """Parse a money cell's text into a non-negative magnitude.
+
+        Returns None when the text is not a valid amount or is negative,
+        since the column already picks the side.
+        """
+        try:
+            amount = Decimal(text.replace(",", "").lstrip("$"))
+        except InvalidOperation:
+            return None
+        return amount if amount >= 0 else None
+
     def _update_totals(self) -> None:
         # An entry's amount is signed relative to its account's natural
         # balance, so amounts on credit-side accounts are flipped to put
@@ -531,14 +544,8 @@ class SplitDialog(UiStateMixin, QDialog):
                 self._restore_cell(row, column, leg)
                 return
         elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
-            try:
-                amount = Decimal(text.replace(",", "").lstrip("$"))
-            except InvalidOperation:
-                self._restore_cell(row, column, leg)
-                return
-            # The column picks the side, so a negative magnitude does
-            # not belong in either one.
-            if amount < 0:
+            amount = self._parse_money(text)
+            if amount is None:
                 self._restore_cell(row, column, leg)
                 return
             leg.amount = amount if column == _DEBIT_COLUMN else -amount
@@ -564,14 +571,8 @@ class SplitDialog(UiStateMixin, QDialog):
         if column in (_REF_COLUMN, _NAME_COLUMN, _MEMO_COLUMN):
             entry = entry._replace(**{_LEG_TEXT_FIELDS[column]: text or None})
         elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
-            try:
-                amount = Decimal(text.replace(",", "").lstrip("$"))
-            except InvalidOperation:
-                self._restore_cell(row, column, entry)
-                return
-            # The column picks the side, so a negative magnitude does
-            # not belong in either one.
-            if amount < 0:
+            amount = self._parse_money(text)
+            if amount is None:
                 self._restore_cell(row, column, entry)
                 return
             # The cell speaks the ledger scale; the row stores the
