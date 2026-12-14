@@ -892,3 +892,45 @@ def test_statements_import_switches_view_to_imported_account(
 
     assert combo.currentData() == revenue_id
     assert ("information", "Imported 20 transactions.") in messages
+
+
+def test_statements_import_reports_linked_entry(qtbot, seeded_db, monkeypatch):
+    """A line matching a manual entry is reported as linked, not booked."""
+    container, _ = _cash_detail(qtbot, seeded_db)
+    cash_id = _account_id(seeded_db, "Cash")
+    # A hand-entered entry the first sample line logically matches.
+    with seeded_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        entry = Entry(amount=Decimal("3850.00"), name="My deposit")
+        entry.transaction = Transaction(date=date(2025, 1, 2))
+        cash.entries.append(entry)
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(container).click()
+
+    assert (
+        "information",
+        "Imported 19 transactions, linked 1 existing entry.",
+    ) in messages
+
+
+def test_statements_import_reports_review(qtbot, seeded_db, monkeypatch):
+    """A line with several possible counterparts is reported as parked."""
+    container, _ = _cash_detail(qtbot, seeded_db)
+    cash_id = _account_id(seeded_db, "Cash")
+    with seeded_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        for name in ("First", "Second"):
+            entry = Entry(amount=Decimal("3850.00"), name=name)
+            entry.transaction = Transaction(date=date(2025, 1, 2))
+            cash.entries.append(entry)
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(container).click()
+
+    assert (
+        "information",
+        "Imported 19 transactions, 1 awaiting review.",
+    ) in messages

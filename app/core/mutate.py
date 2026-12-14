@@ -8,13 +8,20 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.schema import Account, Contact, Entry, Transaction
+from app.core.schema import (
+    Account,
+    Contact,
+    Entry,
+    ImportedTransaction,
+    Transaction,
+)
 from app.core.types import (
     AccountSide,
     Amount,
     ContactKind,
     Debit,
     EntryStatus,
+    ImportStatus,
 )
 
 
@@ -382,6 +389,184 @@ def set_entry_status(entry_id: int, status: EntryStatus) -> None:
         if entry is None:
             raise ValueError(f"Entry {entry_id!r} was not found")
         entry.status = status
+
+
+def unmatch_import(import_id: int) -> None:
+    """Unlink an imported record from its counterpart entry.
+
+    Unmatching only unlinks: both the record and the entry survive. The
+    record returns to UNMATCHED, so the review UI can match it again,
+    book it again, or ignore it; re-importing the file skips the line,
+    record and all. A match's backfill is reverted on the entry it wrote
+    — status demoted past CLEARED, and the FITID/reference filled only
+    where the entry held none — leaving the user's own edits alone; an
+    entry booked from the record is left entirely alone, as it carries
+    the line's fields of its own. Raises ValueError if the id is unknown
+    or the record is not MATCHED.
+    """
+    with session_scope() as session:
+        record = session.get(ImportedTransaction, import_id)
+        if record is None:
+            raise ValueError(
+                f"Imported transaction {import_id!r} was not found"
+            )
+        if record.status is not ImportStatus.MATCHED or record.entry_id is None:
+            raise ValueError(
+                f"Imported transaction {import_id!r} is not matched to an entry"
+            )
+        if not record.booked_entry and record.entry is not None:
+            # Revert what the match wrote, leaving user changes alone.
+            # A booked entry carries the line's fields of its own and is
+            # left alone.
+            entry = record.entry
+            # Entry.status holds the enum's character, not the member;
+            # compare by equality, as the deletion guard does.
+            if entry.status == EntryStatus.CLEARED:
+                entry.status = EntryStatus.UNSET
+            if record.fitid is not None and entry.fitid == record.fitid:
+                entry.fitid = None
+            if (
+                record.reference is not None
+                and entry.reference == record.reference
+            ):
+                entry.reference = None
+        record.entry = None
+        record.status = ImportStatus.UNMATCHED
+
+
+def _backfill_confirmed_entry(
+    entry: Entry, fitid: str | None, reference: str | None
+) -> None:
+    """Mark an entry as confirmed by the bank line it matches.
+
+    The entry becomes CLEARED — unless reconciled, which is locked — and
+    picks up the line's FITID and reference where it holds none. The
+    user's own text stays theirs; unmatching reverts what this writes.
+    Entry.status holds the enum's character, not the member, so the
+    comparison uses equality, as the deletion guard does.
+    """
+    if entry.status != EntryStatus.RECONCILED:
+        entry.status = EntryStatus.CLEARED
+    if fitid is not None and entry.fitid is None:
+        entry.fitid = fitid
+    if reference is not None and entry.reference is None:
+        entry.reference = reference
+
+
+def book_import(import_id: int) -> None:
+    """Book an awaiting-review line as a fresh entry and link it.
+
+    The entry carries the line's own fields — date, amount, name, memo,
+    reference, and FITID — cleared as an import would book it. The
+    account's locked guard applies here as everywhere new transactions
+    land. Raises ValueError if the id is unknown or the record is not
+    awaiting review.
+    """
+    with session_scope() as session:
+        record = session.get(ImportedTransaction, import_id)
+        if record is None:
+            raise ValueError(
+                f"Imported transaction {import_id!r} was not found"
+            )
+        if record.status is not ImportStatus.UNMATCHED:
+            raise ValueError(
+                f"Imported transaction {import_id!r} is not awaiting review"
+            )
+        account = record.account
+        if account.locked:
+            raise ValueError(_LOCKED_MESSAGE.format(name=account.name))
+        entry = Entry(
+            amount=record.amount,
+            name=record.name,
+            memo=record.memo,
+            fitid=record.fitid,
+            reference=record.reference,
+            status=EntryStatus.CLEARED,
+        )
+        entry.transaction = Transaction(date=record.date)
+        account.entries.append(entry)
+        record.entry = entry
+        record.status = ImportStatus.MATCHED
+        record.booked_entry = True
+
+
+def ignore_import(import_id: int) -> None:
+    """Mark an awaiting-review line as ignored; no counterpart entry.
+
+    Raises ValueError if the id is unknown or the record is not awaiting
+    review — a matched line must be unmatched first.
+    """
+    with session_scope() as session:
+        record = session.get(ImportedTransaction, import_id)
+        if record is None:
+            raise ValueError(
+                f"Imported transaction {import_id!r} was not found"
+            )
+        if record.status is not ImportStatus.UNMATCHED:
+            raise ValueError(
+                f"Imported transaction {import_id!r} is not awaiting review"
+            )
+        record.status = ImportStatus.IGNORED
+
+
+def restore_import(import_id: int) -> None:
+    """Return an ignored line to awaiting review.
+
+    Raises ValueError if the id is unknown or the record is not ignored.
+    """
+    with session_scope() as session:
+        record = session.get(ImportedTransaction, import_id)
+        if record is None:
+            raise ValueError(
+                f"Imported transaction {import_id!r} was not found"
+            )
+        if record.status is not ImportStatus.IGNORED:
+            raise ValueError(
+                f"Imported transaction {import_id!r} is not ignored"
+            )
+        record.status = ImportStatus.UNMATCHED
+
+
+def match_import(import_id: int, entry_id: int) -> None:
+    """Link an awaiting-review line to an existing entry.
+
+    The entry must sit on the line's account and not already stand for
+    another imported line: one entry is at most one bank line. The entry
+    is backfilled as the line's confirmation — cleared unless reconciled,
+    taking the line's FITID and reference where empty — and the record
+    becomes MATCHED without booking anything new. Raises ValueError if
+    the record is not awaiting review, the entry is unknown or sits on
+    another account, or it is already claimed by another record.
+    """
+    with session_scope() as session:
+        record = session.get(ImportedTransaction, import_id)
+        if record is None:
+            raise ValueError(
+                f"Imported transaction {import_id!r} was not found"
+            )
+        if record.status is not ImportStatus.UNMATCHED:
+            raise ValueError(
+                f"Imported transaction {import_id!r} is not awaiting review"
+            )
+        entry = session.get(Entry, entry_id)
+        if entry is None:
+            raise ValueError(f"Entry {entry_id!r} was not found")
+        if entry.account_id != record.account_id:
+            raise ValueError(
+                f"Entry {entry_id!r} must sit on the line's account"
+            )
+        claimed = session.scalar(
+            select(func.count())
+            .select_from(ImportedTransaction)
+            .where(ImportedTransaction.entry_id == entry_id)
+        )
+        if claimed:
+            raise ValueError(
+                f"Entry {entry_id!r} already stands for another imported line"
+            )
+        _backfill_confirmed_entry(entry, record.fitid, record.reference)
+        record.entry = entry
+        record.status = ImportStatus.MATCHED
 
 
 class ContactData(NamedTuple):

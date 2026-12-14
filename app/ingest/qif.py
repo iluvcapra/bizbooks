@@ -10,7 +10,12 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import Amount, EntryStatus
+from app.core.types import Amount
+from app.ingest.matching import (
+    StatementLine,
+    resolve_line,
+    source_key,
+)
 from app.ingest.result import ImportResult
 
 
@@ -78,14 +83,17 @@ def import_qif(
 ) -> ImportResult:
     """Import the transactions in a QIF file into the database.
 
-    Each parsed transaction becomes a Transaction carrying the date, with
-    a single Entry holding the remaining fields, attached to *account*.
-    QIF carries no FITID, so duplicates are matched on the combination of
-    account, date, amount, reference, and name: a transaction matching one
-    already on the account — or repeating an earlier one in the same file —
-    is left out. The account must already be persisted in *db* and must
-    not be locked; everything is added in a single session. Returns an
-    ImportResult counting what was imported and matched.
+    Each parsed transaction is resolved as a statement line against
+    *account* — see app.ingest.matching: booked, linked to a pre-existing
+    entry, parked for review, or skipped. QIF carries no FITID, so a
+    line's identity is the hash of its date, amount, reference, and name;
+    a line whose key is already recorded for the account — or matching
+    one of its entries (from an import or manual entry made before the
+    record table existed) — is skipped, so re-importing a statement does
+    not duplicate it. The account must already be persisted in *db* and
+    must not be locked; everything is added in a single session. Returns
+    an ImportResult counting what was imported, skipped, linked, and
+    parked.
     """
     transactions = parse_qif(path)
     with db.session_scope() as session:
@@ -101,32 +109,40 @@ def import_qif(
                 f"Account {target.name!r} is locked and cannot take "
                 "new transactions"
             )
-        # Duplicate key: (amount, date, reference, name); the account is
-        # fixed by the query's filter.
+        # Legacy guard: entries on the account — imported or entered by
+        # hand — whose fields match a line's identity are honored, so old
+        # files don't re-book what the account already holds.
         known = {
-            (amount, txn_date, ref, name)
+            source_key(txn_date, amount, ref, name)
             for amount, txn_date, ref, name in session.execute(
                 select(Entry.amount, Transaction.date, Entry.reference, Entry.name)
                 .join(Transaction, Entry.transaction_id == Transaction.id)
                 .where(Entry.account_id == target.id)
             )
         }
-        imported = 0
-        matched = 0
+        imported = matched = linked = review = 0
         for txn in transactions:
-            key = (txn.amount, txn.date, txn.reference, txn.name)
-            if key in known:
-                matched += 1
-                continue
-            known.add(key)
-            entry = Entry(
+            line = StatementLine(
+                date=txn.date,
                 amount=txn.amount,
                 name=txn.name,
                 memo=txn.memo,
                 reference=txn.reference,
-                status=EntryStatus.CLEARED,
+                fitid=None,
             )
-            entry.transaction = Transaction(date=txn.date)
-            target.entries.append(entry)
-            imported += 1
-    return ImportResult(imported=imported, matched=matched)
+            key = source_key(line.date, line.amount, line.reference, line.name)
+            if key in known:
+                matched += 1
+                continue
+            outcome = resolve_line(session, target, key, line, "QIF")
+            if outcome == "imported":
+                imported += 1
+            elif outcome == "linked":
+                linked += 1
+            elif outcome == "parked":
+                review += 1
+            else:
+                matched += 1
+    return ImportResult(
+        imported=imported, matched=matched, linked=linked, review=review
+    )

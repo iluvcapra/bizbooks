@@ -125,6 +125,13 @@ def _import_message(result: ImportResult) -> str:
             f", matched {result.matched}"
             f" duplicate{'' if result.matched == 1 else 's'}"
         )
+    if result.linked:
+        message += (
+            f", linked {result.linked}"
+            f" existing entr{'y' if result.linked == 1 else 'ies'}"
+        )
+    if result.review:
+        message += f", {result.review} awaiting review"
     return message + "."
 
 

@@ -10,8 +10,13 @@ from bs4.element import NavigableString
 from sqlalchemy import select
 
 from app.core.database import Database
-from app.core.schema import Account, Entry, Transaction
-from app.core.types import Amount, EntryStatus
+from app.core.schema import Account, Entry
+from app.core.types import Amount
+from app.ingest.matching import (
+    StatementLine,
+    resolve_line,
+    source_key,
+)
 from app.ingest.result import ImportResult
 
 
@@ -108,15 +113,16 @@ def import_qfx(
 ) -> ImportResult:
     """Import the transactions in a QFX file into the database.
 
-    Each parsed transaction becomes a Transaction carrying the date, with
-    a single Entry holding the remaining fields, attached to *account*.
-    Transactions whose FITID is already present on the account — or that
-    repeat a FITID earlier in the same file — match an existing transaction
-    and are left out, so re-importing a statement does not duplicate it.
-    Transactions without a FITID cannot be matched and are always imported.
-    The account must already be persisted in *db* and must not be locked;
-    everything is added in a single session. Returns an ImportResult
-    counting what was imported and matched.
+    Each parsed transaction is resolved as a statement line against
+    *account* — see app.ingest.matching: booked, linked to a pre-existing
+    entry, parked for review, or skipped. A line whose FITID is already
+    recorded for the account, or carried by one of its entries (from an
+    import made before the record table existed), is skipped, so
+    re-importing a statement does not duplicate it; lines without a FITID
+    are tracked by the hash of their fields instead. The account must
+    already be persisted in *db* and must not be locked; everything is
+    added in a single session. Returns an ImportResult counting what was
+    imported, skipped, linked, and parked.
     """
     transactions = parse_qfx(path)
     with db.session_scope() as session:
@@ -132,6 +138,9 @@ def import_qfx(
                 f"Account {target.name!r} is locked and cannot take "
                 "new transactions"
             )
+        # Legacy guard: entries booked by imports made before the record
+        # table existed still carry their FITID; honoring them keeps old
+        # files from re-booking.
         known_fitids = set(
             session.scalars(
                 select(Entry.fitid).where(
@@ -140,23 +149,35 @@ def import_qfx(
                 )
             )
         )
-        imported = 0
-        matched = 0
+        imported = matched = linked = review = 0
         for txn in transactions:
-            if txn.fitid is not None:
-                if txn.fitid in known_fitids:
-                    matched += 1
-                    continue
-                known_fitids.add(txn.fitid)
-            entry = Entry(
+            line = StatementLine(
+                date=txn.date,
                 amount=txn.amount,
                 name=txn.name,
                 memo=txn.memo,
-                fitid=txn.fitid,
                 reference=txn.reference,
-                status=EntryStatus.CLEARED,
+                fitid=txn.fitid,
             )
-            entry.transaction = Transaction(date=txn.date)
-            target.entries.append(entry)
-            imported += 1
-    return ImportResult(imported=imported, matched=matched)
+            if line.fitid is not None and line.fitid in known_fitids:
+                matched += 1
+                continue
+            key = (
+                line.fitid
+                if line.fitid is not None
+                else source_key(
+                    line.date, line.amount, line.reference, line.name
+                )
+            )
+            outcome = resolve_line(session, target, key, line, "QFX")
+            if outcome == "imported":
+                imported += 1
+            elif outcome == "linked":
+                linked += 1
+            elif outcome == "parked":
+                review += 1
+            else:
+                matched += 1
+    return ImportResult(
+        imported=imported, matched=matched, linked=linked, review=review
+    )

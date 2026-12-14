@@ -1,0 +1,158 @@
+"""Read-only queries that back the import review view."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import NamedTuple
+
+from sqlalchemy import select
+
+from app.core.database import session_scope
+from app.core.schema import Account, Entry, ImportedTransaction, Transaction
+from app.core.types import Amount, EntryStatus, ImportStatus
+
+
+class ImportedRow(NamedTuple):
+    """One imported statement line as fetched for display."""
+
+    id: int
+    date: date
+    amount: Amount
+    name: str | None
+    memo: str | None
+    reference: str | None
+    fitid: str | None
+    source: str
+    status: ImportStatus
+    account_id: int
+    account_name: str
+    entry_id: int | None
+    booked_entry: bool
+
+
+class MatchCandidate(NamedTuple):
+    """One entry the picker offers for a parked line.
+
+    ``claimed`` marks an entry already linked to an import record: one
+    entry stands for at most one bank line, so it cannot be another
+    line's counterpart. Claimed entries are listed anyway — the picker
+    shows them disabled, with the reason — rather than hidden, so a
+    search for their name finds them.
+    """
+
+    entry_id: int
+    date: date
+    amount: Amount
+    name: str | None
+    memo: str | None
+    status: EntryStatus
+    claimed: bool
+
+
+def _to_row(
+    record: ImportedTransaction, account_name: str
+) -> ImportedRow:
+    """Build the display row for one record."""
+    return ImportedRow(
+        id=record.id,
+        date=record.date,
+        amount=record.amount,
+        name=record.name,
+        memo=record.memo,
+        reference=record.reference,
+        fitid=record.fitid,
+        source=record.source,
+        status=record.status,
+        account_id=record.account_id,
+        account_name=account_name,
+        entry_id=record.entry_id,
+        booked_entry=record.booked_entry,
+    )
+
+
+def fetch_imported_rows(
+    status: ImportStatus | None = None,
+    search: str | None = None,
+) -> list[ImportedRow]:
+    """Imported statement lines, in date order, each with its account.
+
+    *status* narrows to one lifecycle stage; *search* is a
+    case-insensitive substring matched against the line's name, memo,
+    reference, and FITID.
+    """
+    stmt = select(ImportedTransaction, Account.name).join(
+        Account, ImportedTransaction.account_id == Account.id
+    )
+    if status is not None:
+        stmt = stmt.where(ImportedTransaction.status == status)
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.where(
+            ImportedTransaction.name.ilike(pattern)
+            | ImportedTransaction.memo.ilike(pattern)
+            | ImportedTransaction.reference.ilike(pattern)
+            | ImportedTransaction.fitid.ilike(pattern)
+        )
+    with session_scope() as session:
+        rows = session.execute(
+            stmt.order_by(ImportedTransaction.date, ImportedTransaction.id)
+        ).all()
+    return [_to_row(record, account_name) for record, account_name in rows]
+
+
+def fetch_imported_record(import_id: int) -> ImportedRow | None:
+    """One imported line with its account's name, or None if unknown."""
+    stmt = (
+        select(ImportedTransaction, Account.name)
+        .join(Account, ImportedTransaction.account_id == Account.id)
+        .where(ImportedTransaction.id == import_id)
+    )
+    with session_scope() as session:
+        row = session.execute(stmt).one_or_none()
+    if row is None:
+        return None
+    record, account_name = row
+    return _to_row(record, account_name)
+
+
+def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
+    """Entries on the account a parked line could be matched to.
+
+    Entries already linked to an import record come back with
+    ``claimed`` set; they cannot be another line's counterpart, but they
+    are listed so the picker can show them disabled rather than hiding
+    them. Ordered by date, then id.
+    """
+    with session_scope() as session:
+        claimed_entry_ids = set(
+            session.scalars(
+                select(ImportedTransaction.entry_id).where(
+                    ImportedTransaction.entry_id.is_not(None)
+                )
+            )
+        )
+        rows = session.execute(
+            select(
+                Entry.id,
+                Transaction.date,
+                Entry.amount,
+                Entry.name,
+                Entry.memo,
+                Entry.status,
+            )
+            .join(Transaction, Entry.transaction_id == Transaction.id)
+            .where(Entry.account_id == account_id)
+            .order_by(Transaction.date, Entry.id)
+        ).all()
+    return [
+        MatchCandidate(
+            entry_id=entry_id,
+            date=txn_date,
+            amount=amount,
+            name=name,
+            memo=memo,
+            status=EntryStatus(status),
+            claimed=entry_id in claimed_entry_ids,
+        )
+        for entry_id, txn_date, amount, name, memo, status in rows
+    ]

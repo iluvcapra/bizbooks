@@ -22,6 +22,13 @@ from app.core.fetch.entries import (
     EntryRow,
     fetch_entries,
 )
+from app.core.fetch.imports import (
+    ImportedRow,
+    MatchCandidate,
+    fetch_imported_record,
+    fetch_imported_rows,
+    fetch_match_candidates,
+)
 from app.core.fetch.transactions import (
     LedgerEntry,
     LedgerTransaction,
@@ -35,8 +42,10 @@ __all__ = [
     "AccountRow",
     "ContactRow",
     "EntryRow",
+    "ImportedRow",
     "LedgerEntry",
     "LedgerTransaction",
+    "MatchCandidate",
     "TransactionEntryRow",
     "fetch_account",
     "fetch_account_by_bank_ids",
@@ -48,8 +57,11 @@ __all__ = [
     "fetch_contacts",
     "fetch_deletable_account_ids",
     "fetch_entries",
+    "fetch_imported_record",
+    "fetch_imported_rows",
     "fetch_ledger_transactions",
     "fetch_locked_account_ids",
+    "fetch_match_candidates",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
 ]

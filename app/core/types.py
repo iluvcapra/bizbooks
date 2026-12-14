@@ -38,6 +38,22 @@ class ContactKind(Enum):
     BOTH = auto()
 
 
+class ImportStatus(Enum):
+    """Lifecycle of an imported statement line.
+
+    UNMATCHED: no counterpart entry linked — the line was parked at
+    import because several entries could match it, or an earlier match
+    was undone. MATCHED: linked to its counterpart entry through
+    ImportedTransaction.entry_id, whether the import booked it or it
+    matched a pre-existing entry. IGNORED: the user decided the line
+    needs no counterpart at all.
+    """
+
+    UNMATCHED = auto()
+    MATCHED = auto()
+    IGNORED = auto()
+
+
 class EntryStatus(StrEnum):
     """The single-character flag tracking an entry's clearing progress.
 
