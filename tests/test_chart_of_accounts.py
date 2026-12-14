@@ -311,7 +311,7 @@ def test_context_menu_delete_disabled_for_used_account(
     chart = ChartOfAccountsItem()
     _, tree = _detail(chart)
 
-    menu = chart._build_context_menu(tree, _item(tree, "Assets"))
+    menu = chart._build_context_menu(tree, _item(tree, "Assets"))  # pyright: ignore[reportArgumentType]
 
     assert not _action(menu, "Delete...").isEnabled()
     # The other actions stay available.
@@ -326,7 +326,7 @@ def test_context_menu_delete_enabled_for_unused_account(
     chart = ChartOfAccountsItem()
     _, tree = _detail(chart)
 
-    menu = chart._build_context_menu(tree, _item(tree, "Petty Cash"))
+    menu = chart._build_context_menu(tree, _item(tree, "Petty Cash"))  # pyright: ignore[reportArgumentType]
 
     assert _action(menu, "Delete...").isEnabled()
 
