@@ -246,6 +246,9 @@ def import_vcf(
             for email in session.scalars(
                 select(Contact.email).where(Contact.email.isnot(None))
             )
+            # The WHERE already excludes NULLs; this filter narrows the
+            # type for the checker and guards against a NULL slipping through.
+            if email is not None
         }
         imported = 0
         matched = 0

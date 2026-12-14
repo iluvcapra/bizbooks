@@ -197,4 +197,4 @@ class ContactsItem(SourceItem):
             table.setItem(row, column, QTableWidgetItem(value))
         # Carry the contact id on the name cell so a double-click can
         # open the row for editing.
-        table.item(row, _COL_NAME).setData(Qt.ItemDataRole.UserRole, contact.id)
+        table.item(row, _COL_NAME).setData(Qt.ItemDataRole.UserRole, contact.id)  # pyright: ignore[reportOptionalMemberAccess]
