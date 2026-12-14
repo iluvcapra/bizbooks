@@ -10,10 +10,12 @@ from sqlalchemy import Integer, Text
 from sqlalchemy.engine import Dialect
 from sqlalchemy.types import LargeBinary, TypeDecorator
 
-# A `Debit` is a money quantity where the sign indicates wether it is a debit (positive) or credit (negative)
+# A `Debit` is a money quantity where the sign indicates wether it is a 
+# debit (positive) or credit (negative)
 type Debit = Decimal
 
-# An `Amount` is a money quantity where the sign indicates it's effect on the natural balance of the associated account
+# An `Amount` is a money quantity where the sign indicates it's effect 
+# on the natural balance of the associated account
 type Amount = Decimal
 
 
