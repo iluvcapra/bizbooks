@@ -924,7 +924,7 @@ def test_add_counterpart_entry_rejects_locked_account(tmp_path):
     # Nothing was booked on either account.
     with db.session_scope() as session:
         txn = session.get(Transaction, txn_id)
-        assert len(txn.entries) == 1
+        assert len(txn.entries) == 1  # pyright: ignore[reportOptionalMemberAccess]
 
 
 def test_add_split_entries_rejects_locked_account(tmp_path):
@@ -959,7 +959,7 @@ def test_add_split_entries_rejects_locked_account(tmp_path):
     # either.
     with db.session_scope() as session:
         txn = session.get(Transaction, txn_id)
-        assert len(txn.entries) == 1
+        assert len(txn.entries) == 1  # pyright: ignore[reportOptionalMemberAccess]
 
 
 def test_update_transaction_entries_rejects_moving_onto_locked_account(
@@ -1008,8 +1008,8 @@ def test_update_transaction_entries_rejects_moving_onto_locked_account(
     # The entry stays on Cash, unwritten.
     with db.session_scope() as session:
         entry = session.get(Entry, entry_id)
-        assert entry.account.name == "Cash"
-        assert entry.name == "Old"
+        assert entry.account.name == "Cash"  # pyright: ignore[reportOptionalMemberAccess]
+        assert entry.name == "Old"  # pyright: ignore[reportOptionalMemberAccess]
 
 
 def test_update_transaction_entries_rewrites_entry_already_on_locked_account(
@@ -1056,5 +1056,5 @@ def test_update_transaction_entries_rewrites_entry_already_on_locked_account(
 
     with db.session_scope() as session:
         entry = session.get(Entry, entry_id)
-        assert entry.name == "New"
-        assert entry.account.name == "Sales Revenue"
+        assert entry.name == "New"  # pyright: ignore[reportOptionalMemberAccess]
+        assert entry.account.name == "Sales Revenue"  # pyright: ignore[reportOptionalMemberAccess]
