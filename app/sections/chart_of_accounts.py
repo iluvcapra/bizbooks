@@ -81,8 +81,9 @@ class ChartOfAccountsItem(SourceItem):
 
     The tree shows every account with its debit/credit marker and
     balance. The New Account button opens a dialog that creates an
-    account; the context menu edits one ("Properties..."), opens its
-    statement ("View statement"), or deletes an unused one.
+    account — pre-filling the selected tree account as its parent; the
+    context menu edits one ("Properties..."), opens its statement
+    ("View statement"), or deletes an unused one.
     """
 
     def __init__(self) -> None:
@@ -153,8 +154,14 @@ class ChartOfAccountsItem(SourceItem):
         self._tree.expandAll()
 
     def _new_account(self) -> None:
-        """Open the dialog to create an account; saving adds it to the tree."""
-        dialog = AccountDialog(self._tree)
+        """Open the dialog to create an account; saving adds it to the tree.
+
+        When an account is selected in the tree, it pre-populates the
+        dialog's Parent field, so the new account lands under it.
+        """
+        dialog = AccountDialog(
+            self._tree, default_parent_id=self._selected_account_id()
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
@@ -163,6 +170,14 @@ class ChartOfAccountsItem(SourceItem):
             QMessageBox.warning(self._tree, "New Account", str(exc))
             return
         self._reload()
+
+    def _selected_account_id(self) -> int | None:
+        """The account selected in the tree, or None when nothing is."""
+        item = self._tree.currentItem()
+        if item is None:
+            return None
+        account_id = item.data(0, Qt.ItemDataRole.UserRole)
+        return account_id if isinstance(account_id, int) else None
 
     def _edit_account(self, account_id: int) -> None:
         """Open the dialog on an existing account; saving rewrites it."""

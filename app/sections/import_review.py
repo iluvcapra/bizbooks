@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt
@@ -40,7 +41,7 @@ from app.core.mutate import (
 )
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
-from app.core.types import ImportStatus
+from app.core.types import Amount, ImportStatus
 from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
 from app.ingest.qif import import_qif
 from app.ingest.result import ImportResult
@@ -82,6 +83,10 @@ _STATUS_LABELS = {
 # historical name ("statements") predates the import flow moving here
 # from the Statements view; the string is kept so saved defaults survive.
 _KEY_IMPORT = "statements.import"
+
+# Settings key under which the review table stores its active sort
+# (column and direction), so it survives into the next session.
+_KEY_SORT = "import_review.sort"
 
 
 def _pick_import_file(parent: QWidget) -> str | None:
@@ -143,10 +148,10 @@ class ImportReviewItem(SourceItem):
     Right-clicking a line offers its actions: an awaiting-review line
     can be Matched to an existing entry, Booked as a fresh one (the
     split dialog then opens so it can gain counterpart legs), or
-    Ignored; a matched line can be viewed in its transaction — by
-    double-click or its action — or Unmatched, which unlinks it, leaving
-    the entry alive, and puts it back in review; an ignored line can be
-    Restored.
+    Ignored; a matched line can be viewed in its transaction or
+    Unmatched, which unlinks it, leaving the entry alive, and puts it
+    back in review; an ignored line can be Restored. Clicking a column
+    header sorts the table by that column.
     """
 
     def __init__(self) -> None:
@@ -158,6 +163,12 @@ class ImportReviewItem(SourceItem):
         # Set by the host window to refresh the source's pending-review
         # badge after an import or a review action changes the counts.
         self.on_counts_changed: Callable[[], None] | None = None
+        # The fetched rows and the active sort, kept on the instance so
+        # the sort survives a detail-view rebuild; _on_header_clicked
+        # persists it to the document.
+        self._rows: list[ImportedRow] = []
+        self._sort_column = _COL_DATE
+        self._sort_ascending = True
 
     def detail(self) -> QWidget:
         container = QWidget()
@@ -196,18 +207,36 @@ class ImportReviewItem(SourceItem):
         table.verticalHeader().setVisible(False)
         header = table.horizontalHeader()
         header.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.Stretch)
+        # Sorting is manual: the Amount column holds formatted currency,
+        # which Qt would sort as text. Clicking a header sorts by that
+        # column; the active sort is restored from the document.
+        table.setSortingEnabled(False)
+        saved_sort = get_setting(_KEY_SORT)
+        if (
+            isinstance(saved_sort, dict)
+            and isinstance(saved_sort.get("column"), int)
+            and 0 <= saved_sort["column"] < _COLUMN_COUNT
+        ):
+            self._sort_column = saved_sort["column"]
+            self._sort_ascending = bool(saved_sort.get("ascending", True))
+        header.setSortIndicatorShown(True)
+        header.setSortIndicator(
+            self._sort_column,
+            Qt.SortOrder.AscendingOrder
+            if self._sort_ascending
+            else Qt.SortOrder.DescendingOrder,
+        )
+        header.sectionClicked.connect(self._on_header_clicked)
         layout.addWidget(table, 1)
 
         self._table = table
 
         def reload_imports() -> None:
-            rows = fetch_imported_rows(
+            self._rows = fetch_imported_rows(
                 status=status_combo.currentData(),
                 search=search_edit.text().strip() or None,
             )
-            table.setRowCount(len(rows))
-            for row, imported in enumerate(rows):
-                self._fill_row(table, row, imported)
+            self._fill_sorted()
 
         self._reload_imports = reload_imports
 
@@ -215,8 +244,6 @@ class ImportReviewItem(SourceItem):
         table.customContextMenuRequested.connect(
             lambda pos: self._show_context_menu(table, pos)
         )
-        # Double-clicking a line whose counterpart exists opens it.
-        table.itemDoubleClicked.connect(self._on_row_double_clicked)
 
         search_edit.textChanged.connect(lambda _text: reload_imports())
         status_combo.currentIndexChanged.connect(
@@ -327,6 +354,58 @@ class ImportReviewItem(SourceItem):
             Qt.ItemDataRole.UserRole, imported
         )
 
+    def _fill_sorted(self) -> None:
+        """Fill the table with the stored rows, in the current sort order."""
+        rows = sorted(
+            self._rows,
+            key=self._sort_key,
+            reverse=not self._sort_ascending,
+        )
+        self._table.setRowCount(len(rows))
+        for row, imported in enumerate(rows):
+            self._fill_row(self._table, row, imported)
+
+    def _sort_key(self, imported: ImportedRow) -> date | Amount | str:
+        """The value *imported* sorts by under the active sort column.
+
+        Dates and amounts sort by their real values; text columns sort
+        case-insensitively; the Status column sorts by its label.
+        """
+        if self._sort_column == _COL_DATE:
+            return imported.date
+        if self._sort_column == _COL_AMOUNT:
+            return imported.amount
+        if self._sort_column == _COL_NAME:
+            return (imported.name or "").casefold()
+        if self._sort_column == _COL_ACCOUNT:
+            return imported.account_name.casefold()
+        if self._sort_column == _COL_MEMO:
+            return (imported.memo or "").casefold()
+        if self._sort_column == _COL_REFERENCE:
+            return (imported.reference or "").casefold()
+        if self._sort_column == _COL_SOURCE:
+            return imported.source.casefold()
+        return _STATUS_LABELS[imported.status]
+
+    def _on_header_clicked(self, column: int) -> None:
+        """Sort by the clicked column, toggling direction on a repeat click."""
+        if column == self._sort_column:
+            self._sort_ascending = not self._sort_ascending
+        else:
+            self._sort_column = column
+            self._sort_ascending = True
+        order = (
+            Qt.SortOrder.AscendingOrder
+            if self._sort_ascending
+            else Qt.SortOrder.DescendingOrder
+        )
+        self._table.horizontalHeader().setSortIndicator(column, order)
+        set_setting(
+            _KEY_SORT,
+            {"column": column, "ascending": self._sort_ascending},
+        )
+        self._fill_sorted()
+
     def _show_context_menu(self, table: QTableWidget, pos: QPoint) -> None:
         """Show the per-line context menu at a viewport position."""
         item = table.itemAt(pos)
@@ -380,17 +459,6 @@ class ImportReviewItem(SourceItem):
         """Tell the host window the pending-review counts may have moved."""
         if self.on_counts_changed is not None:
             self.on_counts_changed()
-
-    def _on_row_double_clicked(self, item: QTableWidgetItem) -> None:
-        """Double-clicking a line opens its transaction, when it has one."""
-        # itemDoubleClicked carries the clicked item; the line travels on
-        # that row's date cell.
-        date_item = self._table.item(item.row(), _COL_DATE)
-        if date_item is None:
-            return
-        imported = date_item.data(Qt.ItemDataRole.UserRole)
-        if isinstance(imported, ImportedRow) and imported.transaction_id is not None:
-            self._view_transaction(imported)
 
     def _view_transaction(self, imported: ImportedRow) -> None:
         """Open the line's counterpart transaction in the split dialog."""

@@ -53,6 +53,16 @@ def test_account_dialog_account_data(qtbot, initialized_db):
     assert data.parent_id == liabilities_id
 
 
+def test_account_dialog_default_parent_preselects(qtbot, initialized_db):
+    """A default_parent_id pre-selects that account as the new parent."""
+    assets_id = _account_id("Assets")
+    dialog = AccountDialog(default_parent_id=assets_id)
+    qtbot.addWidget(dialog)
+
+    assert dialog.parent_combo.currentData() == assets_id
+    assert dialog.account_data().parent_id == assets_id
+
+
 def test_account_dialog_new_is_top_level_by_default(qtbot, initialized_db):
     dialog = AccountDialog()
     qtbot.addWidget(dialog)
@@ -197,7 +207,7 @@ def _button(detail: QWidget, text: str) -> QPushButton:
 
 def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
     class _FakeDialog:
-        def __init__(self, parent=None, account_id=None):
+        def __init__(self, parent=None, account_id=None, default_parent_id=None):
             pass
 
         def exec(self):
@@ -224,7 +234,7 @@ def test_new_account_button_cancel_creates_nothing(
     qtbot, initialized_db, monkeypatch
 ):
     class _FakeDialog:
-        def __init__(self, parent=None, account_id=None):
+        def __init__(self, parent=None, account_id=None, default_parent_id=None):
             pass
 
         def exec(self):
@@ -243,6 +253,68 @@ def test_new_account_button_cancel_creates_nothing(
 
     assert "Petty Cash" not in _names(tree)
     assert len(fetch_account_rows()) == 28  # the sample chart, untouched
+
+
+def test_new_account_prefills_selected_tree_account(
+    qtbot, initialized_db, monkeypatch
+):
+    """Clicking New Account with a tree account selected pre-fills its parent."""
+    opened: list[int | None] = []
+
+    class _FakeDialog:
+        def __init__(self, parent=None, account_id=None, default_parent_id=None):
+            opened.append(default_parent_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def account_data(self):
+            raise AssertionError("account_data must not be read on cancel")
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+    )
+
+    chart = ChartOfAccountsItem()
+    detail, tree = _detail(chart)
+    assets_id = _account_id("Assets")
+    assets_item = next(
+        tree.topLevelItem(i)
+        for i in range(tree.topLevelItemCount())
+        if tree.topLevelItem(i).text(0) == "Assets"
+    )
+    tree.setCurrentItem(assets_item)
+
+    _button(detail, "New Account...").click()
+
+    assert opened == [assets_id]
+
+
+def test_new_account_without_selection_has_no_default_parent(
+    qtbot, initialized_db, monkeypatch
+):
+    """With nothing selected, the dialog opens with no pre-filled parent."""
+    opened: list[int | None] = []
+
+    class _FakeDialog:
+        def __init__(self, parent=None, account_id=None, default_parent_id=None):
+            opened.append(default_parent_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def account_data(self):
+            raise AssertionError("account_data must not be read on cancel")
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+    )
+
+    chart = ChartOfAccountsItem()
+    detail, _ = _detail(chart)
+    _button(detail, "New Account...").click()
+
+    assert opened == [None]
 
 
 def test_edit_account_updates_and_reloads(qtbot, initialized_db, monkeypatch):

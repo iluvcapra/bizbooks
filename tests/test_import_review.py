@@ -415,42 +415,84 @@ def test_view_transaction_opens_the_split_dialog(qtbot, review_db, monkeypatch):
     assert opened == [matched.transaction_id]
 
 
-def test_double_click_on_a_matched_line_opens_it(qtbot, review_db, monkeypatch):
-    opened: list[int] = []
-    _fake_split_dialog(monkeypatch, opened)
+# --- Sorting ---
 
-    item = ImportReviewItem()
-    detail, table = _detail(item)
-    qtbot.addWidget(detail)
 
-    # Show every line, then double-click one that has a transaction.
-    _status_combo(detail).setCurrentIndex(3)  # All
-    row = next(
-        r
+def _amounts_in_order(table: QTableWidget) -> list[Decimal]:
+    """The amounts of the rows, top to bottom."""
+    return [
+        table.item(r, 0).data(Qt.ItemDataRole.UserRole).amount
         for r in range(table.rowCount())
-        if table.item(r, 0).data(Qt.ItemDataRole.UserRole).transaction_id
-        is not None
-    )
-    table.itemDoubleClicked.emit(table.item(row, 0))
-
-    assert len(opened) == 1
+    ]
 
 
-def test_double_click_on_a_parked_line_does_nothing(
-    qtbot, review_db, monkeypatch
-):
-    opened: list[int] = []
-    _fake_split_dialog(monkeypatch, opened)
+def _dates_in_order(table: QTableWidget) -> list[date]:
+    """The dates of the rows, top to bottom."""
+    return [
+        table.item(r, 0).data(Qt.ItemDataRole.UserRole).date
+        for r in range(table.rowCount())
+    ]
 
+
+def _sort_by(table: QTableWidget, column: int) -> None:
+    """Click the column header, as a user would."""
+    table.horizontalHeader().sectionClicked.emit(column)
+
+
+def _all_rows_detail(qtbot, initialized_db) -> QTableWidget:
+    """Import the sample file and open the review view on every line."""
+    cash_id = _account_id(initialized_db, "Cash")
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
     item = ImportReviewItem()
     detail, table = _detail(item)
     qtbot.addWidget(detail)
+    _status_combo(detail).setCurrentIndex(3)  # All
+    return table
 
-    # The default filter shows only the parked line, which has no
-    # transaction to open.
-    table.itemDoubleClicked.emit(table.item(0, 0))
 
-    assert opened == []
+def test_sort_by_amount_is_numeric(qtbot, initialized_db):
+    table = _all_rows_detail(qtbot, initialized_db)
+
+    # The amount column sorts by value, not by its formatted text — the
+    # sample file carries negative amounts, where text order would
+    # misplace them.
+    _sort_by(table, 1)
+    amounts = _amounts_in_order(table)
+    assert amounts == sorted(amounts)
+
+    # Clicking the same header again flips the direction.
+    _sort_by(table, 1)
+    assert _amounts_in_order(table) == sorted(amounts, reverse=True)
+
+
+def test_sort_by_date(qtbot, initialized_db):
+    table = _all_rows_detail(qtbot, initialized_db)
+
+    # The view opens sorted by date ascending; clicking the date header
+    # flips it to descending, and again back to ascending.
+    _sort_by(table, 0)
+    descending = _dates_in_order(table)
+    assert descending == sorted(descending, reverse=True)
+    _sort_by(table, 0)
+    ascending = _dates_in_order(table)
+    assert ascending == sorted(ascending)
+
+
+def test_sort_persists_into_the_next_view(qtbot, initialized_db):
+    table = _all_rows_detail(qtbot, initialized_db)
+    _sort_by(table, 1)  # amount ascending
+    assert get_setting("import_review.sort") == {
+        "column": 1,
+        "ascending": True,
+    }
+
+    # A fresh view restores the amount sort and its indicator.
+    other = ImportReviewItem()
+    detail2, table2 = _detail(other)
+    qtbot.addWidget(detail2)
+    _status_combo(detail2).setCurrentIndex(3)
+    assert table2.horizontalHeader().sortIndicatorSection() == 1
+    assert _amounts_in_order(table2) == sorted(_amounts_in_order(table))
 
 
 # --- The Import button ---
