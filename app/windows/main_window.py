@@ -131,9 +131,7 @@ class MainWindow(UiStateMixin, QMainWindow):
         except (OSError, SQLAlchemyError) as exc:
             # Database failures arrive as SQLAlchemy errors (the driver
             # wraps the rest); OSError covers file-level surprises.
-            QMessageBox.critical(
-                self, APP_NAME, f"Could not open {path}.\n\n{exc}"
-            )
+            QMessageBox.critical(self, APP_NAME, f"Could not open {path}.\n\n{exc}")
             return False
         return True
 
@@ -203,11 +201,9 @@ class MainWindow(UiStateMixin, QMainWindow):
             item.setIcon(self.style().standardIcon(source.icon))
             self.sources_list.addItem(item)
 
-        self.sources_list.setIconSize(
-            QSize(
-                QStyle.PixelMetric.PM_LargeIconSize, QStyle.PixelMetric.PM_LargeIconSize
-            )
-        )
+        icon_size = QStyle.PixelMetric.PM_ListViewIconSize
+
+        self.sources_list.setIconSize(QSize(icon_size, icon_size))
 
         self.sources_list.currentItemChanged.connect(self._on_source_changed)
         layout.addWidget(self.sources_list)
