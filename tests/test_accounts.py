@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
-from app.core.fetch import fetch_account_rows
-from app.core.schema import Account
+from app.core.fetch import fetch_account_rows, fetch_deletable_account_ids
+from app.core.mutate import (
+    AccountData,
+    create_account,
+    delete_account,
+    update_account,
+)
+from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountSide
 
 
@@ -36,3 +45,188 @@ def test_fetch_account_rows_orders_by_name_path(tmp_path):
         ("beta one", "Beta:beta one"),
         ("beta two", "Beta:beta two"),
     ]
+
+
+# --- Account creation ---
+
+
+def test_create_account_returns_id_and_persists(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+    )
+    rows = fetch_account_rows()
+    assert [(row.id, row.name) for row in rows] == [(account_id, "Petty Cash")]
+
+
+def test_create_account_under_parent(tmp_path):
+    initialize(tmp_path / "test.books")
+    parent_id = create_account(AccountData(name="Assets", side=AccountSide.DEBIT))
+    create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=parent_id)
+    )
+    rows = fetch_account_rows()
+    assert [(row.name, row.full_name, row.parent_id) for row in rows] == [
+        ("Assets", "Assets", None),
+        ("Cash", "Assets:Cash", parent_id),
+    ]
+
+
+def test_create_account_blank_name_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        create_account(AccountData(name="   ", side=AccountSide.DEBIT))
+
+
+def test_create_account_colon_name_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        create_account(AccountData(name="Bad:Name", side=AccountSide.DEBIT))
+
+
+def test_create_account_unknown_parent_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        create_account(
+            AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=999)
+        )
+
+
+# --- Account updates ---
+
+
+def test_update_account_rewrites_fields(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT)
+    )
+    update_account(
+        account_id,
+        AccountData(name="Cash on Hand", side=AccountSide.CREDIT),
+    )
+    rows = fetch_account_rows()
+    assert [(row.name, row.side) for row in rows] == [
+        ("Cash on Hand", AccountSide.CREDIT)
+    ]
+
+
+def test_update_account_reparents(tmp_path):
+    initialize(tmp_path / "test.books")
+    assets_id = create_account(
+        AccountData(name="Assets", side=AccountSide.DEBIT)
+    )
+    cash_id = create_account(AccountData(name="Cash", side=AccountSide.DEBIT))
+    update_account(
+        cash_id,
+        AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=assets_id),
+    )
+    rows = fetch_account_rows()
+    assert [(row.name, row.parent_id) for row in rows] == [
+        ("Assets", None),
+        ("Cash", assets_id),
+    ]
+
+
+def test_update_account_cannot_move_under_its_own_subtree(tmp_path):
+    initialize(tmp_path / "test.books")
+    parent_id = create_account(AccountData(name="Assets", side=AccountSide.DEBIT))
+    child_id = create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=parent_id)
+    )
+    # Moving the parent under its own child would cut it out of the chart.
+    with pytest.raises(ValueError):
+        update_account(
+            parent_id,
+            AccountData(name="Assets", side=AccountSide.DEBIT, parent_id=child_id),
+        )
+    # Moving an account under itself is refused outright.
+    with pytest.raises(ValueError):
+        update_account(
+            parent_id,
+            AccountData(name="Assets", side=AccountSide.DEBIT, parent_id=parent_id),
+        )
+
+
+def test_update_account_unknown_id_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        update_account(999, AccountData(name="Cash", side=AccountSide.DEBIT))
+
+
+# --- Account deletion ---
+
+
+def test_delete_unused_account(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+    )
+    delete_account(account_id)
+    assert fetch_account_rows() == []
+
+
+def test_delete_account_with_children_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    parent_id = create_account(AccountData(name="Assets", side=AccountSide.DEBIT))
+    create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=parent_id)
+    )
+    with pytest.raises(ValueError):
+        delete_account(parent_id)
+    # The account and its child both survive.
+    assert len(fetch_account_rows()) == 2
+
+
+def test_delete_account_with_entries_is_rejected(tmp_path):
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        account = Account(name="Cash", side=AccountSide.DEBIT)
+        session.add(account)
+        session.flush()
+        account_id = account.id
+        session.add(
+            Entry(
+                amount=Decimal("5000.00"),
+                account=account,
+                transaction=Transaction(date=date(2026, 1, 2)),
+            )
+        )
+    with pytest.raises(ValueError):
+        delete_account(account_id)
+    assert len(fetch_account_rows()) == 1
+
+
+def test_delete_account_unknown_id_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        delete_account(999)
+
+
+# --- Deletability ---
+
+
+def test_fetch_deletable_account_ids(tmp_path):
+    """Only accounts with no children and no entries are deletable."""
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(
+                name="Assets",
+                side=AccountSide.DEBIT,
+                children=[Account(name="Cash", side=AccountSide.DEBIT)],
+            ),
+            Account(name="Spare", side=AccountSide.DEBIT),
+        ],
+    )
+    _assets_id, cash_id, spare_id = (row.id for row in fetch_account_rows())
+    # Book Cash so it is no longer deletable either.
+    with db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        session.add(
+            Entry(
+                amount=Decimal("1.00"),
+                account=cash,
+                transaction=Transaction(date=date(2026, 1, 1)),
+            )
+        )
+    assert fetch_deletable_account_ids() == {spare_id}

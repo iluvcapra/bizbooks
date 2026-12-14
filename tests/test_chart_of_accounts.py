@@ -1,0 +1,381 @@
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QWidget,
+)
+
+from app.core.fetch import fetch_account_rows
+from app.core.mutate import AccountData, create_account
+from app.core.types import AccountSide
+from app.sections.chart_of_accounts import ChartOfAccountsItem
+from app.windows.account_dialog import AccountDialog
+
+
+def _account_id(name: str) -> int:
+    """The id of the sample account called *name*."""
+    for row in fetch_account_rows():
+        if row.name == name:
+            return row.id
+    raise AssertionError(f"no account named {name!r}")
+
+
+def _ok_button(dialog: AccountDialog) -> QPushButton:
+    button = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
+    assert button is not None
+    return button
+
+
+# --- The dialog ---
+
+
+def test_account_dialog_account_data(qtbot, initialized_db):
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    dialog.name_edit.setText("  Accounts Payable  ")
+    dialog.side_combo.setCurrentIndex(1)  # Credit
+    # Pick the "Liabilities" entry in the parent combo.
+    liabilities_id = _account_id("Liabilities")
+    for index in range(dialog.parent_combo.count()):
+        if dialog.parent_combo.itemData(index) == liabilities_id:
+            dialog.parent_combo.setCurrentIndex(index)
+
+    data = dialog.account_data()
+    assert data.name == "Accounts Payable"
+    assert data.side is AccountSide.CREDIT
+    assert data.parent_id == liabilities_id
+
+
+def test_account_dialog_new_is_top_level_by_default(qtbot, initialized_db):
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    assert dialog.windowTitle() == "New Account"
+    assert dialog.name_edit.text() == ""
+    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.parent_combo.currentData() is None
+    assert dialog.parent_combo.itemText(0) == "(Top level)"
+
+
+def test_account_dialog_ok_disabled_until_usable_name(qtbot, initialized_db):
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    ok_button = _ok_button(dialog)
+    assert not ok_button.isEnabled()
+
+    dialog.name_edit.setText("Cash")
+    assert ok_button.isEnabled()
+
+    # Whitespace alone doesn't count as a name...
+    dialog.name_edit.setText("   ")
+    assert not ok_button.isEnabled()
+
+    # ...and neither does a name holding a colon, which the tree's sort
+    # key forbids.
+    dialog.name_edit.setText("Bad:Name")
+    assert not ok_button.isEnabled()
+
+
+def test_account_dialog_populates_for_editing(qtbot, initialized_db):
+    cash_id = _account_id("Cash")
+    dialog = AccountDialog(account_id=cash_id)
+    qtbot.addWidget(dialog)
+
+    assert dialog.windowTitle() == "Edit Account"
+    assert dialog.name_edit.text() == "Cash"
+    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.parent_combo.currentData() == _account_id("Current Assets")
+
+    # The loaded values round-trip back out unchanged.
+    data = dialog.account_data()
+    assert data.name == "Cash"
+    assert data.side is AccountSide.DEBIT
+    assert data.parent_id == _account_id("Current Assets")
+
+
+def test_account_dialog_parent_list_excludes_own_subtree(qtbot, initialized_db):
+    """Editing an account keeps it and its sub-accounts out of the picker."""
+    assets_id = _account_id("Assets")
+    dialog = AccountDialog(account_id=assets_id)
+    qtbot.addWidget(dialog)
+
+    offered = {
+        dialog.parent_combo.itemData(index)
+        for index in range(dialog.parent_combo.count())
+    }
+    # None for "(Top level)", plus every account outside Assets' subtree.
+    assert None in offered
+    subtree = {
+        _account_id(name)
+        for name in (
+            "Assets",
+            "Current Assets",
+            "Fixed Assets",
+            "Cash",
+            "Accounts Receivable",
+            "Inventory",
+            "Equipment",
+            "Buildings",
+            "Accumulated Depreciation",
+        )
+    }
+    assert offered.isdisjoint(subtree)
+    # Accounts elsewhere in the chart stay offered.
+    assert _account_id("Liabilities") in offered
+
+
+# --- The section's detail view ---
+
+
+def _detail(item: ChartOfAccountsItem):
+    """Build the detail view and return it with its tree."""
+    detail = item.detail()
+    tree = detail.findChild(QTreeWidget)
+    assert tree is not None
+    return detail, tree
+
+
+def _names(tree: QTreeWidget) -> list[str]:
+    """Every account name in the tree, depth-first."""
+    names: list[str] = []
+
+    def walk(item) -> None:
+        names.append(item.text(0))
+        for index in range(item.childCount()):
+            walk(item.child(index))
+
+    for index in range(tree.topLevelItemCount()):
+        walk(tree.topLevelItem(index))
+    return names
+
+
+def _button(detail: QWidget, text: str) -> QPushButton:
+    """The QPushButton in *detail* whose label is *text*."""
+    for button in detail.findChildren(QPushButton):
+        if button.text() == text:
+            return button
+    raise AssertionError(f"no button labelled {text!r}")
+
+
+def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
+    class _FakeDialog:
+        def __init__(self, parent=None, account_id=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_data(self):
+            return AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+    )
+
+    chart = ChartOfAccountsItem()
+    detail, tree = _detail(chart)
+    assert "Petty Cash" not in _names(tree)
+
+    _button(detail, "New Account...").click()
+
+    assert "Petty Cash" in _names(tree)
+    assert any(row.name == "Petty Cash" for row in fetch_account_rows())
+
+
+def test_new_account_button_cancel_creates_nothing(
+    qtbot, initialized_db, monkeypatch
+):
+    class _FakeDialog:
+        def __init__(self, parent=None, account_id=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def account_data(self):
+            raise AssertionError("account_data must not be read on cancel")
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+    )
+
+    chart = ChartOfAccountsItem()
+    detail, tree = _detail(chart)
+    _button(detail, "New Account...").click()
+
+    assert "Petty Cash" not in _names(tree)
+    assert len(fetch_account_rows()) == 28  # the sample chart, untouched
+
+
+def test_edit_account_updates_and_reloads(qtbot, initialized_db, monkeypatch):
+    opened: list[int | None] = []
+
+    class _FakeDialog:
+        def __init__(self, parent=None, account_id=None):
+            opened.append(account_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_data(self):
+            return AccountData(name="Cash on Hand", side=AccountSide.DEBIT)
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+    )
+
+    cash_id = _account_id("Cash")
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+    chart._edit_account(cash_id)
+
+    # The dialog opened on the row's account, and saving rewrote it.
+    assert opened == [cash_id]
+    assert "Cash on Hand" in _names(tree)
+    assert "Cash" not in _names(tree)
+
+
+def _item(tree: QTreeWidget, name: str) -> QTreeWidgetItem:
+    """The tree item whose account column reads *name*."""
+
+    def walk(item: QTreeWidgetItem) -> QTreeWidgetItem | None:
+        if item.text(0) == name:
+            return item
+        for index in range(item.childCount()):
+            found = walk(item.child(index))
+            if found is not None:
+                return found
+        return None
+
+    for index in range(tree.topLevelItemCount()):
+        found = walk(tree.topLevelItem(index))
+        if found is not None:
+            return found
+    raise AssertionError(f"no account named {name!r}")
+
+
+def _action(menu: QMenu, text: str):
+    """The menu action whose label is *text*."""
+    for action in menu.actions():
+        if action.text() == text:
+            return action
+    raise AssertionError(f"no action labelled {text!r}")
+
+
+def test_context_menu_delete_disabled_for_used_account(
+    qtbot, initialized_db
+):
+    """Assets still branches, so its Delete action is disabled."""
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+
+    menu = chart._build_context_menu(tree, _item(tree, "Assets"))
+
+    assert not _action(menu, "Delete...").isEnabled()
+    # The other actions stay available.
+    assert _action(menu, "Properties...").isEnabled()
+    assert _action(menu, "View statement").isEnabled()
+
+
+def test_context_menu_delete_enabled_for_unused_account(
+    qtbot, initialized_db
+):
+    create_account(AccountData(name="Petty Cash", side=AccountSide.DEBIT))
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+
+    menu = chart._build_context_menu(tree, _item(tree, "Petty Cash"))
+
+    assert _action(menu, "Delete...").isEnabled()
+
+
+def test_delete_account_removes_unused(qtbot, initialized_db, monkeypatch):
+    petty_id = create_account(
+        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+    )
+
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.Yes
+
+        @staticmethod
+        def warning(*args):
+            raise AssertionError("no warning expected on a successful delete")
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
+    )
+
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+    assert "Petty Cash" in _names(tree)
+
+    chart._delete_account(petty_id, "Petty Cash")
+
+    assert "Petty Cash" not in _names(tree)
+
+
+def test_delete_account_refuses_used_account(qtbot, initialized_db, monkeypatch):
+    shown: list = []
+
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.Yes
+
+        @staticmethod
+        def warning(*args):
+            shown.append(args)
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
+    )
+
+    # Assets still holds sub-accounts, so deleting it is refused.
+    assets_id = _account_id("Assets")
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+    chart._delete_account(assets_id, "Assets")
+
+    assert shown, "the refusal should be reported"
+    assert "Assets" in _names(tree)
+
+
+def test_delete_account_cancel_keeps_account(qtbot, initialized_db, monkeypatch):
+    petty_id = create_account(
+        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+    )
+
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.No
+
+        @staticmethod
+        def warning(*args):
+            raise AssertionError("no warning expected on cancel")
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
+    )
+
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+    chart._delete_account(petty_id, "Petty Cash")
+
+    assert "Petty Cash" in _names(tree)

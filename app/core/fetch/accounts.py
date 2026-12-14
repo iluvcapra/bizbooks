@@ -5,7 +5,8 @@ from typing import NamedTuple
 from sqlalchemy import String, column, select, table
 
 from app.core.database import session_scope
-from app.core.schema import Account
+from app.core.mutate import AccountData
+from app.core.schema import Account, Entry
 from app.core.types import AccountSide, Amount
 
 
@@ -85,6 +86,42 @@ def _account_tree_cte():
         .join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
     )
     return base.union_all(recursive).cte("tree", recursive=True)
+
+
+def fetch_account(account_id: int) -> AccountData | None:
+    """One account's fields as plain values, or None if the id is unknown.
+
+    Unlike AccountRow, which carries only the fields the tree shows,
+    this returns exactly what the account editor needs to prefill from.
+    """
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            return None
+        return AccountData(
+            name=account.name,
+            side=account.side,
+            parent_id=account.parent_id,
+        )
+
+
+def fetch_deletable_account_ids() -> set[int]:
+    """The ids of accounts that delete_account would accept.
+
+    An account is deletable only when unused: no sub-accounts and no
+    entries. The set mirrors delete_account's guards, so the UI can
+    disable the delete action up front.
+    """
+    with session_scope() as session:
+        all_ids = set(session.scalars(select(Account.id)))
+        # Every non-null parent_id names an account that still branches.
+        branching = set(
+            session.scalars(
+                select(Account.parent_id).where(Account.parent_id.is_not(None))
+            )
+        )
+        booked = set(session.scalars(select(Entry.account_id).distinct()))
+    return all_ids - branching - booked
 
 
 def fetch_account_full_names() -> dict[int, str]:

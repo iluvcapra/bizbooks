@@ -5,9 +5,11 @@ from collections.abc import Callable
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QResizeEvent
 from PySide6.QtWidgets import (
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QMenu,
+    QMessageBox,
     QPushButton,
     QStyle,
     QTreeWidget,
@@ -16,10 +18,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import fetch_account_rows
+from app.core.fetch import fetch_account_rows, fetch_deletable_account_ids
+from app.core.mutate import create_account, delete_account, update_account
 from app.core.types import AccountSide
-from app.util import show_wip_dialog
 from app.views.source_item import SourceItem
+from app.windows.account_dialog import AccountDialog
 
 # Marker glyph and color shown per account side.
 _SIDE_MARKERS: dict[AccountSide, tuple[str, QColor]] = {
@@ -74,29 +77,37 @@ class ChartOfAccountsTree(QTreeWidget):
 
 
 class ChartOfAccountsItem(SourceItem):
+    """The Chart of Accounts view: the account hierarchy with balances.
+
+    The tree shows every account with its debit/credit marker and
+    balance. The New Account button opens a dialog that creates an
+    account; the context menu edits one ("Properties..."), opens its
+    statement ("View statement"), or deletes an unused one.
+    """
+
     def __init__(self) -> None:
         super().__init__("Chart of Accounts", QStyle.StandardPixmap.SP_FileIcon)
         # Set by the host window to route "View statement" requests.
         self.on_view_statement: Callable[[int], None] | None = None
+        # The tree built by the last detail() call; the create, edit, and
+        # delete handlers reload it in place after a database change.
+        self._tree: ChartOfAccountsTree
 
     def detail(self) -> QWidget:
-        """Creates and returns the main detail widget for the Chart of Accounts.
+        """Build the Chart of Accounts detail view.
 
-        This method sets up a tree view to display the chart of accounts,
-        populates it with data, and adds a button to create new accounts.
-        It also enables a context menu for account-specific actions.
+        A tree of the account hierarchy from the database, a context menu
+        for per-account actions, and a button to create new accounts.
         """
         # Initialize the tree widget which will display the accounts.
         tree = ChartOfAccountsTree()
         # Set the labels for the columns in the tree view.
         # The second column is for the debit/credit marker and has no header text.
         tree.setHeaderLabels(["Account", "", "Balance"])
+        self._tree = tree
 
         # Populate the tree from the database.
-        self._populate_tree(tree)
-
-        # Ensure all top-level items in the tree are expanded by default.
-        tree.expandAll()
+        self._reload()
 
         # Configure the tree to show a custom context menu on right-click.
         tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -119,10 +130,8 @@ class ChartOfAccountsItem(SourceItem):
 
         # Create a button for adding new accounts.
         new_account_button = QPushButton("New Account...")
-        # Connect the button's click signal to show a "work in progress" dialog.
-        new_account_button.clicked.connect(
-            lambda: show_wip_dialog(container, "New Account")
-        )
+        # Connect the button's click signal to the create handler.
+        new_account_button.clicked.connect(self._new_account)
 
         # Create a horizontal layout for the button row.
         button_row = QHBoxLayout()
@@ -137,7 +146,57 @@ class ChartOfAccountsItem(SourceItem):
         # Return the fully configured container widget.
         return container
 
-        
+    def _reload(self) -> None:
+        """Rebuild the tree from the database, expanded."""
+        self._tree.clear()
+        self._populate_tree(self._tree)
+        self._tree.expandAll()
+
+    def _new_account(self) -> None:
+        """Open the dialog to create an account; saving adds it to the tree."""
+        dialog = AccountDialog(self._tree)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            create_account(dialog.account_data())
+        except ValueError as exc:
+            QMessageBox.warning(self._tree, "New Account", str(exc))
+            return
+        self._reload()
+
+    def _edit_account(self, account_id: int) -> None:
+        """Open the dialog on an existing account; saving rewrites it."""
+        dialog = AccountDialog(self._tree, account_id=account_id)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            update_account(account_id, dialog.account_data())
+        except ValueError as exc:
+            QMessageBox.warning(self._tree, "Properties", str(exc))
+            return
+        self._reload()
+
+    def _delete_account(self, account_id: int, name: str) -> None:
+        """Delete an unused account after confirming.
+
+        The context menu disables this for accounts still in use; the
+        refusal guard in delete_account remains as a safety net.
+        """
+        answer = QMessageBox.question(
+            self._tree,
+            "Delete Account",
+            f"Delete account {name!r}?\n\n"
+            "Accounts holding entries or sub-accounts cannot be deleted.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            delete_account(account_id)
+        except ValueError as exc:
+            QMessageBox.warning(self._tree, "Delete Account", str(exc))
+            return
+        self._reload()
+
     def _on_item_double_clicked(
         self, item: QTreeWidgetItem, _column: int
     ) -> None:
@@ -150,24 +209,38 @@ class ChartOfAccountsItem(SourceItem):
         item = tree.itemAt(pos)
         if item is None:
             return
+        menu = self._build_context_menu(tree, item)
+        menu.exec(tree.viewport().mapToGlobal(pos))
+
+    def _build_context_menu(
+        self, tree: ChartOfAccountsTree, item: QTreeWidgetItem
+    ) -> QMenu:
+        """The per-account context menu.
+
+        Delete is disabled for accounts still in use — those holding
+        sub-accounts or entries — since delete_account would refuse
+        them anyway.
+        """
         # QTreeWidgetItem.data needs (column, role) in this PySide6 build.
         account_id = int(item.data(0, Qt.ItemDataRole.UserRole))
+        name = item.text(0)
 
         menu = QMenu(tree)
         properties_action = menu.addAction("Properties...")
         statement_action = menu.addAction("View statement")
         menu.addSeparator()
         delete_action = menu.addAction("Delete...")
+        delete_action.setEnabled(account_id in fetch_deletable_account_ids())
         properties_action.triggered.connect(
-            lambda: show_wip_dialog(tree, "Properties")
+            lambda: self._edit_account(account_id)
         )
         statement_action.triggered.connect(
             lambda: self._request_statement(account_id)
         )
         delete_action.triggered.connect(
-            lambda: show_wip_dialog(tree, "Delete")
+            lambda: self._delete_account(account_id, name)
         )
-        menu.exec(tree.viewport().mapToGlobal(pos))
+        return menu
 
     def _request_statement(self, account_id: int) -> None:
         """Hand a statement request to the host window, if one is listening."""

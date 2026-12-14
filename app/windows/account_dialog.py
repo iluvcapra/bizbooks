@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLineEdit,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from app.core import database as database_module
+from app.core.fetch import fetch_account, fetch_account_rows
+from app.core.mutate import AccountData
+from app.core.types import AccountSide
+from app.windows.ui_state import UiStateMixin
+
+# Minimum width of the form's fields, so they start out roomy rather
+# than hugging their (short) content.
+_FIELD_MIN_WIDTH = 300
+
+# The parent combo's first entry: the account becomes a top-level one.
+_TOP_LEVEL = "(Top level)"
+
+
+def _subtree_ids(root_id: int) -> set[int]:
+    """The ids of *root_id* and every account beneath it.
+
+    Used to keep an account out of its own parent picker: moving an
+    account under itself (directly or through its subtree) would cut
+    it out of the chart.
+    """
+    children: dict[int | None, list[int]] = {}
+    for row in fetch_account_rows():
+        children.setdefault(row.parent_id, []).append(row.id)
+    excluded: set[int] = set()
+    stack = [root_id]
+    while stack:
+        current = stack.pop()
+        if current in excluded:
+            continue
+        excluded.add(current)
+        stack.extend(children.get(current, []))
+    return excluded
+
+
+class AccountDialog(UiStateMixin, QDialog):
+    """Form for creating or editing an account in the chart of accounts.
+
+    With no account_id the form starts empty and accepting creates a
+    new account; given an account_id it loads that account and edits
+    it. The name is the only required field — it may hold no colon,
+    since account names double as path segments in the tree — and the
+    OK button stays disabled until a usable one is typed. The parent
+    picker offers every account except the one being edited and its
+    sub-accounts. account_data() returns the form's contents as plain
+    values. The window's geometry persists in the document's settings,
+    like the main window's and the contact dialog's.
+    """
+
+    def __init__(
+        self, parent: QWidget | None = None, account_id: int | None = None
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(
+            "Edit Account" if account_id is not None else "New Account"
+        )
+
+        self.name_edit = QLineEdit()
+        self.side_combo = QComboBox()
+        self.side_combo.addItem("Debit", AccountSide.DEBIT)
+        self.side_combo.addItem("Credit", AccountSide.CREDIT)
+        self.parent_combo = QComboBox()
+
+        # Make the fields roomy and let them grow with the dialog: each
+        # field has a minimum width and an expanding horizontal policy,
+        # so widening the window widens the fields too.
+        for widget in (self.name_edit, self.side_combo, self.parent_combo):
+            widget.setMinimumWidth(_FIELD_MIN_WIDTH)
+            policy = widget.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
+            widget.setSizePolicy(policy)
+
+        form = QFormLayout()
+        # Let the field column absorb extra width when the dialog grows.
+        form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        form.addRow("Name", self.name_edit)
+        form.addRow("Side", self.side_combo)
+        form.addRow("Parent", self.parent_combo)
+
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.buttons)
+
+        self._fill_parents(exclude_id=account_id)
+
+        if account_id is not None:
+            account = fetch_account(account_id)
+            if account is not None:
+                self._populate(account)
+
+        # The name is required and must hold no colon: OK stays disabled
+        # until the field carries a usable name.
+        self.name_edit.textChanged.connect(self._update_ok_enabled)
+        self._update_ok_enabled()
+
+        # Lock the height to the content's natural size so the dialog can
+        # only be resized by width; the width stays free (floored by the
+        # fields' minimum width, with no ceiling).
+        self.setFixedHeight(self.sizeHint().height())
+
+        # Saving is wired to the finished signal, which fires on every
+        # exit path: accept(), reject(), and window close alike.
+        self.finished.connect(self._save_ui_state)
+        self._restore_ui_state()
+
+    def _persist_enabled(self) -> bool:
+        """The dialog persists while any database is open.
+
+        Unlike the main window, the dialog has no document path of its
+        own — it is always opened over the active document — so an open
+        database is the signal to persist against.
+        """
+        return database_module.default_database() is not None
+
+    def _fill_parents(self, exclude_id: int | None) -> None:
+        """Populate the parent picker; editing keeps the account's own
+        subtree out of it."""
+        self.parent_combo.clear()
+        self.parent_combo.addItem(_TOP_LEVEL, None)
+        excluded = _subtree_ids(exclude_id) if exclude_id is not None else set()
+        for row in fetch_account_rows():
+            if row.id in excluded:
+                continue
+            # The full path labels the entry unambiguously, since plain
+            # names can repeat under different parents.
+            self.parent_combo.addItem(row.full_name, row.id)
+
+    def _populate(self, account: AccountData) -> None:
+        """Fill the form from an existing account."""
+        self.name_edit.setText(account.name)
+        self._set_side(account.side)
+        self._set_parent(account.parent_id)
+
+    def _set_side(self, side: AccountSide) -> None:
+        """Select the side combo entry carrying *side*."""
+        for index in range(self.side_combo.count()):
+            if self.side_combo.itemData(index) == side:
+                self.side_combo.setCurrentIndex(index)
+                return
+
+    def _set_parent(self, parent_id: int | None) -> None:
+        """Select the parent combo entry carrying *parent_id*."""
+        for index in range(self.parent_combo.count()):
+            if self.parent_combo.itemData(index) == parent_id:
+                self.parent_combo.setCurrentIndex(index)
+                return
+
+    def _update_ok_enabled(self) -> None:
+        """Enable OK only while the name field holds a usable name."""
+        name = self.name_edit.text().strip()
+        ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        if ok_button is not None:
+            ok_button.setEnabled(bool(name) and ":" not in name)
+
+    def account_data(self) -> AccountData:
+        """The form's contents as plain values."""
+        return AccountData(
+            name=self.name_edit.text().strip(),
+            side=self.side_combo.currentData(),
+            parent_id=self.parent_combo.currentData(),
+        )

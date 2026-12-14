@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import NamedTuple
 
+from sqlalchemy import func, select
+
 from app.core.database import session_scope
 from app.core.schema import Account, Contact, Entry, Transaction
 from app.core.types import (
@@ -14,6 +16,131 @@ from app.core.types import (
     Debit,
     EntryStatus,
 )
+
+
+class AccountData(NamedTuple):
+    """An account's fields as plain values, for creation or update.
+
+    ``parent_id`` is None for a top-level account. The name doubles as a
+    colon-delimited path segment in the tree's sort key, so it may hold
+    no colon (the schema rejects one).
+    """
+
+    name: str
+    side: AccountSide
+    parent_id: int | None = None
+
+
+def _clean_account_name(name: str) -> str:
+    """Validate and normalize an account name; raises ValueError if unusable."""
+    cleaned = name.strip()
+    if not cleaned:
+        raise ValueError("An account needs a name")
+    if ":" in cleaned:
+        raise ValueError("An account name cannot contain a colon")
+    return cleaned
+
+
+def create_account(data: AccountData) -> int:
+    """Persist a new account and return its id.
+
+    Raises ValueError if the name is blank or holds a colon, or if
+    *data.parent_id* names an unknown account.
+    """
+    name = _clean_account_name(data.name)
+    with session_scope() as session:
+        parent = None
+        if data.parent_id is not None:
+            parent = session.get(Account, data.parent_id)
+            if parent is None:
+                raise ValueError(f"Account {data.parent_id!r} was not found")
+        account = Account(name=name, side=data.side, parent=parent)
+        session.add(account)
+        # Assign the id before the scope commits, so it can be returned.
+        session.flush()
+        return account.id
+
+
+def _walks_up_to(account: Account, candidate_id: int) -> bool:
+    """True when *candidate_id* names *account* or one of its descendants.
+
+    Walks down from the candidate; finding the account on the way means
+    the candidate sits inside the account's own subtree.
+    """
+    stack = [account]
+    seen: set[int] = set()
+    while stack:
+        current = stack.pop()
+        if current.id in seen:
+            continue
+        seen.add(current.id)
+        if current.id == candidate_id:
+            return True
+        stack.extend(current.children)
+    return False
+
+
+def update_account(account_id: int, data: AccountData) -> None:
+    """Rewrite an existing account's fields from *data*.
+
+    Every field is replaced. Raises ValueError if the account id is
+    unknown, the name is unusable, the new parent is unknown, or the
+    account would be moved under itself (directly or through its own
+    subtree).
+    """
+    name = _clean_account_name(data.name)
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        parent = None
+        if data.parent_id is not None:
+            if data.parent_id == account_id:
+                raise ValueError("An account cannot be its own parent")
+            parent = session.get(Account, data.parent_id)
+            if parent is None:
+                raise ValueError(f"Account {data.parent_id!r} was not found")
+            if _walks_up_to(account, data.parent_id):
+                raise ValueError(
+                    "An account cannot be moved under one of its own sub-accounts"
+                )
+        account.name = name
+        account.side = data.side
+        account.parent = parent
+
+
+def delete_account(account_id: int) -> None:
+    """Delete an unused account: one with no sub-accounts and no entries.
+
+    Deleting a booked or branching account would lose history or orphan
+    children, so both are refused. Raises ValueError if the account id
+    is unknown or the account is still in use.
+    """
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        child_count = session.scalar(
+            select(func.count())
+            .select_from(Account)
+            .where(Account.parent_id == account_id)
+        )
+        if child_count:
+            raise ValueError(
+                f"Account {account.name!r} still has sub-accounts; "
+                "delete them first"
+            )
+        entry_count = session.scalar(
+            select(func.count())
+            .select_from(Entry)
+            .where(Entry.account_id == account_id)
+        )
+        if entry_count:
+            raise ValueError(
+                f"Account {account.name!r} still holds entries and "
+                "cannot be deleted"
+            )
+        session.delete(account)
 
 
 class SplitLeg(NamedTuple):

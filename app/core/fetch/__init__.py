@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from app.core.fetch.accounts import (
     AccountRow,
+    fetch_account,
     fetch_account_full_names,
     fetch_account_rows,
     fetch_account_sides,
     fetch_accounts,
+    fetch_deletable_account_ids,
 )
 from app.core.fetch.contacts import (
     ContactRow,
@@ -34,12 +36,14 @@ __all__ = [
     "LedgerEntry",
     "LedgerTransaction",
     "TransactionEntryRow",
+    "fetch_account",
     "fetch_account_full_names",
     "fetch_account_rows",
     "fetch_account_sides",
     "fetch_accounts",
     "fetch_contact",
     "fetch_contacts",
+    "fetch_deletable_account_ids",
     "fetch_entries",
     "fetch_ledger_transactions",
     "fetch_transaction_entries",
