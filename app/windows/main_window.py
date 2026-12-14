@@ -30,12 +30,12 @@ from app.views.detail_pane import DetailPane
 from app.views.source_item import (
     SourceItem,
 )
-from app.windows import APP_NAME
+from app.windows import APP_NAME, DOCUMENT_EXTENSION
 from app.windows.ui_state import UiStateMixin
 
 # Documents are SQLite databases stored with this extension.
-DOCUMENT_EXTENSION = ".books"
-DOCUMENT_FILTER = f"Books documents (*{DOCUMENT_EXTENSION});;All files (*)"
+
+DOCUMENT_FILTER = f"{APP_NAME} documents (*{DOCUMENT_EXTENSION});;All files (*)"
 
 
 def _ensure_document_extension(path: str) -> str:
@@ -251,11 +251,7 @@ class MainWindow(UiStateMixin, QMainWindow):
             item = self.sources_list.item(row)
             source = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, ImportReviewItem):
-                item.setText(
-                    source.name
-                    if count == 0
-                    else f"{source.name} ({count})"
-                )
+                item.setText(source.name if count == 0 else f"{source.name} ({count})")
 
     def _show_statement_for(
         self, statements: StatementsSourceItem, account_id: int
