@@ -1,17 +1,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLineEdit,
     QMenu,
     QMessageBox,
+    QPushButton,
     QStyle,
     QTableWidget,
     QTableWidgetItem,
@@ -19,17 +22,29 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import ImportedRow, fetch_imported_rows
+from app.core.database import default_database, session_scope
+from app.core.fetch import (
+    ImportedRow,
+    fetch_account_by_bank_ids,
+    fetch_imported_rows,
+)
 from app.core.mutate import (
     book_import,
     ignore_import,
     match_import,
     restore_import,
+    set_account_bank_ids,
     unmatch_import,
 )
+from app.core.schema import Account
+from app.core.settings import get_setting, set_setting
 from app.core.types import ImportStatus
+from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
+from app.ingest.qif import import_qif
+from app.ingest.result import ImportResult
 from app.util import money_item
 from app.views.source_item import SourceItem
+from app.windows.import_dialog import ImportDialog
 from app.windows.match_dialog import MatchDialog
 
 # Table columns.
@@ -59,22 +74,77 @@ _STATUS_LABELS = {
     ImportStatus.IGNORED: "Ignored",
 }
 
+# Settings key under which the import dialog stores the account the
+# last import used, so the next import defaults to it. The key's
+# historical name ("statements") predates the import flow moving here
+# from the Statements view; the string is kept so saved defaults survive.
+_KEY_IMPORT = "statements.import"
+
+
+def _pick_import_file(parent: QWidget) -> str | None:
+    """Prompt for a QIF/QFX file to import; None if the user cancelled."""
+    path, _ = QFileDialog.getOpenFileName(
+        parent,
+        "Import transactions",
+        "",
+        "Quicken files (*.qif *.qfx);;All files (*)",
+    )
+    return path or None
+
+
+def _default_import_account(bank_ids: QfxAccountIds | None) -> int | None:
+    """The account the import dialog should preselect, or None.
+
+    When the file is a QFX carrying bank identifiers, an account
+    recorded with the same pair wins; failing that, the account the last
+    import used is the default, restored from the document's settings.
+    With nothing to go on, the dialog falls back to its first account.
+    """
+    if bank_ids is not None:
+        matched = fetch_account_by_bank_ids(bank_ids.bank_id, bank_ids.acct_id)
+        if matched is not None:
+            return matched
+    saved = get_setting(_KEY_IMPORT)
+    saved_id = saved.get("account_id") if saved is not None else None
+    return saved_id if isinstance(saved_id, int) else None
+
+
+def _import_message(result: ImportResult) -> str:
+    """The completion message for an import result."""
+    message = (
+        f"Imported {result.imported}"
+        f" transaction{'' if result.imported == 1 else 's'}"
+    )
+    if result.matched:
+        message += (
+            f", matched {result.matched}"
+            f" duplicate{'' if result.matched == 1 else 's'}"
+        )
+    if result.linked:
+        message += (
+            f", linked {result.linked}"
+            f" existing entr{'y' if result.linked == 1 else 'ies'}"
+        )
+    if result.review:
+        message += f", {result.review} awaiting review"
+    return message + "."
+
 
 class ImportReviewItem(SourceItem):
-    """The Import Review view: imported lines and the decisions on them.
+    """The Import view: importing QIF/QFX files and reviewing their lines.
 
-    A table of the lines QFX and QIF imports recorded, narrowed by a
-    status filter and a search box. Right-clicking a line offers its
-    actions: an awaiting-review line can be Matched to an existing
-    entry, Booked as a fresh one, or Ignored; a matched line can be
-    Unmatched, which unlinks it — leaving the entry alive — and puts it
-    back in review; an ignored line can be Restored.
+    The Import button imports a QIF or QFX file into an account picked
+    in a dialog. Below it, a table of the lines the import recorded,
+    narrowed by a status filter and a search box, shows the decisions on
+    them. Right-clicking a line offers its actions: an awaiting-review
+    line can be Matched to an existing entry, Booked as a fresh one, or
+    Ignored; a matched line can be Unmatched, which unlinks it — leaving
+    the entry alive — and puts it back in review; an ignored line can be
+    Restored.
     """
 
     def __init__(self) -> None:
-        super().__init__(
-            "Import Review", QStyle.StandardPixmap.SP_FileDialogDetailedView
-        )
+        super().__init__("Import", QStyle.StandardPixmap.SP_FileDialogDetailedView)
         # Set by the last detail() call: the table the rows live in, and
         # the reload the action handlers run after a database change.
         self._table: QTableWidget
@@ -143,6 +213,75 @@ class ImportReviewItem(SourceItem):
         )
 
         reload_imports()
+
+        import_button = QPushButton("Import...")
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(import_button)
+        layout.addLayout(button_row)
+
+        def run_import() -> None:
+            """Import QIF/QFX transactions into an account picked in a dialog."""
+            path = _pick_import_file(container)
+            if path is None:
+                return
+            suffix = Path(path).suffix.lower()
+            if suffix not in (".qfx", ".qif"):
+                QMessageBox.warning(
+                    container, "Import", f"Unsupported file type: {path}"
+                )
+                return
+            db = default_database()
+            if db is None:
+                QMessageBox.warning(container, "Import", "No database is open.")
+                return
+
+            # A QFX carries the bank identifiers of its source account;
+            # they preselect a matching account and are recorded on the
+            # account the import lands in.
+            bank_ids: QfxAccountIds | None = None
+            if suffix == ".qfx":
+                try:
+                    bank_ids = parse_qfx_account_ids(path)
+                except OSError as exc:
+                    QMessageBox.critical(
+                        container, "Import", f"Could not read file:\n{exc}"
+                    )
+                    return
+
+            dialog = ImportDialog(
+                container,
+                file_path=path,
+                default_account_id=_default_import_account(bank_ids),
+            )
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            account_id = dialog.account_id()
+            # Remember the pick as this document's default import account.
+            set_setting(_KEY_IMPORT, {"account_id": account_id})
+
+            with session_scope() as session:
+                account = session.get(Account, account_id)
+            if account is None:
+                QMessageBox.warning(
+                    container, "Import", "The selected account no longer exists."
+                )
+                return
+            importer = import_qfx if suffix == ".qfx" else import_qif
+            try:
+                result = importer(path, account, db)
+            except (OSError, ValueError, ArithmeticError) as exc:
+                QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
+                return
+            if bank_ids is not None and (bank_ids.bank_id or bank_ids.acct_id):
+                set_account_bank_ids(
+                    account_id, bank_ids.bank_id, bank_ids.acct_id
+                )
+            # The review table reflects what the import just recorded.
+            reload_imports()
+            QMessageBox.information(container, "Import", _import_message(result))
+
+        import_button.clicked.connect(run_import)
 
         return container
 

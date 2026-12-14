@@ -20,11 +20,18 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.fetch import fetch_ledger_transactions
-from app.core.schema import Account, Attachment, Entry, Transaction
+from app.core.schema import (
+    Account,
+    Attachment,
+    Entry,
+    ImportedTransaction,
+    Transaction,
+)
 from app.core.settings import get_setting
-from app.core.types import AccountSide, EntryStatus
+from app.core.types import AccountSide, EntryStatus, ImportStatus
 from app.sections import ledger as ledger_mod
 from app.sections.ledger import LedgerItem
+from app.util import STATUS_COLUMN_WIDTH
 from app.views.ledger_table import BADGE_ROLE, LedgerTable
 
 
@@ -380,6 +387,51 @@ def test_ledger_status_column(ledger_db, qtbot):
 
     # The transaction's main row carries no status of its own.
     assert table.item(0, LedgerTable.COL_STATUS).text() == ""
+
+
+def test_ledger_matched_status(qtbot, ledger_db):
+    """An entry standing for an imported bank line shows the matched mark."""
+    first_txn = fetch_ledger_transactions()[0]
+    entry_id = first_txn.entries[0].entry_id
+    with ledger_db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        session.add(
+            ImportedTransaction(
+                account_id=entry.account_id,
+                source="QFX",
+                source_key="matched",
+                date=first_txn.date,
+                amount=entry.amount,
+                status=ImportStatus.MATCHED,
+                entry_id=entry_id,
+            )
+        )
+
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+    # The first entry's sub-row is unset, so the mark stands alone; the
+    # transaction's main row still carries no status of its own.
+    assert table.item(1, LedgerTable.COL_STATUS).text() == "✓"
+    assert table.item(0, LedgerTable.COL_STATUS).text() == ""
+
+
+def test_status_column_width_survives_a_stale_saved_width(qtbot, ledger_db):
+    """The fixed Status column keeps its design width across rebuilds.
+
+    The width is a design constant, not a user preference: a column
+    width saved before the Status column changed would otherwise be
+    restored over the new one, so the table re-asserts it.
+    """
+    first = LedgerTable()
+    qtbot.addWidget(first)
+    first.setColumnWidth(LedgerTable.COL_STATUS, 20)
+    first._save_column_widths()
+
+    second = LedgerTable()
+    qtbot.addWidget(second)
+    assert second.columnWidth(LedgerTable.COL_STATUS) == STATUS_COLUMN_WIDTH
 
 
 def test_ledger_attachment_column(ledger_db, qtbot):

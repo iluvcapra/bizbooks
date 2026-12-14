@@ -127,6 +127,10 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         # fresh initial values don't clobber the saved ones (see
         # TableStateMixin).
         self._restore_table_state()
+        # The Status column is a fixed design width, not a user-adjustable
+        # one. Re-assert it after the restore: a width saved before the
+        # column changed would otherwise be re-applied over the new one.
+        self.setColumnWidth(self.COL_STATUS, STATUS_COLUMN_WIDTH)
         self._header.sortIndicatorChanged.connect(self._save_sort)
         self._header.sectionResized.connect(self._on_width_section_resized)
 
@@ -309,7 +313,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
             QTableWidgetItem(entry.name or ""),
             QTableWidgetItem(entry.memo or ""),
             self._attachment_item(entry.transaction_id),
-            status_item(entry.status, entry.fitid),
+            status_item(entry.status, entry.fitid, entry.matched),
             money_item(entry.amount),
         )
         for column, item in enumerate(main_items):

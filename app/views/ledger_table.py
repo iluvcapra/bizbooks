@@ -180,6 +180,10 @@ class LedgerTable(
         # fresh initial values don't clobber the saved ones (see
         # TableStateMixin).
         self._restore_table_state()
+        # The Status column is a fixed design width, not a user-adjustable
+        # one. Re-assert it after the restore: a width saved before the
+        # column changed would otherwise be re-applied over the new one.
+        self.setColumnWidth(self.COL_STATUS, STATUS_COLUMN_WIDTH)
         header.sortIndicatorChanged.connect(self._save_sort)
         header.sectionResized.connect(self._on_width_section_resized)
 
@@ -350,8 +354,9 @@ class LedgerTable(
         attachment_placeholder.setFlags(Qt.ItemFlag.NoItemFlags)
         self.setItem(row_index, self.COL_ATTACHMENT, attachment_placeholder)
 
-        # The entry's own status flag, clickable to toggle it.
-        status_cell = status_item(entry.status, entry.fitid)
+        # The entry's own status flag, clickable to toggle it. A matched
+        # entry (one standing for an imported bank line) shows the mark.
+        status_cell = status_item(entry.status, entry.fitid, entry.matched)
         status_cell.setData(Qt.ItemDataRole.UserRole, entry)
         self._fill_sub_row_item(row_index, self.COL_STATUS, status_cell)
 

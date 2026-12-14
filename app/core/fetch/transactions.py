@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
+from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, Amount, EntryStatus
 
@@ -148,6 +149,7 @@ class LedgerEntry(NamedTuple):
     memo: str | None
     fitid: str | None
     status: EntryStatus
+    matched: bool  # stands for an imported bank line (see fetch_matched_entry_ids)
     amount: Amount
 
 
@@ -222,11 +224,13 @@ def _group_ledger_rows(
         ]
     ],
     full_names: dict[int, str],
+    matched_ids: set[int],
 ) -> dict[int, tuple[date, list[LedgerEntry]]]:
     """Group fetched entry rows under their transaction.
 
     Rows arrive in (date, entry id) order, so first-seen insertion order
-    preserves the date ordering.
+    preserves the date ordering. ``matched_ids`` marks the entries that
+    stand for an imported bank line.
     """
     grouped: dict[int, tuple[date, list[LedgerEntry]]] = {}
     for txn_id, d, entry_id, acct, acct_id, side, n, m, f, s, a in rows:
@@ -242,6 +246,7 @@ def _group_ledger_rows(
                 memo=m,
                 fitid=f,
                 status=EntryStatus(s),
+                matched=entry_id in matched_ids,
                 amount=a,
             )
         )
@@ -265,7 +270,8 @@ def fetch_ledger_transactions(
         rows = session.execute(query).all()
     unbalanced_ids = _unbalanced_transaction_ids()
     full_names = fetch_account_full_names()
-    grouped = _group_ledger_rows(rows, full_names)
+    matched_ids = fetch_matched_entry_ids()
+    grouped = _group_ledger_rows(rows, full_names, matched_ids)
     return [
         LedgerTransaction(
             transaction_id=txn_id,

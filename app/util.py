@@ -31,8 +31,13 @@ from app.core.types import Amount, Debit, EntryStatus
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"
 
-# Width of the narrow Status column in the entry tables.
-STATUS_COLUMN_WIDTH = 30
+# Width of the narrow Status column in the entry tables. Sized for the
+# status character plus the matched mark beside it.
+STATUS_COLUMN_WIDTH = 40
+
+# The mark shown beside an entry's status when it stands for an imported
+# bank line — the Status column's "matched" indicator.
+MATCHED_MARK = "✓"
 
 
 def qdate_to_date(qdate: QDate) -> date:
@@ -81,15 +86,32 @@ def money_cell(text: str) -> QTableWidgetItem:
     return item
 
 
-def status_item(status: EntryStatus, fitid: str | None = None) -> QTableWidgetItem:
-    """A centered table item showing an entry's single-char status.
+def status_item(
+    status: EntryStatus,
+    fitid: str | None = None,
+    matched: bool = False,
+) -> QTableWidgetItem:
+    """A centered table item showing an entry's status and, when it
+    stands for an imported bank line, a matched mark.
 
-    When the entry has a FITID, hovering the cell shows it as a tooltip.
+    The status character carries the clearing flag; a matched entry gains
+    the mark beside it — a blank status shows the mark alone. When the
+    entry has a FITID, hovering the cell shows it as a tooltip.
     """
-    item = QTableWidgetItem(status)
+    text = str(status)
+    if matched:
+        # A blank status carries no character of its own, so the mark
+        # stands alone rather than trailing a space.
+        text = (text if text.strip() else "") + MATCHED_MARK
+    item = QTableWidgetItem(text)
     item.setData(Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignCenter))
+    tips: list[str] = []
+    if matched:
+        tips.append("Matched to an imported transaction")
     if fitid:
-        item.setToolTip(f"FITID: {fitid}")
+        tips.append(f"FITID: {fitid}")
+    if tips:
+        item.setToolTip("\n".join(tips))
     return item
 
 

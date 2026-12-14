@@ -115,6 +115,26 @@ def fetch_imported_record(import_id: int) -> ImportedRow | None:
     return _to_row(record, account_name)
 
 
+def fetch_matched_entry_ids() -> set[int]:
+    """Ids of entries that stand for an imported bank line.
+
+    An entry is matched when an imported record links to it as its
+    counterpart — booked from it or matched to it. Only MATCHED records
+    carry an entry id, so this is the set of entries the ledger and
+    statement tables flag as matched.
+    """
+    with session_scope() as session:
+        return {
+            entry_id
+            for entry_id in session.scalars(
+                select(ImportedTransaction.entry_id).where(
+                    ImportedTransaction.entry_id.is_not(None)
+                )
+            )
+            if entry_id is not None
+        }
+
+
 def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
     """Entries on the account a parked line could be matched to.
 

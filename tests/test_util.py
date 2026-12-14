@@ -15,10 +15,21 @@ from PySide6.QtWidgets import (
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.fetch import EntryRow, fetch_entries
-from app.core.schema import Account, Attachment, Entry, Transaction
-from app.core.types import AccountSide, EntryStatus
-from app.util import show_wip_dialog, toggle_status
+from app.core.fetch import (
+    EntryRow,
+    fetch_entries,
+    fetch_ledger_transactions,
+    fetch_matched_entry_ids,
+)
+from app.core.schema import (
+    Account,
+    Attachment,
+    Entry,
+    ImportedTransaction,
+    Transaction,
+)
+from app.core.types import AccountSide, EntryStatus, ImportStatus
+from app.util import show_wip_dialog, status_item, toggle_status
 from app.views.transaction_table import TransactionTable
 
 
@@ -145,6 +156,84 @@ def test_toggle_status_locks_reconciled():
 def test_toggle_status_alternates_unset_and_cleared():
     assert toggle_status(EntryStatus.UNSET) == "C"
     assert toggle_status(EntryStatus.CLEARED) == " "
+
+
+# --- status_item ---
+
+
+def test_status_item_renders_the_status_character(qtbot):
+    assert status_item(EntryStatus.UNSET).text() == " "
+    assert status_item(EntryStatus.CLEARED).text() == "C"
+    assert status_item(EntryStatus.RECONCILED).text() == "R"
+
+
+def test_status_item_fitid_tooltip(qtbot):
+    item = status_item(EntryStatus.CLEARED, "abc123")
+    assert item.toolTip() == "FITID: abc123"
+
+
+def test_status_item_matched_mark(qtbot):
+    # A blank status shows the mark alone; a set one keeps its character
+    # and gains the mark beside it.
+    assert status_item(EntryStatus.UNSET, matched=True).text() == "✓"
+    assert status_item(EntryStatus.CLEARED, matched=True).text() == "C✓"
+    assert status_item(EntryStatus.RECONCILED, matched=True).text() == "R✓"
+
+
+def test_status_item_matched_tooltip(qtbot):
+    assert status_item(EntryStatus.UNSET, matched=True).toolTip() == (
+        "Matched to an imported transaction"
+    )
+    assert status_item(
+        EntryStatus.CLEARED, "abc123", matched=True
+    ).toolTip() == (
+        "Matched to an imported transaction\nFITID: abc123"
+    )
+
+
+# --- The matched flag ---
+
+
+def test_entry_rows_carry_the_matched_flag(qtbot, util_db):
+    """An entry an import record links to comes back matched."""
+    rows = _rows(util_db)
+    revenue_entry_id = rows[0].entry_id
+    with util_db.session_scope() as session:
+        entry = session.get(Entry, revenue_entry_id)
+        session.add(
+            ImportedTransaction(
+                account_id=entry.account_id,
+                source="QFX",
+                source_key="match-me",
+                date=rows[0].date,
+                amount=rows[0].amount,
+                status=ImportStatus.MATCHED,
+                entry_id=revenue_entry_id,
+            )
+        )
+
+    assert fetch_matched_entry_ids() == {revenue_entry_id}
+
+    rows = _rows(util_db)
+    assert rows[0].matched is True
+    assert rows[1].matched is False
+
+    # The ledger rows carry it too: the Jan 2 revenue entry is the
+    # ledger's first entry, the Feb 1 cash entry is unmatched.
+    ledger = fetch_ledger_transactions()
+    assert ledger[0].entries[0].matched is True
+    assert ledger[1].entries[0].matched is False
+
+
+def test_table_shows_the_matched_mark(qtbot, util_db):
+    rows = _rows(util_db)
+    # Row 0 (Jan 2 revenue) is unset; row 1 (Feb 1 cash) is reconciled.
+    marked = [rows[0]._replace(matched=True), rows[1]]
+    table = _table(qtbot, marked)
+    # The matched row's blank status becomes the mark alone...
+    assert table.item(0, TransactionTable.COL_STATUS).text() == "✓"
+    # ...and the unmatched reconciled row keeps its character.
+    assert table.item(2, TransactionTable.COL_STATUS).text() == "R"
 
 
 # --- StatusToggleMixin._on_cell_clicked ---

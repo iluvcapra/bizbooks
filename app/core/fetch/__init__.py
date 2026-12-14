@@ -28,6 +28,7 @@ from app.core.fetch.imports import (
     fetch_imported_record,
     fetch_imported_rows,
     fetch_match_candidates,
+    fetch_matched_entry_ids,
 )
 from app.core.fetch.transactions import (
     LedgerEntry,
@@ -62,6 +63,7 @@ __all__ = [
     "fetch_ledger_transactions",
     "fetch_locked_account_ids",
     "fetch_match_candidates",
+    "fetch_matched_entry_ids",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
 ]

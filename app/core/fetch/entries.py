@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
+from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import Amount, Cents, EntryStatus
 
@@ -22,6 +23,7 @@ class EntryRow(NamedTuple):
     reference: str | None
     fitid: str | None
     status: EntryStatus
+    matched: bool  # stands for an imported bank line (see fetch_matched_entry_ids)
     amount: Amount
     balance: Amount  # running balance as of this entry, over full history
     counterparty_display: str  # sub-row text: counterparty, "(Split)", or "(None)"
@@ -95,6 +97,7 @@ def fetch_entries(
             query.order_by(windowed.c.date, windowed.c.id)
         ).all()
     counterparties = _counterparties({row.transaction_id for row in rows})
+    matched_ids = fetch_matched_entry_ids()
     return [
         EntryRow(
             entry_id=row.id,
@@ -105,6 +108,7 @@ def fetch_entries(
             reference=row.reference,
             fitid=row.fitid,
             status=EntryStatus(row.status),
+            matched=row.id in matched_ids,
             amount=row.amount,
             balance=row.running_balance,
             counterparty_display=counterparties[(row.transaction_id, row.id)][0],

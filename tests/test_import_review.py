@@ -8,13 +8,20 @@ from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QTableWidget
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QLineEdit,
+    QPushButton,
+    QTableWidget,
+)
 from sqlalchemy import select
 
 import app.sections.import_review as import_review_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_imported_rows
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
+from app.core.settings import get_setting
 from app.core.types import AccountSide, EntryStatus, ImportStatus
 from app.ingest.qfx import import_qfx
 from app.sections.import_review import ImportReviewItem
@@ -90,6 +97,83 @@ def _row_ids(table: QTableWidget) -> set[int]:
         table.item(row, 0).data(Qt.ItemDataRole.UserRole).id
         for row in range(table.rowCount())
     }
+
+
+def _account_id(db, name: str) -> int:
+    with db.session_scope() as session:
+        return session.scalars(
+            select(Account).where(Account.name == name)
+        ).one().id
+
+
+def _import_detail(qtbot):
+    """Build the Import view for the import-flow tests."""
+    detail = ImportReviewItem().detail()
+    qtbot.addWidget(detail)
+    return detail
+
+
+def _import_button(detail):
+    return next(
+        button
+        for button in detail.findChildren(QPushButton)
+        if button.text() == "Import..."
+    )
+
+
+def _patch_import_dialogs(monkeypatch, file_path):
+    """Stub the file picker and message boxes; return the message log."""
+    messages = []
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (file_path, "")
+
+    class FakeMessageBox:
+        @staticmethod
+        def information(parent, title, text, *args, **kwargs):
+            messages.append(("information", text))
+
+        @staticmethod
+        def warning(parent, title, text, *args, **kwargs):
+            messages.append(("warning", text))
+
+        @staticmethod
+        def critical(parent, title, text, *args, **kwargs):
+            messages.append(("critical", text))
+
+    monkeypatch.setattr(import_review_mod, "QFileDialog", FakeFileDialog)
+    monkeypatch.setattr(import_review_mod, "QMessageBox", FakeMessageBox)
+    return messages
+
+
+def _fake_import_dialog(monkeypatch, account_id, opened=None):
+    """Stub ImportDialog: it accepts, landing on *account_id*.
+
+    When *opened* is given, each construction records its arguments, so
+    a test can check which account the flow offered as the default.
+    """
+
+    class FakeDialog:
+        def __init__(
+            self, parent=None, *, file_path="", default_account_id=None
+        ):
+            if opened is not None:
+                opened.append(
+                    {
+                        "file_path": file_path,
+                        "default_account_id": default_account_id,
+                    }
+                )
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_id(self):
+            return account_id
+
+    monkeypatch.setattr(import_review_mod, "ImportDialog", FakeDialog)
 
 
 # --- The table and its filters ---
@@ -283,3 +367,229 @@ def test_match_handler_cancel_changes_nothing(qtbot, review_db, monkeypatch):
         if record.id == review_db.parked_id
     )
     assert record.status is ImportStatus.UNMATCHED
+
+
+# --- The Import button ---
+
+
+def test_import_qfx(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    assert ("information", "Imported 20 transactions.") in messages
+    assert len(_records(initialized_db)) == 20
+
+
+def test_import_reports_skipped_duplicates(
+    qtbot, initialized_db, monkeypatch
+):
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+    assert ("information", "Imported 20 transactions.") in messages
+
+    # Importing the same file again skips every transaction as a duplicate.
+    _import_button(detail).click()
+    assert (
+        "information",
+        "Imported 0 transactions, matched 20 duplicates.",
+    ) in messages
+    assert len(_records(initialized_db)) == 20
+
+
+def test_import_unsupported_type(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, "notes.txt")
+    _import_button(detail).click()
+
+    assert any(
+        level == "warning" and "Unsupported file type" in text
+        for level, text in messages
+    )
+    assert _records(initialized_db) == []
+
+
+def test_import_no_database(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    monkeypatch.setattr(import_review_mod, "default_database", lambda: None)
+    _import_button(detail).click()
+
+    assert any(
+        level == "warning" and "No database is open" in text
+        for level, text in messages
+    )
+
+
+def test_import_cancelled(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    # An empty path means the user cancelled the file picker.
+    messages = _patch_import_dialogs(monkeypatch, "")
+    _import_button(detail).click()
+
+    assert messages == []
+    assert _records(initialized_db) == []
+
+
+def test_import_qif(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    qif_path = str(
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+    )
+    messages = _patch_import_dialogs(monkeypatch, qif_path)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    assert ("information", "Imported 20 transactions.") in messages
+    assert len(_records(initialized_db)) == 20
+
+
+def test_import_account_gone(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    cash_id = _account_id(initialized_db, "Cash")
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    # Remove the account the dialog would book against.
+    with initialized_db.session_scope() as session:
+        session.delete(session.get(Account, cash_id))
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(detail).click()
+
+    assert any(
+        level == "warning" and "no longer exists" in text
+        for level, text in messages
+    )
+
+
+def test_import_failure(qtbot, initialized_db, monkeypatch, tmp_path):
+    detail = _import_detail(qtbot)
+    # A QFX record with an unparseable date makes the import raise.
+    bad = tmp_path / "bad.qfx"
+    bad.write_text(
+        "<STMTTRN><DTPOSTED>XYZ</DTPOSTED><TRNAMT>10.00</TRNAMT></STMTTRN>",
+        encoding="utf-8",
+    )
+    messages = _patch_import_dialogs(monkeypatch, str(bad))
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    assert any(
+        level == "critical" and "Import failed" in text
+        for level, text in messages
+    )
+
+
+def test_import_dialog_defaults_to_recorded_bank_ids(
+    qtbot, initialized_db, monkeypatch
+):
+    """A QFX whose identifiers match an account preselects it."""
+    detail = _import_detail(qtbot)
+    cash_id = _account_id(initialized_db, "Cash")
+    # Record the identifiers the sample bank statement carries.
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        cash.bank_id = "021000021"
+        cash.acct_id = "******7890"
+
+    opened: list[dict] = []
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id, opened)
+    _import_button(detail).click()
+
+    assert opened[0]["default_account_id"] == cash_id
+    assert ("information", "Imported 20 transactions.") in messages
+    # The identifiers round-trip onto the account.
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        assert cash.bank_id == "021000021"
+        assert cash.acct_id == "******7890"
+
+
+def test_import_setting_is_remembered(qtbot, initialized_db, monkeypatch):
+    """The account the last import used defaults the next one."""
+    detail = _import_detail(qtbot)
+    expenses_id = _account_id(initialized_db, "Expenses")
+    qif_path = str(
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+    )
+
+    opened: list[dict] = []
+    _patch_import_dialogs(monkeypatch, qif_path)
+    _fake_import_dialog(monkeypatch, expenses_id, opened)
+    _import_button(detail).click()
+
+    # The pick is persisted to the document...
+    assert get_setting("statements.import") == {"account_id": expenses_id}
+
+    # ...and the next import dialog defaults to it.
+    opened.clear()
+    _import_button(detail).click()
+    assert opened[0]["default_account_id"] == expenses_id
+
+
+def test_import_cancelling_keeps_setting(qtbot, initialized_db, monkeypatch):
+    """A cancelled dialog remembers nothing and books nothing."""
+    detail = _import_detail(qtbot)
+    qif_path = str(
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+    )
+    messages = _patch_import_dialogs(monkeypatch, qif_path)
+
+    class RejectedDialog:
+        def __init__(
+            self, parent=None, *, file_path="", default_account_id=None
+        ):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(import_review_mod, "ImportDialog", RejectedDialog)
+    _import_button(detail).click()
+
+    assert messages == []
+    assert get_setting("statements.import") is None
+
+
+def test_import_reports_linked_entry(qtbot, initialized_db, monkeypatch):
+    """A line matching a manual entry is reported as linked, not booked."""
+    detail = _import_detail(qtbot)
+    cash_id = _account_id(initialized_db, "Cash")
+    # A hand-entered entry the first sample line logically matches.
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        entry = Entry(amount=FIRST_LINE_AMOUNT, name="My deposit")
+        entry.transaction = Transaction(date=FIRST_LINE_DATE)
+        cash.entries.append(entry)
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(detail).click()
+
+    assert (
+        "information",
+        "Imported 19 transactions, linked 1 existing entry.",
+    ) in messages
+
+
+def test_import_reports_review(qtbot, initialized_db, monkeypatch):
+    """A line with several possible counterparts is reported as parked."""
+    detail = _import_detail(qtbot)
+    cash_id = _account_id(initialized_db, "Cash")
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        for name in ("First", "Second"):
+            entry = Entry(amount=FIRST_LINE_AMOUNT, name=name)
+            entry.transaction = Transaction(date=FIRST_LINE_DATE)
+            cash.entries.append(entry)
+
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(detail).click()
+
+    assert (
+        "information",
+        "Imported 19 transactions, 1 awaiting review.",
+    ) in messages
