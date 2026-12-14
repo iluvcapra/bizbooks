@@ -132,28 +132,29 @@ def _parse_card(lines: list[str]) -> VcfContact | None:
         if parsed is None:
             continue
         name, params, value = parsed
-        if name == "FN" and fn is None:
-            fn = _unescape(value).strip()
-        elif name == "N" and n_value is None:
-            n_value = value
-        elif name == "ORG" and org is None:
-            # ORG may carry a unit after a semicolon; the name is the
-            # organization part.
-            org = _unescape(value.split(";")[0]).strip()
-        elif name == "EMAIL" and email is None:
-            email = _unescape(value).strip()
-        elif name == "URL" and website is None:
-            website = _unescape(value).strip()
-        elif name == "NOTE" and notes is None:
-            notes = _unescape(value).strip()
-        elif name == "TEL":
-            if _is_cell(params):
-                if mobile_phone is None:
-                    mobile_phone = _unescape(value).strip()
-            elif main_phone is None:
-                main_phone = _unescape(value).strip()
-        elif name == "ADR" and adr is None:
-            adr = value
+        match name:
+            case "FN" if fn is None:
+                fn = _unescape(value).strip()
+            case "N" if n_value is None:
+                n_value = value
+            case "ORG" if org is None:
+                # ORG may carry a unit after a semicolon; the name is the
+                # organization part.
+                org = _unescape(value.split(";")[0]).strip()
+            case "EMAIL" if email is None:
+                email = _unescape(value).strip()
+            case "URL" if website is None:
+                website = _unescape(value).strip()
+            case "NOTE" if notes is None:
+                notes = _unescape(value).strip()
+            case "TEL":
+                if _is_cell(params):
+                    if mobile_phone is None:
+                        mobile_phone = _unescape(value).strip()
+                elif main_phone is None:
+                    main_phone = _unescape(value).strip()
+            case "ADR" if adr is None:
+                adr = value
 
     # The name: FN first, then the structured N, then ORG as a last
     # resort. A card with none of these is dropped.
