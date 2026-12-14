@@ -23,12 +23,21 @@ class AccountData(NamedTuple):
 
     ``parent_id`` is None for a top-level account. The name doubles as a
     colon-delimited path segment in the tree's sort key, so it may hold
-    no colon (the schema rejects one).
+    no colon (the schema rejects one). ``locked`` marks the account as
+    closed to new transactions.
     """
 
     name: str
     side: AccountSide
     parent_id: int | None = None
+    locked: bool = False
+
+
+# The refusal the booking paths raise for a locked account: new
+# transactions are disallowed, existing ones are untouched.
+_LOCKED_MESSAGE = (
+    "Account {name!r} is locked and cannot take new transactions"
+)
 
 
 def _clean_account_name(name: str) -> str:
@@ -54,7 +63,9 @@ def create_account(data: AccountData) -> int:
             parent = session.get(Account, data.parent_id)
             if parent is None:
                 raise ValueError(f"Account {data.parent_id!r} was not found")
-        account = Account(name=name, side=data.side, parent=parent)
+        account = Account(
+            name=name, side=data.side, parent=parent, locked=data.locked
+        )
         session.add(account)
         # Assign the id before the scope commits, so it can be returned.
         session.flush()
@@ -107,6 +118,7 @@ def update_account(account_id: int, data: AccountData) -> None:
         account.name = name
         account.side = data.side
         account.parent = parent
+        account.locked = data.locked
 
 
 def delete_account(account_id: int) -> None:
@@ -187,7 +199,8 @@ def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
     used by Transaction.is_balanced is the whole imbalance; amounts on
     credit-side accounts run opposite to debits, so their sign flips.
     Returns the amount written. Raises ValueError if can_counter rejects
-    *transaction_id*, or if *account_id* is unknown.
+    *transaction_id*, if *account_id* is unknown, or if *account_id* is
+    locked.
     """
     if not can_counter(transaction_id):
         raise ValueError(
@@ -198,6 +211,8 @@ def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
         account = session.get(Account, account_id)
         if account is None:
             raise ValueError(f"Account {account_id!r} was not found")
+        if account.locked:
+            raise ValueError(_LOCKED_MESSAGE.format(name=account.name))
         txn = session.get(Transaction, transaction_id)
         if txn is None:
             # can_counter passed a moment ago in its own session; only a
@@ -233,7 +248,8 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
     Each leg's amount is given on the debit-positive scale used by
     Transaction.is_balanced: amounts on credit-side accounts run opposite
     to debits, so their stored sign flips. Raises ValueError if the
-    transaction or any account is unknown.
+    transaction or any account is unknown, or if any leg's account is
+    locked.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
@@ -243,6 +259,8 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
             account = session.get(Account, leg.account_id)
             if account is None:
                 raise ValueError(f"Account {leg.account_id!r} was not found")
+            if account.locked:
+                raise ValueError(_LOCKED_MESSAGE.format(name=account.name))
             # The stored amount must contribute leg.amount on the
             # debit-positive scale; credit-side accounts store the
             # opposite sign.
@@ -282,7 +300,8 @@ class EntryUpdate(NamedTuple):
 def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
     """Rewrite the listed entries' fields in one session.
 
-    Raises ValueError if any entry id or account id is unknown.
+    Raises ValueError if any entry id or account id is unknown, or if an
+    update moves its entry onto a locked account.
     """
     with session_scope() as session:
         for update in updates:
@@ -294,6 +313,10 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
                 raise ValueError(
                     f"Account {update.account_id!r} was not found"
                 )
+            # Moving an entry onto a locked account books it there; an
+            # entry already on the locked account is merely rewritten.
+            if entry.account_id != update.account_id and account.locked:
+                raise ValueError(_LOCKED_MESSAGE.format(name=account.name))
             entry.account = account
             entry.name = update.name
             entry.memo = update.memo

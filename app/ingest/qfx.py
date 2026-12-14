@@ -92,9 +92,9 @@ def import_qfx(
     repeat a FITID earlier in the same file — match an existing transaction
     and are left out, so re-importing a statement does not duplicate it.
     Transactions without a FITID cannot be matched and are always imported.
-    The account must already be persisted in *db*; everything is added in a
-    single session. Returns an ImportResult counting what was imported and
-    matched.
+    The account must already be persisted in *db* and must not be locked;
+    everything is added in a single session. Returns an ImportResult
+    counting what was imported and matched.
     """
     transactions = parse_qfx(path)
     with db.session_scope() as session:
@@ -104,6 +104,11 @@ def import_qfx(
         if target is None:
             raise ValueError(
                 f"Account {account.id!r} was not found in the database"
+            )
+        if target.locked:
+            raise ValueError(
+                f"Account {target.name!r} is locked and cannot take "
+                "new transactions"
             )
         known_fitids = set(
             session.scalars(

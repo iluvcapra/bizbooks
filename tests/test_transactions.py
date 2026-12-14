@@ -886,3 +886,175 @@ def test_deleting_transaction_with_confirmed_entry_is_blocked(tmp_path):
 
     with db.session_scope() as session:
         assert session.get(Transaction, txn_id) is not None
+
+
+# --- Locked accounts refuse new transactions ---
+
+
+def test_add_counterpart_entry_rejects_locked_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(
+                name="Sales Revenue",
+                side=AccountSide.CREDIT,
+                locked=True,
+            ),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue_id = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one().id
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+
+    with pytest.raises(ValueError):
+        add_counterpart_entry(txn_id, revenue_id)
+
+    # Nothing was booked on either account.
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert len(txn.entries) == 1
+
+
+def test_add_split_entries_rejects_locked_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Rent Expense", side=AccountSide.DEBIT, locked=True),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        rent_id = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
+        ).one().id
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+
+    with pytest.raises(ValueError):
+        add_split_entries(
+            txn_id, [SplitLeg(account_id=rent_id, amount=Decimal("10.00"))]
+        )
+
+    # The whole batch rolls back: nothing landed on the unlocked account
+    # either.
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert len(txn.entries) == 1
+
+
+def test_update_transaction_entries_rejects_moving_onto_locked_account(
+    tmp_path,
+):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(
+                name="Sales Revenue",
+                side=AccountSide.CREDIT,
+                locked=True,
+            ),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue_id = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one().id
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash, name="Old")],
+        )
+        session.add(txn)
+        session.flush()
+        entry_id = txn.entries[0].id
+
+    with pytest.raises(ValueError):
+        update_transaction_entries(
+            [
+                EntryUpdate(
+                    entry_id=entry_id,
+                    account_id=revenue_id,
+                    name="New",
+                    memo=None,
+                    reference=None,
+                    amount=Decimal("10.00"),
+                )
+            ]
+        )
+
+    # The entry stays on Cash, unwritten.
+    with db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry.account.name == "Cash"
+        assert entry.name == "Old"
+
+
+def test_update_transaction_entries_rewrites_entry_already_on_locked_account(
+    tmp_path,
+):
+    # The lock only refuses new arrivals: an entry that already lives on
+    # a locked account may still be edited in place.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(
+                name="Sales Revenue",
+                side=AccountSide.CREDIT,
+                locked=True,
+            ),
+        ],
+    )
+    with db.session_scope() as session:
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[
+                Entry(amount=Decimal("10.00"), account=revenue, name="Old")
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        entry_id = txn.entries[0].id
+
+    update_transaction_entries(
+        [
+            EntryUpdate(
+                entry_id=entry_id,
+                account_id=revenue.id,
+                name="New",
+                memo=None,
+                reference=None,
+                amount=Decimal("10.00"),
+            )
+        ]
+    )
+
+    with db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry.name == "New"
+        assert entry.account.name == "Sales Revenue"

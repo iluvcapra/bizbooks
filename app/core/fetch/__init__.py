@@ -10,6 +10,7 @@ from app.core.fetch.accounts import (
     fetch_account_sides,
     fetch_accounts,
     fetch_deletable_account_ids,
+    fetch_locked_account_ids,
 )
 from app.core.fetch.contacts import (
     ContactRow,
@@ -46,6 +47,7 @@ __all__ = [
     "fetch_deletable_account_ids",
     "fetch_entries",
     "fetch_ledger_transactions",
+    "fetch_locked_account_ids",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
 ]

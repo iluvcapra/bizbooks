@@ -7,7 +7,12 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
-from app.core.fetch import fetch_account_rows, fetch_deletable_account_ids
+from app.core.fetch import (
+    fetch_account,
+    fetch_account_rows,
+    fetch_deletable_account_ids,
+    fetch_locked_account_ids,
+)
 from app.core.mutate import (
     AccountData,
     create_account,
@@ -92,6 +97,21 @@ def test_create_account_unknown_parent_is_rejected(tmp_path):
         )
 
 
+def test_locked_flag_round_trips(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Closed Account", side=AccountSide.DEBIT, locked=True)
+    )
+    fetched = fetch_account(account_id)
+    assert fetched is not None
+    assert fetched.locked is True
+    # Unlocked accounts stay unlocked by default.
+    other_id = create_account(
+        AccountData(name="Open Account", side=AccountSide.DEBIT)
+    )
+    assert fetch_account(other_id).locked is False  # type: ignore[union-attr]
+
+
 # --- Account updates ---
 
 
@@ -108,6 +128,24 @@ def test_update_account_rewrites_fields(tmp_path):
     assert [(row.name, row.side) for row in rows] == [
         ("Cash on Hand", AccountSide.CREDIT)
     ]
+
+
+def test_update_account_sets_locked(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT)
+    )
+    update_account(
+        account_id,
+        AccountData(name="Cash", side=AccountSide.DEBIT, locked=True),
+    )
+    assert fetch_account(account_id).locked is True  # type: ignore[union-attr]
+    # Unchecking the flag reopens the account.
+    update_account(
+        account_id,
+        AccountData(name="Cash", side=AccountSide.DEBIT, locked=False),
+    )
+    assert fetch_account(account_id).locked is False  # type: ignore[union-attr]
 
 
 def test_update_account_reparents(tmp_path):
@@ -230,3 +268,12 @@ def test_fetch_deletable_account_ids(tmp_path):
             )
         )
     assert fetch_deletable_account_ids() == {spare_id}
+
+
+def test_fetch_locked_account_ids(tmp_path):
+    initialize(tmp_path / "test.books")
+    locked_id = create_account(
+        AccountData(name="Closed", side=AccountSide.DEBIT, locked=True)
+    )
+    create_account(AccountData(name="Open", side=AccountSide.DEBIT))
+    assert fetch_locked_account_ids() == {locked_id}

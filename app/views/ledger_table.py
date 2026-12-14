@@ -26,7 +26,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import LedgerEntry, LedgerTransaction, fetch_accounts
+from app.core.fetch import (
+    LedgerEntry,
+    LedgerTransaction,
+    fetch_accounts,
+    fetch_locked_account_ids,
+)
 from app.core.mutate import add_counterpart_entry, can_counter
 from app.core.types import AccountSide, EntryStatus
 from app.util import (
@@ -267,9 +272,13 @@ class LedgerTable(
         # a balanced, split, or empty one.
         balance_menu = menu.addMenu("Balance With")
         balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
+        locked = fetch_locked_account_ids()
         for account_id, display_name in fetch_accounts():
             action = balance_menu.addAction(display_name)
             action.setData(account_id)
+            # A locked account refuses new transactions, so booking a
+            # counterpart onto one is disabled.
+            action.setEnabled(account_id not in locked)
             action.triggered.connect(
                 lambda checked=False, tid=txn.transaction_id, aid=account_id:
                 self._balance_transaction_with(tid, aid)

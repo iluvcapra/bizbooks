@@ -102,6 +102,7 @@ def fetch_account(account_id: int) -> AccountData | None:
             name=account.name,
             side=account.side,
             parent_id=account.parent_id,
+            locked=account.locked,
         )
 
 
@@ -122,6 +123,19 @@ def fetch_deletable_account_ids() -> set[int]:
         )
         booked = set(session.scalars(select(Entry.account_id).distinct()))
     return all_ids - branching - booked
+
+
+def fetch_locked_account_ids() -> set[int]:
+    """The ids of the locked accounts.
+
+    Locked accounts refuse new transactions, so the pickers that book
+    against an account disable them; the set mirrors the guards the
+    booking paths enforce.
+    """
+    with session_scope() as session:
+        return set(
+            session.scalars(select(Account.id).where(Account.locked.is_(True)))
+        )
 
 
 def fetch_account_full_names() -> dict[int, str]:

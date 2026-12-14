@@ -20,7 +20,11 @@ def seed_accounts(session: Session, roots: Sequence[Account]) -> None:
     """Persist a tree of transient accounts, preserving parent links."""
 
     def persist(source: Account, parent: Account | None) -> None:
-        row = Account(name=source.name, side=source.side)
+        # A transient source account carries None for locked until it is
+        # flushed, so bool() normalizes it to False.
+        row = Account(
+            name=source.name, side=source.side, locked=bool(source.locked)
+        )
         if parent is not None:
             row.parent = parent
         session.add(row)
@@ -46,6 +50,25 @@ def seed_entries(
         for entry_date, entry in dated_entries:
             entry.transaction = Transaction(date=entry_date)
             account.entries.append(entry)
+
+
+def _backfill_account_columns(engine: Engine) -> None:
+    """Add columns to accounts that were introduced after the schema shipped.
+
+    create_all never alters an existing table, so a document created
+    before the column landed would open without it and fail every
+    accounts query. accounts.locked is the one such column; older
+    files get it in place here.
+    """
+    with engine.connect() as conn:
+        columns = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(accounts)")
+        }
+        if "locked" not in columns:
+            conn.exec_driver_sql(
+                "ALTER TABLE accounts ADD COLUMN locked BOOLEAN NOT NULL DEFAULT 0"
+            )
+            conn.commit()
 
 
 class Database:
@@ -74,6 +97,7 @@ class Database:
         url = f"sqlite:///{Path(path).expanduser().resolve()}"
         engine = create_engine(url)
         Base.metadata.create_all(engine)
+        _backfill_account_columns(engine)
         session_factory = sessionmaker(bind=engine, expire_on_commit=False)
         db = cls(engine, session_factory)
         if seed_roots is not None or entries is not None:

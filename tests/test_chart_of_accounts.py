@@ -132,6 +132,36 @@ def test_account_dialog_parent_list_excludes_own_subtree(qtbot, initialized_db):
     assert _account_id("Liabilities") in offered
 
 
+def test_account_dialog_locked_round_trips(qtbot, initialized_db):
+    """The Locked checkbox feeds the data and is reflected back on edit."""
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    dialog.name_edit.setText("Closed Account")
+    dialog.locked_check.setChecked(True)
+    assert dialog.account_data().locked is True
+
+    # An account stored locked comes back checked.
+    account_id = create_account(
+        AccountData(
+            name="Closed Account", side=AccountSide.DEBIT, locked=True
+        )
+    )
+    editor = AccountDialog(account_id=account_id)
+    qtbot.addWidget(editor)
+
+    assert editor.locked_check.isChecked()
+    assert editor.account_data().locked is True
+
+    # Unlocked accounts come back unchecked.
+    open_id = create_account(
+        AccountData(name="Open Account", side=AccountSide.DEBIT)
+    )
+    plain = AccountDialog(account_id=open_id)
+    qtbot.addWidget(plain)
+    assert not plain.locked_check.isChecked()
+
+
 # --- The section's detail view ---
 
 

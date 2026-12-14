@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -55,9 +56,10 @@ class AccountDialog(UiStateMixin, QDialog):
     since account names double as path segments in the tree — and the
     OK button stays disabled until a usable one is typed. The parent
     picker offers every account except the one being edited and its
-    sub-accounts. account_data() returns the form's contents as plain
-    values. The window's geometry persists in the document's settings,
-    like the main window's and the contact dialog's.
+    sub-accounts. The Locked checkbox marks the account as closed to
+    new transactions. account_data() returns the form's contents as
+    plain values. The window's geometry persists in the document's
+    settings, like the main window's and the contact dialog's.
     """
 
     def __init__(
@@ -73,6 +75,7 @@ class AccountDialog(UiStateMixin, QDialog):
         self.side_combo.addItem("Debit", AccountSide.DEBIT)
         self.side_combo.addItem("Credit", AccountSide.CREDIT)
         self.parent_combo = QComboBox()
+        self.locked_check = QCheckBox("Locked — no new transactions")
 
         # Make the fields roomy and let them grow with the dialog: each
         # field has a minimum width and an expanding horizontal policy,
@@ -91,6 +94,7 @@ class AccountDialog(UiStateMixin, QDialog):
         form.addRow("Name", self.name_edit)
         form.addRow("Side", self.side_combo)
         form.addRow("Parent", self.parent_combo)
+        form.addRow("", self.locked_check)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -152,6 +156,7 @@ class AccountDialog(UiStateMixin, QDialog):
         self.name_edit.setText(account.name)
         self._set_side(account.side)
         self._set_parent(account.parent_id)
+        self.locked_check.setChecked(account.locked)
 
     def _set_side(self, side: AccountSide) -> None:
         """Select the side combo entry carrying *side*."""
@@ -180,4 +185,5 @@ class AccountDialog(UiStateMixin, QDialog):
             name=self.name_edit.text().strip(),
             side=self.side_combo.currentData(),
             parent_id=self.parent_combo.currentData(),
+            locked=self.locked_check.isChecked(),
         )

@@ -175,3 +175,20 @@ def test_import_qfx_rejects_unpersisted_account(tmp_path):
     transient = Account(name="Ghost", side=AccountSide.DEBIT)
     with pytest.raises(ValueError):
         import_qfx(BANK_QFX, transient, db)
+
+
+def test_import_qfx_rejects_locked_account(tmp_path):
+    db = Database.create(
+        tmp_path / "test.books",
+        [Account(name="Cash", side=AccountSide.DEBIT, locked=True)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+
+    with pytest.raises(ValueError):
+        import_qfx(BANK_QFX, cash, db)
+
+    # Nothing landed on the locked account.
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        assert cash.entries == []

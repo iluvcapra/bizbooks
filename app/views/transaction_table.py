@@ -21,7 +21,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import EntryRow, fetch_accounts
+from app.core.fetch import (
+    EntryRow,
+    fetch_accounts,
+    fetch_locked_account_ids,
+)
 from app.core.mutate import add_counterpart_entry, can_counter
 from app.core.types import Amount
 from app.util import (
@@ -210,9 +214,13 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         balance_menu.menuAction().setEnabled(
             all(can_counter(transaction_id) for transaction_id in txn_ids)
         )
+        locked = fetch_locked_account_ids()
         for account_id, display_name in fetch_accounts():
             action = balance_menu.addAction(display_name)
             action.setData(account_id)
+            # A locked account refuses new transactions, so booking a
+            # counterpart onto one is disabled.
+            action.setEnabled(account_id not in locked)
             action.triggered.connect(
                 lambda checked=False, ents=targets, aid=account_id:
                 self._balance_transactions_with(ents, aid)

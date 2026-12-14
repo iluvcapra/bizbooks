@@ -27,6 +27,7 @@ from app.core.fetch import (
     fetch_account_full_names,
     fetch_account_sides,
     fetch_accounts,
+    fetch_locked_account_ids,
     fetch_transaction_entries,
 )
 from app.core.mutate import (
@@ -415,9 +416,13 @@ class SplitDialog(UiStateMixin, QDialog):
     def _account_menu(self, row: int) -> QMenu:
         """Build the chart-of-accounts picker for one table row."""
         menu = QMenu(self._table)
+        locked = fetch_locked_account_ids()
         for account_id, display_name in fetch_accounts():
             action = menu.addAction(display_name)
             action.setData(account_id)
+            # A locked account refuses new transactions, and moving a
+            # leg onto one is refused too, so both are disabled.
+            action.setEnabled(account_id not in locked)
             action.triggered.connect(
                 lambda checked=False, r=row, aid=account_id,
                        name=display_name: self._assign_account(r, aid, name)

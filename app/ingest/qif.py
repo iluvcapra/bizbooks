@@ -83,9 +83,9 @@ def import_qif(
     QIF carries no FITID, so duplicates are matched on the combination of
     account, date, amount, reference, and name: a transaction matching one
     already on the account — or repeating an earlier one in the same file —
-    is left out. The account must already be persisted in *db*; everything
-    is added in a single session. Returns an ImportResult counting what
-    was imported and matched.
+    is left out. The account must already be persisted in *db* and must
+    not be locked; everything is added in a single session. Returns an
+    ImportResult counting what was imported and matched.
     """
     transactions = parse_qif(path)
     with db.session_scope() as session:
@@ -95,6 +95,11 @@ def import_qif(
         if target is None:
             raise ValueError(
                 f"Account {account.id!r} was not found in the database"
+            )
+        if target.locked:
+            raise ValueError(
+                f"Account {target.name!r} is locked and cannot take "
+                "new transactions"
             )
         # Duplicate key: (amount, date, reference, name); the account is
         # fixed by the query's filter.

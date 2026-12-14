@@ -67,6 +67,10 @@ class Account(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
     side: Mapped[AccountSide] = mapped_column(SAEnum(AccountSide, name="account_side"))
+    # A locked account refuses new transactions: the booking paths in
+    # app.core.mutate and the importers reject anything landing on it,
+    # and the account pickers disable it. Existing entries are untouched.
+    locked: Mapped[bool] = mapped_column(default=False)
 
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
     parent: Mapped[Account | None] = relationship(

@@ -958,3 +958,23 @@ def test_dialog_table_column_widths_persist(qtbot, split_db):
 
     second = _dialog(qtbot, split_db, legs)
     assert second._table.columnWidth(3) == 150
+
+
+def test_account_menu_disables_locked_accounts(qtbot, split_db):
+    """The chart picker disables accounts locked against new transactions."""
+    with split_db.session_scope() as session:
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        revenue.locked = True
+        revenue_id = revenue.id
+        cash_id = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one().id
+
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    menu = dialog._account_menu(0)
+
+    by_id = {action.data(): action for action in menu.actions()}
+    assert by_id[cash_id].isEnabled()
+    assert not by_id[revenue_id].isEnabled()

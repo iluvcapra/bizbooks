@@ -253,3 +253,21 @@ def test_import_qif_rejects_unpersisted_account(tmp_path):
     transient = Account(name="Ghost", side=AccountSide.DEBIT)
     with pytest.raises(ValueError):
         import_qif(path, transient, db)
+
+
+def test_import_qif_rejects_locked_account(tmp_path):
+    path = _write_qif(tmp_path, "!Type:Bank\nD1/1/2026\nT5.00\nP x\n^\n")
+    db = Database.create(
+        tmp_path / "test.books",
+        [Account(name="Cash", side=AccountSide.DEBIT, locked=True)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+
+    with pytest.raises(ValueError):
+        import_qif(path, cash, db)
+
+    # Nothing landed on the locked account.
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        assert cash.entries == []
