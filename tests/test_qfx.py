@@ -11,7 +11,11 @@ from app.core.database import Database
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.types import AccountSide
-from app.ingest.qfx import import_qfx, parse_qfx
+from app.ingest.qfx import (
+    import_qfx,
+    parse_qfx,
+    parse_qfx_account_ids,
+)
 
 TEST_FILES = Path(__file__).parent / "test_files"
 BANK_QFX = TEST_FILES / "sample-bank-statement.qfx"
@@ -77,6 +81,26 @@ def test_every_transaction_has_a_unique_fitid():
     fitids = [t.fitid for t in transactions]
     assert all(fitids), "every transaction should carry a FITID"
     assert len(set(fitids)) == len(fitids), "FITIDs should be unique"
+
+
+def test_bank_file_carries_bank_and_account_ids():
+    ids = parse_qfx_account_ids(BANK_QFX)
+    assert ids.bank_id == "021000021"
+    assert ids.acct_id == "******7890"
+
+
+def test_credit_card_file_carries_only_account_id():
+    ids = parse_qfx_account_ids(CARD_QFX)
+    assert ids.bank_id is None
+    assert ids.acct_id == "******4444"
+
+
+def test_file_without_identifiers_returns_none(tmp_path):
+    bare = tmp_path / "bare.qfx"
+    bare.write_text(
+        "<STMTTRN><TRNAMT>10.00</TRNAMT></STMTTRN>", encoding="utf-8"
+    )
+    assert parse_qfx_account_ids(bare) == (None, None)
 
 
 def test_credit_and_debit_signs():

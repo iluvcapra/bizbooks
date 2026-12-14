@@ -26,6 +26,13 @@ class QfxTransaction(NamedTuple):
     reference: str | None
 
 
+class QfxAccountIds(NamedTuple):
+    """The bank identifiers a QFX file carries."""
+
+    bank_id: str | None
+    acct_id: str | None
+
+
 def _field_text(tag: Tag | None) -> str | None:
     """Return a tag's own text, ignoring nested OFX SGML descendants.
 
@@ -44,6 +51,21 @@ def _field_text(tag: Tag | None) -> str | None:
             break
     text = "".join(parts).strip()
     return text or None
+
+
+def parse_qfx_account_ids(path: str | Path) -> QfxAccountIds:
+    """Extract the BANKID and ACCTID from a QFX file.
+
+    The identifiers sit in the statement's account block (BANKACCTFROM
+    or CCACCTFROM); the first occurrence of each tag wins. Either may
+    be absent from the file, and then comes back None.
+    """
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    soup = BeautifulSoup(text, "html.parser")
+    return QfxAccountIds(
+        bank_id=_field_text(soup.find("bankid")),
+        acct_id=_field_text(soup.find("acctid")),
+    )
 
 
 def _parse_date(value: str) -> date:

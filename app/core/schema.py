@@ -66,11 +66,20 @@ class Account(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
+
     side: Mapped[AccountSide] = mapped_column(SAEnum(AccountSide, name="account_side"))
+    
     # A locked account refuses new transactions: the booking paths in
     # app.core.mutate and the importers reject anything landing on it,
     # and the account pickers disable it. Existing entries are untouched.
     locked: Mapped[bool] = mapped_column(default=False)
+    
+    # The bank identifiers a QFX statement carries — BANKID and ACCTID
+    # in its account block. Recorded when a QFX is imported into the
+    # account; a later import whose identifiers match the recorded pair
+    # preselects the account in the import dialog.
+    bank_id: Mapped[str | None] = mapped_column(String(255))
+    acct_id: Mapped[str | None] = mapped_column(String(255))
 
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
     parent: Mapped[Account | None] = relationship(

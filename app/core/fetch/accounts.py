@@ -125,6 +125,29 @@ def fetch_deletable_account_ids() -> set[int]:
     return all_ids - branching - booked
 
 
+def fetch_account_by_bank_ids(
+    bank_id: str | None, acct_id: str | None
+) -> int | None:
+    """The id of the account carrying these bank identifiers, if any.
+
+    Only the identifiers the file actually carries are matched; an
+    account must hold both bank_id and acct_id to be a candidate. A
+    file carrying neither identifier matches nothing. The lowest id wins
+    when several accounts match.
+    """
+    if bank_id is None and acct_id is None:
+        return None
+    stmt = select(Account.id).where(
+        Account.bank_id.is_not(None), Account.acct_id.is_not(None)
+    )
+    if bank_id is not None:
+        stmt = stmt.where(Account.bank_id == bank_id)
+    if acct_id is not None:
+        stmt = stmt.where(Account.acct_id == acct_id)
+    with session_scope() as session:
+        return session.scalars(stmt.order_by(Account.id).limit(1)).first()
+
+
 def fetch_locked_account_ids() -> set[int]:
     """The ids of the locked accounts.
 

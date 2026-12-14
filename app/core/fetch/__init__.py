@@ -5,6 +5,7 @@ from __future__ import annotations
 from app.core.fetch.accounts import (
     AccountRow,
     fetch_account,
+    fetch_account_by_bank_ids,
     fetch_account_full_names,
     fetch_account_rows,
     fetch_account_sides,
@@ -38,6 +39,7 @@ __all__ = [
     "LedgerTransaction",
     "TransactionEntryRow",
     "fetch_account",
+    "fetch_account_by_bank_ids",
     "fetch_account_full_names",
     "fetch_account_rows",
     "fetch_account_sides",

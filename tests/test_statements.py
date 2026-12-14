@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
+    QDialog,
     QMenu,
     QPushButton,
 )
@@ -158,6 +159,34 @@ def _patch_import_dialogs(monkeypatch, file_path):
     monkeypatch.setattr(statements_mod, "QFileDialog", FakeFileDialog)
     monkeypatch.setattr(statements_mod, "QMessageBox", FakeMessageBox)
     return messages
+
+
+def _fake_import_dialog(monkeypatch, account_id, opened=None):
+    """Stub ImportDialog: it accepts, landing on *account_id*.
+
+    When *opened* is given, each construction records its arguments, so
+    a test can check which account the flow offered as the default.
+    """
+
+    class FakeDialog:
+        def __init__(
+            self, parent=None, *, file_path="", default_account_id=None
+        ):
+            if opened is not None:
+                opened.append(
+                    {
+                        "file_path": file_path,
+                        "default_account_id": default_account_id,
+                    }
+                )
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_id(self):
+            return account_id
+
+    monkeypatch.setattr(statements_mod, "ImportDialog", FakeDialog)
 
 
 # --- The detail view ---
@@ -657,6 +686,7 @@ def test_statements_import_qfx(qtbot, seeded_db, monkeypatch):
     assert table.rowCount() == 10
 
     messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(seeded_db, "Cash"))
     _import_button(container).click()
 
     # The 20 sample transactions land in Cash on top of the 5 samples.
@@ -664,11 +694,14 @@ def test_statements_import_qfx(qtbot, seeded_db, monkeypatch):
     assert ("information", "Imported 20 transactions.") in messages
 
 
-def test_statements_import_reports_skipped_duplicates(qtbot, seeded_db, monkeypatch):
+def test_statements_import_reports_skipped_duplicates(
+    qtbot, seeded_db, monkeypatch
+):
     container, _ = _cash_detail(qtbot, seeded_db)
     table = container.findChild(TransactionTable)
 
     messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(seeded_db, "Cash"))
     _import_button(container).click()
     assert ("information", "Imported 20 transactions.") in messages
 
@@ -726,6 +759,7 @@ def test_statements_import_qif(qtbot, seeded_db, monkeypatch):
         Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
     )
     messages = _patch_import_dialogs(monkeypatch, qif_path)
+    _fake_import_dialog(monkeypatch, _account_id(seeded_db, "Cash"))
     _import_button(container).click()
 
     assert table.rowCount() == 50
@@ -735,9 +769,10 @@ def test_statements_import_qif(qtbot, seeded_db, monkeypatch):
 def test_statements_import_account_gone(qtbot, seeded_db, monkeypatch):
     container, cash_id = _cash_detail(qtbot, seeded_db)
     messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
-    # Remove the account the view is pointing at.
+    # Remove the account the dialog would book against.
     with seeded_db.session_scope() as session:
         session.delete(session.get(Account, cash_id))
+    _fake_import_dialog(monkeypatch, cash_id)
     _import_button(container).click()
 
     assert any(
@@ -755,9 +790,105 @@ def test_statements_import_failure(qtbot, seeded_db, monkeypatch, tmp_path):
         encoding="utf-8",
     )
     messages = _patch_import_dialogs(monkeypatch, str(bad))
+    _fake_import_dialog(monkeypatch, _account_id(seeded_db, "Cash"))
     _import_button(container).click()
 
     assert any(
         level == "critical" and "Import failed" in text
         for level, text in messages
     )
+
+
+# --- The import dialog's defaults ---
+
+
+def test_statements_import_dialog_defaults_to_recorded_bank_ids(
+    qtbot, seeded_db, monkeypatch
+):
+    """A QFX whose identifiers match an account preselects it."""
+    container, _ = _cash_detail(qtbot, seeded_db)
+    cash_id = _account_id(seeded_db, "Cash")
+    # Record the identifiers the sample bank statement carries.
+    with seeded_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        cash.bank_id = "021000021"
+        cash.acct_id = "******7890"
+
+    opened: list[dict] = []
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id, opened)
+    _import_button(container).click()
+
+    assert opened[0]["default_account_id"] == cash_id
+    assert ("information", "Imported 20 transactions.") in messages
+    # The identifiers round-trip onto the account.
+    with seeded_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        assert cash.bank_id == "021000021"
+        assert cash.acct_id == "******7890"
+
+
+def test_statements_import_setting_is_remembered(
+    qtbot, seeded_db, monkeypatch
+):
+    """The account the last import used defaults the next one."""
+    container, _ = _cash_detail(qtbot, seeded_db)
+    expenses_id = _account_id(seeded_db, "Expenses")
+    qif_path = str(
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+    )
+
+    opened: list[dict] = []
+    _patch_import_dialogs(monkeypatch, qif_path)
+    _fake_import_dialog(monkeypatch, expenses_id, opened)
+    _import_button(container).click()
+
+    # The pick is persisted to the document...
+    assert get_setting("statements.import") == {"account_id": expenses_id}
+
+    # ...and the next import dialog defaults to it.
+    opened.clear()
+    _import_button(container).click()
+    assert opened[0]["default_account_id"] == expenses_id
+
+
+def test_statements_import_cancelling_keeps_setting(
+    qtbot, seeded_db, monkeypatch
+):
+    """A cancelled dialog remembers nothing and books nothing."""
+    container, _ = _cash_detail(qtbot, seeded_db)
+    qif_path = str(
+        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+    )
+    messages = _patch_import_dialogs(monkeypatch, qif_path)
+
+    class RejectedDialog:
+        def __init__(
+            self, parent=None, *, file_path="", default_account_id=None
+        ):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(statements_mod, "ImportDialog", RejectedDialog)
+    _import_button(container).click()
+
+    assert messages == []
+    assert get_setting("statements.import") is None
+
+
+def test_statements_import_switches_view_to_imported_account(
+    qtbot, seeded_db, monkeypatch
+):
+    """After importing, the statement shows the account the files landed in."""
+    container, _ = _cash_detail(qtbot, seeded_db)
+    revenue_id = _account_id(seeded_db, "Sales Revenue")
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, revenue_id)
+
+    combo = container.findChild(QComboBox)
+    _import_button(container).click()
+
+    assert combo.currentData() == revenue_id
+    assert ("information", "Imported 20 transactions.") in messages

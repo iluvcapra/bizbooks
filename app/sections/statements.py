@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -16,11 +18,17 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.database import default_database, session_scope
-from app.core.fetch import fetch_accounts, fetch_entries
+from app.core.fetch import (
+    fetch_account_by_bank_ids,
+    fetch_accounts,
+    fetch_entries,
+)
+from app.core.mutate import set_account_bank_ids
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
-from app.ingest.qfx import import_qfx
+from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
 from app.ingest.qif import import_qif
+from app.ingest.result import ImportResult
 from app.views.date_filter import (
     DateFilter,
     DateFilterSettings,
@@ -29,6 +37,7 @@ from app.views.date_filter import (
 )
 from app.views.source_item import SourceItem
 from app.views.transaction_table import TransactionTable
+from app.windows.import_dialog import ImportDialog
 
 
 class _ViewSettings(NamedTuple):
@@ -42,6 +51,10 @@ class _ViewSettings(NamedTuple):
 # account and date filters.
 _KEY_VIEW = "statements.view"
 
+# Settings key under which the import dialog stores the account the
+# last import used, so the next import defaults to it.
+_KEY_IMPORT = "statements.import"
+
 
 def _view_settings_to_json(settings: _ViewSettings) -> dict[str, Any]:
     """Convert view settings to their JSON-storable form."""
@@ -54,6 +67,65 @@ def _view_settings_from_json(value: dict[str, Any]) -> _ViewSettings:
         account_id=int(value["account_id"]),
         dates=date_filter_from_json(value),
     )
+
+
+def _pick_import_file(parent: QWidget) -> str | None:
+    """Prompt for a QIF/QFX file to import; None if the user cancelled."""
+    path, _ = QFileDialog.getOpenFileName(
+        parent,
+        "Import transactions",
+        "",
+        "Quicken files (*.qif *.qfx);;All files (*)",
+    )
+    return path or None
+
+
+def _default_import_account(bank_ids: QfxAccountIds | None) -> int | None:
+    """The account the import dialog should preselect, or None.
+
+    When the file is a QFX carrying bank identifiers, an account
+    recorded with the same pair wins; failing that, the account the last
+    import used is the default, restored from the document's settings.
+    With nothing to go on, the dialog falls back to its first account.
+    """
+    if bank_ids is not None:
+        matched = fetch_account_by_bank_ids(bank_ids.bank_id, bank_ids.acct_id)
+        if matched is not None:
+            return matched
+    saved = get_setting(_KEY_IMPORT)
+    saved_id = saved.get("account_id") if saved is not None else None
+    return saved_id if isinstance(saved_id, int) else None
+
+
+def _show_account_in_view(
+    account_combo: QComboBox,
+    account_id: int,
+    reload_entries: Callable[[], None],
+) -> None:
+    """Point the statement view at *account_id* after an import.
+
+    Switching the combo reloads via its signal, so only an unchanged
+    selection — or one the combo doesn't hold — needs the manual reload.
+    """
+    index = account_combo.findData(account_id)
+    if index >= 0 and index != account_combo.currentIndex():
+        account_combo.setCurrentIndex(index)
+    else:
+        reload_entries()
+
+
+def _import_message(result: ImportResult) -> str:
+    """The completion message for an import result."""
+    message = (
+        f"Imported {result.imported}"
+        f" transaction{'' if result.imported == 1 else 's'}"
+    )
+    if result.matched:
+        message += (
+            f", matched {result.matched}"
+            f" duplicate{'' if result.matched == 1 else 's'}"
+        )
+    return message + "."
 
 
 class StatementsSourceItem(SourceItem):
@@ -130,25 +202,12 @@ class StatementsSourceItem(SourceItem):
         layout.addLayout(button_row)
 
         def run_import() -> None:
-            """Import QIF/QFX transactions into the selected account."""
-            index = account_combo.currentIndex()
-            if index < 0:
-                return
-            account_id = int(account_combo.itemData(index))
-            path, _ = QFileDialog.getOpenFileName(
-                container,
-                "Import transactions",
-                "",
-                "Quicken files (*.qif *.qfx);;All files (*)",
-            )
-            if not path:
+            """Import QIF/QFX transactions into an account picked in a dialog."""
+            path = _pick_import_file(container)
+            if path is None:
                 return
             suffix = Path(path).suffix.lower()
-            if suffix == ".qfx":
-                importer = import_qfx
-            elif suffix == ".qif":
-                importer = import_qif
-            else:
+            if suffix not in (".qfx", ".qif"):
                 QMessageBox.warning(
                     container, "Import", f"Unsupported file type: {path}"
                 )
@@ -157,6 +216,31 @@ class StatementsSourceItem(SourceItem):
             if db is None:
                 QMessageBox.warning(container, "Import", "No database is open.")
                 return
+
+            # A QFX carries the bank identifiers of its source account;
+            # they preselect a matching account and are recorded on the
+            # account the import lands in.
+            bank_ids: QfxAccountIds | None = None
+            if suffix == ".qfx":
+                try:
+                    bank_ids = parse_qfx_account_ids(path)
+                except OSError as exc:
+                    QMessageBox.critical(
+                        container, "Import", f"Could not read file:\n{exc}"
+                    )
+                    return
+
+            dialog = ImportDialog(
+                container,
+                file_path=path,
+                default_account_id=_default_import_account(bank_ids),
+            )
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            account_id = dialog.account_id()
+            # Remember the pick as this document's default import account.
+            set_setting(_KEY_IMPORT, {"account_id": account_id})
+
             with session_scope() as session:
                 account = session.get(Account, account_id)
             if account is None:
@@ -164,22 +248,18 @@ class StatementsSourceItem(SourceItem):
                     container, "Import", "The selected account no longer exists."
                 )
                 return
+            importer = import_qfx if suffix == ".qfx" else import_qif
             try:
                 result = importer(path, account, db)
             except (OSError, ValueError, ArithmeticError) as exc:
                 QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
                 return
-            reload_entries()
-            message = (
-                f"Imported {result.imported}"
-                f" transaction{'' if result.imported == 1 else 's'}"
-            )
-            if result.matched:
-                message += (
-                    f", matched {result.matched}"
-                    f" duplicate{'' if result.matched == 1 else 's'}"
+            if bank_ids is not None and (bank_ids.bank_id or bank_ids.acct_id):
+                set_account_bank_ids(
+                    account_id, bank_ids.bank_id, bank_ids.acct_id
                 )
-            QMessageBox.information(container, "Import", message + ".")
+            _show_account_in_view(account_combo, account_id, reload_entries)
+            QMessageBox.information(container, "Import", _import_message(result))
 
         # Default filter: "All Entries" (no date filters active). Settings
         # saved from an earlier visit take precedence; with nothing in

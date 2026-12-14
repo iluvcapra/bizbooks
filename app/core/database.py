@@ -52,25 +52,6 @@ def seed_entries(
             account.entries.append(entry)
 
 
-def _backfill_account_columns(engine: Engine) -> None:
-    """Add columns to accounts that were introduced after the schema shipped.
-
-    create_all never alters an existing table, so a document created
-    before the column landed would open without it and fail every
-    accounts query. accounts.locked is the one such column; older
-    files get it in place here.
-    """
-    with engine.connect() as conn:
-        columns = {
-            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(accounts)")
-        }
-        if "locked" not in columns:
-            conn.exec_driver_sql(
-                "ALTER TABLE accounts ADD COLUMN locked BOOLEAN NOT NULL DEFAULT 0"
-            )
-            conn.commit()
-
-
 class Database:
     """An open SQLite database: its engine, session factory, and schema.
 
@@ -97,7 +78,6 @@ class Database:
         url = f"sqlite:///{Path(path).expanduser().resolve()}"
         engine = create_engine(url)
         Base.metadata.create_all(engine)
-        _backfill_account_columns(engine)
         session_factory = sessionmaker(bind=engine, expire_on_commit=False)
         db = cls(engine, session_factory)
         if seed_roots is not None or entries is not None:

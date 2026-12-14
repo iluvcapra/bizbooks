@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.database import Database, initialize
 from app.core.fetch import (
     fetch_account,
+    fetch_account_by_bank_ids,
     fetch_account_rows,
     fetch_deletable_account_ids,
     fetch_locked_account_ids,
@@ -17,6 +18,7 @@ from app.core.mutate import (
     AccountData,
     create_account,
     delete_account,
+    set_account_bank_ids,
     update_account,
 )
 from app.core.schema import Account, Entry, Transaction
@@ -277,3 +279,37 @@ def test_fetch_locked_account_ids(tmp_path):
     )
     create_account(AccountData(name="Open", side=AccountSide.DEBIT))
     assert fetch_locked_account_ids() == {locked_id}
+
+
+# --- Bank identifiers ---
+
+
+def test_set_account_bank_ids_and_lookup(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT)
+    )
+    set_account_bank_ids(account_id, "021000021", "******7890")
+
+    assert fetch_account_by_bank_ids("021000021", "******7890") == account_id
+    # A file carrying only the bank id still matches.
+    assert fetch_account_by_bank_ids("021000021", None) == account_id
+    # Mismatched identifiers find nothing.
+    assert fetch_account_by_bank_ids("999", "******7890") is None
+    assert fetch_account_by_bank_ids("021000021", "******0000") is None
+
+
+def test_bank_id_lookup_without_identifiers_finds_nothing(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(name="Cash", side=AccountSide.DEBIT)
+    )
+    set_account_bank_ids(account_id, "021000021", "******7890")
+    # A file carrying no identifiers matches no account.
+    assert fetch_account_by_bank_ids(None, None) is None
+
+
+def test_set_account_bank_ids_unknown_account_is_rejected(tmp_path):
+    initialize(tmp_path / "test.books")
+    with pytest.raises(ValueError):
+        set_account_bank_ids(999, "021000021", "******7890")

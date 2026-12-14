@@ -155,6 +155,23 @@ def delete_account(account_id: int) -> None:
         session.delete(account)
 
 
+def set_account_bank_ids(
+    account_id: int, bank_id: str | None, acct_id: str | None
+) -> None:
+    """Record the bank identifiers a QFX import carried on an account.
+
+    A later import whose identifiers match the recorded pair preselects
+    the account in the import dialog. Raises ValueError if the account
+    id is unknown.
+    """
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        account.bank_id = bank_id
+        account.acct_id = acct_id
+
+
 class SplitLeg(NamedTuple):
     """One manually-entered counterpart leg, as plain values.
 
