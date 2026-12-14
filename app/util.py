@@ -47,7 +47,12 @@ def qdate_to_date(qdate: QDate) -> date:
 def money_item(amount: Amount) -> QTableWidgetItem:
     """A right-aligned table item formatted as currency."""
     item = QTableWidgetItem(f"{amount:,.2f}")
-    item.setData(Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight))
+    # An explicit alignment replaces the default AlignLeft|AlignVCenter,
+    # so the vertical flag must be set or the text paints top-aligned.
+    item.setData(
+        Qt.ItemDataRole.TextAlignmentRole,
+        int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
+    )
     return item
 
 
@@ -67,8 +72,11 @@ def money_pair(amount: Debit) -> tuple[str, str]:
 def money_cell(text: str) -> QTableWidgetItem:
     """A right-aligned currency cell; empty text leaves it blank."""
     item = QTableWidgetItem(text)
+    # See money_item: the vertical flag keeps the text on the same
+    # baseline as unaligned cells like Date and Memo.
     item.setData(
-        Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignRight)
+        Qt.ItemDataRole.TextAlignmentRole,
+        int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
     )
     return item
 

@@ -492,7 +492,7 @@ def test_entry_table_money_item():
     item = money_item(Decimal("1234.5"))
     assert item.text() == "1,234.50"
     assert item.data(Qt.ItemDataRole.TextAlignmentRole) == int(
-        Qt.AlignmentFlag.AlignRight
+        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
     )
 
 
