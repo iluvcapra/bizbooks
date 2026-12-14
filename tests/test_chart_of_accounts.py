@@ -280,13 +280,17 @@ def _item(tree: QTreeWidget, name: str) -> QTreeWidgetItem:
         if item.text(0) == name:
             return item
         for index in range(item.childCount()):
-            found = walk(item.child(index))
+            i = item.child(index)
+            assert i
+            found = walk(i)
             if found is not None:
                 return found
         return None
 
     for index in range(tree.topLevelItemCount()):
-        found = walk(tree.topLevelItem(index))
+        t = tree.topLevelItem(index)
+        assert t
+        found = walk(t)
         if found is not None:
             return found
     raise AssertionError(f"no account named {name!r}")
