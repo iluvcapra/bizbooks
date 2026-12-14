@@ -82,7 +82,7 @@ _LEG_TEXT_FIELDS = {
 }
 
 
-def _readonly(item: QTableWidgetItem) -> QTableWidgetItem:
+def _lock(item: QTableWidgetItem) -> QTableWidgetItem:
     """Lock an item against editing; only added rows are editable."""
     item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
     return item
@@ -267,7 +267,7 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(
                     i,
                     _DATE_COLUMN,
-                    _readonly(QTableWidgetItem(entry.date.isoformat())),
+                    _lock(QTableWidgetItem(entry.date.isoformat())),
                 )
                 table.setItem(
                     i, _REF_COLUMN, QTableWidgetItem(entry.reference or "")
@@ -276,7 +276,7 @@ class SplitDialog(UiStateMixin, QDialog):
                 # hover tooltip, mirroring the entry tables. Double-click
                 # opens the chart popup, like added rows; free typing
                 # stays off.
-                account_item = _readonly(
+                account_item = _lock(
                     QTableWidgetItem(entry.account_name)
                 )
                 account_item.setToolTip(entry.account_full_name)
@@ -292,7 +292,7 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(
                     i,
                     _STATUS_COLUMN,
-                    _readonly(status_item(entry.status, entry.fitid)),
+                    _lock(status_item(entry.status, entry.fitid)),
                 )
                 debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
@@ -304,14 +304,14 @@ class SplitDialog(UiStateMixin, QDialog):
                 )
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
                 # Accounts come from the chart popup, not free typing.
-                account_item = _readonly(QTableWidgetItem(leg.account_name))
+                account_item = _lock(QTableWidgetItem(leg.account_name))
                 account_item.setToolTip("Double-click to choose an account")
                 table.setItem(i, _ACCOUNT_COLUMN, account_item)
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
                 # A new leg starts unset, like the entries it joins.
                 table.setItem(
-                    i, _STATUS_COLUMN, _readonly(status_item(EntryStatus.UNSET))
+                    i, _STATUS_COLUMN, _lock(status_item(EntryStatus.UNSET))
                 )
                 debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
