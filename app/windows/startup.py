@@ -10,7 +10,7 @@ row offers to reopen it. The outcome is read from ``choice()`` after
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QGuiApplication, QKeyEvent, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -39,7 +39,8 @@ class StartupDialog(QDialog):
 
     The options are rows of a table rather than buttons: click selects
     a row, a double-click or Enter confirms it, and Escape cancels. The
-    "last document" row appears only when a last document is given.
+    "last document" row appears only when a last document is given. The
+    dialog centers itself on the primary screen.
     """
 
     def __init__(
@@ -111,6 +112,17 @@ class StartupDialog(QDialog):
                 self._choose(row)
                 return
         super().keyPressEvent(event)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        # The dialog's parent (the main window) is hidden while the
+        # prompt is up, so positioning relative to it is meaningless;
+        # center on the primary screen instead. showEvent is where the
+        # final size is known, so the centering is exact.
+        super().showEvent(event)
+        screen = QGuiApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            self.move(available.center() - self.rect().center())
 
 
 def prompt_for_startup_choice(

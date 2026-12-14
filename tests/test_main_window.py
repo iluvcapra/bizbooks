@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
+from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QComboBox, QMessageBox
 from sqlalchemy import select
 
@@ -89,6 +89,23 @@ def test_startup_dialog_escape_cancels(qtbot):
 
     qtbot.keyClick(dialog.table, Qt.Key.Key_Escape)
     assert dialog.choice() is None
+
+
+def test_startup_dialog_centers_on_primary_screen(qtbot):
+    """The dialog lands centered on the primary screen — its parent
+    (the main window) is hidden, so parent-relative positioning would
+    be meaningless."""
+    dialog = StartupDialog()
+    qtbot.addWidget(dialog)
+    dialog.show()
+
+    screen = QGuiApplication.primaryScreen()
+    assert screen is not None
+    # The offscreen platform nudges windows a couple of pixels after
+    # show, so allow a little slack; a genuinely uncentred dialog would
+    # miss by far more than this.
+    offset = dialog.geometry().center() - screen.availableGeometry().center()
+    assert offset.manhattanLength() <= 8
 
 
 def test_startup_dialog_offers_last_document(qtbot):
