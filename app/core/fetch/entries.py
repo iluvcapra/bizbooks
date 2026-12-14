@@ -126,6 +126,21 @@ def _counterparties(
     """
     if not transaction_ids:
         return {}
+    legs_by_transaction = _fetch_transaction_legs(transaction_ids)
+    full_names = fetch_account_full_names()
+    counterparties: dict[tuple[int, int], tuple[str, str | None]] = {}
+    for transaction_id, legs in legs_by_transaction.items():
+        for leg in legs:
+            counterparties[(transaction_id, leg.entry_id)] = _counterparty_for_leg(
+                leg, legs, full_names
+            )
+    return counterparties
+
+
+def _fetch_transaction_legs(
+    transaction_ids: set[int],
+) -> dict[int, list[_TransactionLeg]]:
+    """All legs of the given transactions, grouped by transaction id."""
     stmt = (
         select(
             Entry.transaction_id,
@@ -147,20 +162,18 @@ def _counterparties(
                 account_name=row.name,
             )
         )
-    full_names = fetch_account_full_names()
-    counterparties: dict[tuple[int, int], tuple[str, str | None]] = {}
-    for transaction_id, legs in legs_by_transaction.items():
-        if len(legs) == 1:
-            for leg in legs:
-                counterparties[(transaction_id, leg.entry_id)] = ("(None)", None)
-        elif len(legs) == 2:
-            for leg in legs:
-                other = next(o for o in legs if o.entry_id != leg.entry_id)
-                counterparties[(transaction_id, leg.entry_id)] = (
-                    other.account_name,
-                    full_names.get(other.account_id),
-                )
-        else:
-            for leg in legs:
-                counterparties[(transaction_id, leg.entry_id)] = ("(Split)", None)
-    return counterparties
+    return legs_by_transaction
+
+
+def _counterparty_for_leg(
+    leg: _TransactionLeg,
+    legs: list[_TransactionLeg],
+    full_names: dict[int, str],
+) -> tuple[str, str | None]:
+    """The counterparty (display, tooltip) for one leg of a transaction."""
+    if len(legs) == 1:
+        return "(None)", None
+    if len(legs) == 2:
+        other = next(o for o in legs if o.entry_id != leg.entry_id)
+        return other.account_name, full_names.get(other.account_id)
+    return "(Split)", None

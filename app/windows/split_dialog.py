@@ -22,7 +22,11 @@ from PySide6.QtWidgets import (
 
 from app.core import database as database_module
 from app.core.database import default_database
-from app.core.fetch import DaybookRow, fetch_accounts, fetch_transaction_entries
+from app.core.fetch import (
+    TransactionEntryRow,
+    fetch_accounts,
+    fetch_transaction_entries,
+)
 from app.core.mutate import (
     EntryUpdate,
     SplitLeg,
@@ -128,14 +132,14 @@ class SplitDialog(UiStateMixin, QDialog):
         # Without an open database there are no legs to fetch; the
         # dialog still opens so posting can warn about the missing
         # database (see _post_split).
-        self._entries: list[DaybookRow] = (
+        self._entries: list[TransactionEntryRow] = (
             fetch_transaction_entries(transaction_id)
             if default_database() is not None
             else []
         )
         # The rows as fetched, kept to diff against on posting: only
         # rows that changed become updates.
-        self._fetched: list[DaybookRow] = list(self._entries)
+        self._fetched: list[TransactionEntryRow] = list(self._entries)
         self._added_legs: list[_SplitLeg] = []
         self._repainting = False
 
@@ -314,14 +318,14 @@ class SplitDialog(UiStateMixin, QDialog):
         return amounts
 
     @staticmethod
-    def _ledger_amount(row: _SplitLeg | DaybookRow) -> Debit:
+    def _ledger_amount(row: _SplitLeg | TransactionEntryRow) -> Debit:
         """The row's amount on the debit-positive ledger scale.
 
         A fetched entry's amount rides its account's natural balance,
         so credit-side amounts flip; added legs already ride the ledger
         scale.
         """
-        if isinstance(row, DaybookRow):
+        if isinstance(row, TransactionEntryRow):
             return row.amount if row.side == AccountSide.DEBIT else -row.amount
         return row.amount
 
@@ -560,7 +564,7 @@ class SplitDialog(UiStateMixin, QDialog):
         self._repainting = False
 
     def _restore_cell(
-        self, row: int, column: int, leg: _SplitLeg | DaybookRow
+        self, row: int, column: int, leg: _SplitLeg | TransactionEntryRow
     ) -> None:
         """Snap an invalid edit back to the row's last valid value."""
         if column in (_DEBIT_COLUMN, _CREDIT_COLUMN):

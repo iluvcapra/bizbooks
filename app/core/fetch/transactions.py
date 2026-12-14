@@ -12,7 +12,7 @@ from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, Amount, EntryStatus
 
 
-class DaybookRow(NamedTuple):
+class TransactionEntryRow(NamedTuple):
     """One entry belonging to an unbalanced transaction, as plain display
     values."""
 
@@ -69,11 +69,11 @@ def _entry_rows(
             Amount,
         ]
     ],
-) -> list[DaybookRow]:
-    """Map fetched entry rows to DaybookRow display values."""
+) -> list[TransactionEntryRow]:
+    """Map fetched entry rows to TransactionEntryRow display values."""
     full_names = fetch_account_full_names()
     return [
-        DaybookRow(
+        TransactionEntryRow(
             transaction_id=txn_id,
             entry_id=entry_id,
             date=d,
@@ -91,7 +91,7 @@ def _entry_rows(
     ]
 
 
-def fetch_unbalanced_transactions() -> list[DaybookRow]:
+def fetch_unbalanced_transactions() -> list[TransactionEntryRow]:
     """All entries belonging to unbalanced transactions, oldest first.
 
     Every entry belongs to a transaction; the ones whose transaction is
@@ -117,7 +117,7 @@ def fetch_unbalanced_transactions() -> list[DaybookRow]:
     return _entry_rows(rows)
 
 
-def fetch_transaction_entries(transaction_id: int) -> list[DaybookRow]:
+def fetch_transaction_entries(transaction_id: int) -> list[TransactionEntryRow]:
     """One transaction's entries, oldest first, as plain display values.
 
     The split dialog's raw material: the legs of the transaction it was
@@ -158,18 +158,12 @@ class LedgerTransaction(NamedTuple):
     entries: list[LedgerEntry]
 
 
-def fetch_ledger_transactions(
-    start_date: date | None = None,
-    end_date: date | None = None,
-) -> list[LedgerTransaction]:
-    """All transactions with their entries, oldest first.
-
-    The ledger's raw material: the complete history, balanced and
-    unbalanced alike. Entries are grouped under their transaction in
-    date order, each carrying its account's name and full name path so
-    the view can show where every leg landed. The optional date range
-    brackets which transactions are visible, by their own date.
-    """
+def _ledger_query(
+    start_date: date | None,
+    end_date: date | None,
+):
+    """The ledger select: every entry with its transaction and account,
+    optionally bracketed by transaction date, oldest first."""
     query = (
         select(
             Transaction.id,
@@ -191,28 +185,51 @@ def fetch_ledger_transactions(
         query = query.where(Transaction.date >= start_date)
     if end_date is not None:
         query = query.where(Transaction.date <= end_date)
-    query = query.order_by(Transaction.date, Entry.id)
+    return query.order_by(Transaction.date, Entry.id)
+
+
+def _unbalanced_transaction_ids() -> set[int]:
+    """Ids of transactions that are not yet balanced.
+
+    The balance check rides on its own query: putting
+    Transaction.is_balanced in a query that also selects from entries
+    would collide with auto-correlation (see fetch_unbalanced_transactions).
+    """
     with session_scope() as session:
-        rows = session.execute(query).all()
-        # The balance check rides on its own query: putting
-        # Transaction.is_balanced in the main query's WHERE would
-        # collide with auto-correlation, since that query also selects
-        # from entries (see fetch_unbalanced_transactions).
-        unbalanced_ids = set(
+        return set(
             session.execute(
                 select(Transaction.id).where(~Transaction.is_balanced)
             ).scalars()
         )
-    full_names = fetch_account_full_names()
 
-    # Rows arrive in (date, entry id) order, so grouping by transaction
-    # id in first-seen order preserves the date ordering.
+
+def _group_ledger_rows(
+    rows: Sequence[
+        tuple[
+            int,  # transaction id
+            date,
+            int,  # entry id
+            str,  # account name
+            int,  # account id
+            AccountSide,
+            str | None,  # entry name
+            str | None,  # memo
+            str | None,  # fitid
+            str,  # status
+            Amount,
+        ]
+    ],
+    full_names: dict[int, str],
+) -> dict[int, tuple[date, list[LedgerEntry]]]:
+    """Group fetched entry rows under their transaction.
+
+    Rows arrive in (date, entry id) order, so first-seen insertion order
+    preserves the date ordering.
+    """
     grouped: dict[int, tuple[date, list[LedgerEntry]]] = {}
-    order: list[int] = []
     for txn_id, d, entry_id, acct, acct_id, side, n, m, f, s, a in rows:
         if txn_id not in grouped:
             grouped[txn_id] = (d, [])
-            order.append(txn_id)
         grouped[txn_id][1].append(
             LedgerEntry(
                 entry_id=entry_id,
@@ -226,14 +243,35 @@ def fetch_ledger_transactions(
                 amount=a,
             )
         )
+    return grouped
+
+
+def fetch_ledger_transactions(
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> list[LedgerTransaction]:
+    """All transactions with their entries, oldest first.
+
+    The ledger's raw material: the complete history, balanced and
+    unbalanced alike. Entries are grouped under their transaction in
+    date order, each carrying its account's name and full name path so
+    the view can show where every leg landed. The optional date range
+    brackets which transactions are visible, by their own date.
+    """
+    query = _ledger_query(start_date, end_date)
+    with session_scope() as session:
+        rows = session.execute(query).all()
+    unbalanced_ids = _unbalanced_transaction_ids()
+    full_names = fetch_account_full_names()
+    grouped = _group_ledger_rows(rows, full_names)
     return [
         LedgerTransaction(
             transaction_id=txn_id,
-            date=grouped[txn_id][0],
+            date=d,
             is_balanced=txn_id not in unbalanced_ids,
-            entries=grouped[txn_id][1],
+            entries=entries,
         )
-        for txn_id in order
+        for txn_id, (d, entries) in grouped.items()
     ]
 
 
