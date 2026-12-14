@@ -8,7 +8,6 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
-from app.core.fetch import fetch_unbalanced_transactions
 from app.core.mutate import (
     EntryUpdate,
     SplitLeg,
@@ -229,44 +228,6 @@ def test_account_balance_ignores_transaction_grouping(tmp_path):
         assert cash.balance == Decimal("-1200.00")
 
 
-def test_fetch_unbalanced_entries_finds_only_unbalanced(tmp_path):
-    db = initialize(
-        tmp_path / "test.books",
-        seed_roots=[
-            Account(name="Cash", side=AccountSide.DEBIT),
-            Account(name="Rent Expense", side=AccountSide.DEBIT),
-        ],
-    )
-    with db.session_scope() as session:
-        cash = session.scalars(
-            select(Account).where(Account.name == "Cash")
-        ).one()
-        expense = session.scalars(
-            select(Account).where(Account.name == "Rent Expense")
-        ).one()
-        # Balanced: hidden from the daybook.
-        session.add(Transaction(
-            date=date(2026, 1, 15),
-            entries=[
-                Entry(amount=Decimal("-1200.00"), account=cash),
-                Entry(amount=Decimal("1200.00"), account=expense),
-            ],
-        ))
-        # Unbalanced: its entry appears in the daybook.
-        session.add(Transaction(
-            date=date(2026, 2, 1),
-            entries=[
-                Entry(amount=Decimal("-89.99"), account=cash),
-            ],
-        ))
-
-    rows = fetch_unbalanced_transactions()
-    assert [(row.date, row.amount) for row in rows] == [
-        (date(2026, 2, 1), Decimal("-89.99"))
-    ]
-    assert rows[0].account_name == "Cash"
-
-
 def test_add_balancing_entry_across_sides(tmp_path):
     db = initialize(
         tmp_path / "test.books",
@@ -331,9 +292,6 @@ def test_add_balancing_entry_across_sides(tmp_path):
         loan_txn = session.get(Transaction, loan_txn_id)
         assert loan_txn is not None
         assert loan_txn.is_balanced is True
-
-    # Balanced transactions leave the daybook entirely.
-    assert fetch_unbalanced_transactions() == []
 
 
 def test_add_balancing_entry_rejects_unknown_ids(tmp_path):
@@ -627,9 +585,6 @@ def test_add_split_entries_books_legs_with_side_signs(tmp_path):
         assert leg.name == "Office supplies"
         assert leg.reference == "RCP-0456"
         assert leg.status == EntryStatus.UNSET
-        # The balanced transaction leaves the daybook.
-        remaining = fetch_unbalanced_transactions()
-        assert [row.entry_id for row in remaining] == []
 
 
 def test_add_split_entries_keeps_debit_side_signs(tmp_path):
@@ -713,6 +668,7 @@ def test_update_transaction_entries_rewrites_fields(tmp_path):
 
     with db.session_scope() as session:
         entry = session.get(Entry, entry_id)
+        assert entry
         assert entry.name == "New name"
         assert entry.memo is None
         assert entry.reference == "RCP-2"

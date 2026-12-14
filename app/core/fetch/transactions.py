@@ -91,30 +91,30 @@ def _entry_rows(
     ]
 
 
-def fetch_unbalanced_transactions() -> list[TransactionEntryRow]:
-    """All entries belonging to unbalanced transactions, oldest first.
-
-    Every entry belongs to a transaction; the ones whose transaction is
-    not yet balanced (per Transaction.is_balanced) are awaiting
-    counterpart entries. Each row carries the id of its transaction
-    plus its account's name and side, so a caller can act on the
-    transaction, show where the entry came from, and interpret its
-    amount's sign.
-    """
-    # The balance check rides on a transaction-id subquery: putting
-    # ~Transaction.is_balanced directly in the WHERE below would collide
-    # with auto-correlation, since this query also selects from entries.
-    unbalanced_ids = (
-        select(Transaction.id).where(~Transaction.is_balanced).scalar_subquery()
-    )
-    query = (
-        _entry_query()
-        .where(Entry.transaction_id.in_(unbalanced_ids))
-        .order_by(Transaction.date, Entry.id)
-    )
-    with session_scope() as session:
-        rows = session.execute(query).all()
-    return _entry_rows(rows)
+# def fetch_unbalanced_transactions() -> list[TransactionEntryRow]:
+#     """All entries belonging to unbalanced transactions, oldest first.
+# 
+#     Every entry belongs to a transaction; the ones whose transaction is
+#     not yet balanced (per Transaction.is_balanced) are awaiting
+#     counterpart entries. Each row carries the id of its transaction
+#     plus its account's name and side, so a caller can act on the
+#     transaction, show where the entry came from, and interpret its
+#     amount's sign.
+#     """
+#     # The balance check rides on a transaction-id subquery: putting
+#     # ~Transaction.is_balanced directly in the WHERE below would collide
+#     # with auto-correlation, since this query also selects from entries.
+#     unbalanced_ids = (
+#         select(Transaction.id).where(~Transaction.is_balanced).scalar_subquery()
+#     )
+#     query = (
+#         _entry_query()
+#         .where(Entry.transaction_id.in_(unbalanced_ids))
+#         .order_by(Transaction.date, Entry.id)
+#     )
+#     with session_scope() as session:
+#         rows = session.execute(query).all()
+#     return _entry_rows(rows)
 
 
 def fetch_transaction_entries(transaction_id: int) -> list[TransactionEntryRow]:

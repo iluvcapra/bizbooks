@@ -19,7 +19,6 @@ from app.core.fetch.transactions import (
     fetch_ledger_transactions,
     fetch_transaction_entries,
     fetch_transaction_ids_with_attachments,
-    fetch_unbalanced_transactions,
 )
 
 __all__ = [
@@ -35,5 +34,4 @@ __all__ = [
     "fetch_ledger_transactions",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
-    "fetch_unbalanced_transactions",
 ]
