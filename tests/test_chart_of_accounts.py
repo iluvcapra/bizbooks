@@ -281,9 +281,9 @@ def test_new_account_prefills_selected_tree_account(
     assets_item = next(
         tree.topLevelItem(i)
         for i in range(tree.topLevelItemCount())
-        if tree.topLevelItem(i).text(0) == "Assets"
+        if tree.topLevelItem(i).text(0) == "Assets"  # pyright: ignore[reportOptionalMemberAccess]
     )
-    tree.setCurrentItem(assets_item)
+    tree.setCurrentItem(assets_item)  # pyright: ignore[reportArgumentType]
 
     _button(detail, "New Account...").click()
 
