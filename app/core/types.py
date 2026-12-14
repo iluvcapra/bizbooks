@@ -26,6 +26,18 @@ class AccountSide(Enum):
     CREDIT = auto()
 
 
+class ContactKind(Enum):
+    """The role a contact plays in the business.
+
+    A contact may serve as a client, a vendor, or both; the kind records
+    which roles apply so the address book can filter by role.
+    """
+
+    CLIENT = auto()
+    VENDOR = auto()
+    BOTH = auto()
+
+
 class EntryStatus(StrEnum):
     """The single-character flag tracking an entry's clearing progress.
 

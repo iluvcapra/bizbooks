@@ -29,6 +29,7 @@ from app.core.types import (
     AccountSide,
     Amount,
     Cents,
+    ContactKind,
     Gzip,
     Json,
 )
@@ -239,6 +240,44 @@ class Attachment(Base):
     # Non-unique index: speeds up "all attachments for this owner" lookups
     # while still allowing any number of attachments per owner.
     __table_args__ = (Index("ix_attachments_owner", "owner_type", "owner_id"),)
+
+
+class Contact(Base):
+    """A person or organization in the address book.
+
+    One row per client, vendor, or both; the kind records which roles
+    the contact plays. The address fields are flat columns so they can
+    be queried and sorted directly. Attachments link to a contact
+    through the same generic owner pair every other entity uses.
+    """
+
+    __tablename__ = "contacts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    kind: Mapped[ContactKind] = mapped_column(
+        SAEnum(ContactKind, name="contact_kind")
+    )
+
+    email: Mapped[str | None] = mapped_column(String(255))
+    website: Mapped[str | None] = mapped_column(String(1024))
+    main_phone: Mapped[str | None] = mapped_column(String(64))
+    mobile_phone: Mapped[str | None] = mapped_column(String(64))
+
+    address_line_1: Mapped[str | None] = mapped_column(String(255))
+    address_line_2: Mapped[str | None] = mapped_column(String(255))
+    city: Mapped[str | None] = mapped_column(String(255))
+    region: Mapped[str | None] = mapped_column(String(255))
+    postal_code: Mapped[str | None] = mapped_column(String(32))
+    country: Mapped[str | None] = mapped_column(String(255))
+
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC)
+    )
+
+    # Lookup index: the address book is searched and sorted by name.
+    __table_args__ = (Index("ix_contacts_name", "name"),)
 
 
 class Settings(Base):
