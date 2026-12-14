@@ -19,6 +19,7 @@ class TransactionEntryRow(NamedTuple):
     transaction_id: int
     entry_id: int
     date: date
+    account_id: int
     account_name: str
     account_full_name: str
     side: AccountSide
@@ -77,6 +78,7 @@ def _entry_rows(
             transaction_id=txn_id,
             entry_id=entry_id,
             date=d,
+            account_id=acct_id,
             account_name=acct,
             account_full_name=full_names.get(acct_id, acct),
             side=side,

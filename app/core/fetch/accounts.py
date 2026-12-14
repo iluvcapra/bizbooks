@@ -96,6 +96,13 @@ def fetch_account_full_names() -> dict[int, str]:
     return {account_id: full_name for account_id, full_name in rows}
 
 
+def fetch_account_sides() -> dict[int, AccountSide]:
+    """Map of each account's id to its natural-balance side."""
+    with session_scope() as session:
+        rows = session.execute(select(Account.id, Account.side)).all()
+    return {account_id: side for account_id, side in rows}
+
+
 def fetch_account_rows() -> list[AccountRow]:
     """All accounts with their current balances, in depth-first order.
 

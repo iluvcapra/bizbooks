@@ -144,6 +144,7 @@ class EntryUpdate(NamedTuple):
     """
 
     entry_id: int
+    account_id: int
     name: str | None
     memo: str | None
     reference: str | None
@@ -153,13 +154,19 @@ class EntryUpdate(NamedTuple):
 def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
     """Rewrite the listed entries' fields in one session.
 
-    Raises ValueError if any entry id is unknown.
+    Raises ValueError if any entry id or account id is unknown.
     """
     with session_scope() as session:
         for update in updates:
             entry = session.get(Entry, update.entry_id)
             if entry is None:
                 raise ValueError(f"Entry {update.entry_id!r} was not found")
+            account = session.get(Account, update.account_id)
+            if account is None:
+                raise ValueError(
+                    f"Account {update.account_id!r} was not found"
+                )
+            entry.account = account
             entry.name = update.name
             entry.memo = update.memo
             entry.reference = update.reference

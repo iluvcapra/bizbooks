@@ -24,6 +24,8 @@ from app.core import database as database_module
 from app.core.database import default_database
 from app.core.fetch import (
     TransactionEntryRow,
+    fetch_account_full_names,
+    fetch_account_sides,
     fetch_accounts,
     fetch_transaction_entries,
 )
@@ -271,8 +273,9 @@ class SplitDialog(UiStateMixin, QDialog):
                     i, _REF_COLUMN, QTableWidgetItem(entry.reference or "")
                 )
                 # Show the short account name; the full path goes on a
-                # hover tooltip, mirroring the entry tables. The account
-                # is fixed: moving a leg between accounts is not an edit.
+                # hover tooltip, mirroring the entry tables. Double-click
+                # opens the chart popup, like added rows; free typing
+                # stays off.
                 account_item = _readonly(
                     QTableWidgetItem(entry.account_name)
                 )
@@ -391,42 +394,63 @@ class SplitDialog(UiStateMixin, QDialog):
         self._table.selectRow(len(self._entries) + len(self._added_legs) - 1)
 
     def _on_cell_double_clicked(self, row: int, column: int) -> None:
-        # Only an added row's Account cell opens the chart popup; the
-        # fetched entries' accounts are fixed.
-        if column == _ACCOUNT_COLUMN and row >= len(self._entries):
-            self._open_account_menu(row - len(self._entries))
+        # Any row's Account cell opens the chart popup, fetched legs
+        # included: moving a leg to another account is an edit.
+        if column == _ACCOUNT_COLUMN:
+            self._open_account_menu(row)
 
-    def _account_menu(self, leg_index: int) -> QMenu:
-        """Build the chart-of-accounts picker for one added leg."""
+    def _account_menu(self, row: int) -> QMenu:
+        """Build the chart-of-accounts picker for one table row."""
         menu = QMenu(self._table)
         for account_id, display_name in fetch_accounts():
             action = menu.addAction(display_name)
             action.setData(account_id)
             action.triggered.connect(
-                lambda checked=False, idx=leg_index, aid=account_id,
-                       name=display_name: self._assign_account(idx, aid, name)
+                lambda checked=False, r=row, aid=account_id,
+                       name=display_name: self._assign_account(r, aid, name)
             )
         return menu
 
-    def _open_account_menu(self, leg_index: int) -> None:
-        menu = self._account_menu(leg_index)
-        row = len(self._entries) + leg_index
+    def _open_account_menu(self, row: int) -> None:
+        menu = self._account_menu(row)
         rect = self._table.visualRect(
             self._table.model().index(row, _ACCOUNT_COLUMN)
         )
         menu.exec(self._table.viewport().mapToGlobal(rect.bottomLeft()))
 
     def _assign_account(
-        self, leg_index: int, account_id: int, display_name: str
+        self, row: int, account_id: int, display_name: str
     ) -> None:
-        leg = self._added_legs[leg_index]
-        leg.account_id = account_id
         # fetch_accounts indents by depth for the menu; the cell shows
         # the bare name.
-        leg.account_name = display_name.strip()
-        item = self._table.item(len(self._entries) + leg_index, _ACCOUNT_COLUMN)
-        if item is not None:
-            self._set_cell_text(item, leg.account_name)
+        name = display_name.strip()
+        if row < len(self._entries):
+            self._move_entry_to_account(row, account_id, name)
+        else:
+            leg = self._added_legs[row - len(self._entries)]
+            leg.account_id = account_id
+            leg.account_name = name
+        self._repaint()
+        self._update_totals()
+
+    def _move_entry_to_account(
+        self, row: int, account_id: int, name: str
+    ) -> None:
+        """Move a fetched leg to another account.
+
+        The stored amount stays: the leg's value is unchanged, and the
+        new account's side decides which column it shows in (see
+        _ledger_amount). The row's side and name follow the account.
+        """
+        sides = fetch_account_sides()
+        full_names = fetch_account_full_names()
+        entry = self._entries[row]._replace(
+            account_id=account_id,
+            account_name=name,
+            account_full_name=full_names.get(account_id, name),
+            side=sides[account_id],
+        )
+        self._entries[row] = entry
 
     def _post_split(self) -> None:
         """Save the transaction's edits and book the added legs.
@@ -442,6 +466,7 @@ class SplitDialog(UiStateMixin, QDialog):
         updates = [
             EntryUpdate(
                 entry_id=entry.entry_id,
+                account_id=entry.account_id,
                 name=entry.name,
                 memo=entry.memo,
                 reference=entry.reference,

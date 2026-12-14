@@ -7,6 +7,7 @@ from app.core.fetch.accounts import (
     fetch_account_full_names,
     fetch_account_rows,
     fetch_accounts,
+    fetch_account_sides,
 )
 from app.core.fetch.entries import (
     EntryRow,
@@ -30,6 +31,7 @@ __all__ = [
     "fetch_account_full_names",
     "fetch_account_rows",
     "fetch_accounts",
+    "fetch_account_sides",
     "fetch_entries",
     "fetch_ledger_transactions",
     "fetch_transaction_entries",

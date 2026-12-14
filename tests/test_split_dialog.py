@@ -434,7 +434,8 @@ def test_fetched_entry_cells_are_editable(qtbot, split_db):
     # The text and money cells accept edits...
     for column in (1, 3, 4, 6, 7):
         assert table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
-    # ...while date, account, and status stay fixed.
+    # ...while date, status, and account stay out of free text — the
+    # account cell opens the chart popup on double-click instead.
     for column in (0, 2, 5):
         assert not table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
 
@@ -489,6 +490,7 @@ def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
         [
             EntryUpdate(
                 entry_id=dialog._entries[0].entry_id,
+                account_id=dialog._entries[0].account_id,
                 name="Renamed leg",
                 memo="Morning fuel",
                 reference="RCP-0001",
@@ -538,24 +540,59 @@ def test_account_menu_assigns_account(qtbot, split_db, monkeypatch):
     assert table.item(0, 2).text() == "Cash"
 
 
-def test_double_click_opens_account_menu_for_added_rows(qtbot, split_db, monkeypatch):
+def test_double_click_opens_account_menu_for_any_row(qtbot, split_db, monkeypatch):
     _patch_accounts(monkeypatch, [(1, "Cash")])
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     _button(dialog, "Add Split...").click()
 
     opened = []
     monkeypatch.setattr(
-        dialog, "_open_account_menu", lambda leg_index: opened.append(leg_index)
+        dialog, "_open_account_menu", lambda row: opened.append(row)
     )
 
-    # An added row's Account cell opens the picker for that leg.
-    dialog._table.cellDoubleClicked.emit(1, 2)
-    assert opened == [0]
-
-    # Fetched entries and other columns are ignored.
+    # Any row's Account cell opens the picker for that row — fetched
+    # legs included.
     dialog._table.cellDoubleClicked.emit(0, 2)
+    dialog._table.cellDoubleClicked.emit(1, 2)
+    assert opened == [0, 1]
+
+    # Other columns are ignored.
     dialog._table.cellDoubleClicked.emit(1, 3)
-    assert opened == [0]
+    assert opened == [0, 1]
+
+
+def test_assign_account_moves_fetched_leg(qtbot, split_db, monkeypatch):
+    """Assigning a new account to a fetched leg moves it, on save too."""
+    with split_db.session_scope() as session:
+        revenue_id = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one().id
+    _patch_accounts(monkeypatch, [(revenue_id, "Sales Revenue")])
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    table = dialog._table
+    entry_id = dialog._entries[0].entry_id
+
+    # The picker opens for the fetched row and assigns the new account.
+    dialog._account_menu(0).actions()[0].trigger()
+
+    # The amount is unchanged; the credit-side account flips the
+    # presentation, moving the magnitude from Debit to Credit.
+    moved = dialog._entries[0]
+    assert moved.account_id == revenue_id
+    assert moved.account_name == "Sales Revenue"
+    assert moved.side == AccountSide.CREDIT
+    assert moved.amount == Decimal("100.00")
+    assert table.item(0, 6).text() == ""
+    assert table.item(0, 7).text() == "100.00"
+
+    # Posting persists the move.
+    _button(dialog, "Save Transaction").click()
+
+    with split_db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry is not None
+        assert entry.account_id == revenue_id
+        assert entry.amount == Decimal("100.00")
 
 
 def test_added_account_cell_is_not_free_text(qtbot, split_db):
@@ -676,7 +713,7 @@ def test_post_split_books_added_legs(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     _button(dialog, "Add Split...").click()
     dialog._table.item(1, 6).setText("89.99")
-    dialog._account_menu(0).actions()[0].trigger()
+    dialog._account_menu(1).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
     _button(dialog, "Save Transaction").click()
@@ -705,7 +742,7 @@ def test_post_split_carries_leg_text_fields(qtbot, split_db, monkeypatch):
     table.item(1, 3).setText("Office supplies")
     table.item(1, 4).setText("Paper and toner")
     table.item(1, 6).setText("89.99")
-    dialog._account_menu(0).actions()[0].trigger()
+    dialog._account_menu(1).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
     _button(dialog, "Save Transaction").click()
@@ -816,7 +853,7 @@ def test_post_split_keeps_transaction_when_legs_replace_it(
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     _button(dialog, "Add Split...").click()
     dialog._table.item(1, 6).setText("100.00")
-    dialog._account_menu(0).actions()[0].trigger()
+    dialog._account_menu(1).actions()[0].trigger()
     # Remove the fetched leg; the added leg stays.
     dialog._table.selectRow(0)
     _button(dialog, "Remove").click()
@@ -851,7 +888,7 @@ def test_post_split_reports_failure(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     _button(dialog, "Add Split...").click()
     dialog._table.item(1, 6).setText("89.99")
-    dialog._account_menu(0).actions()[0].trigger()
+    dialog._account_menu(1).actions()[0].trigger()
     messages = _record_messages(monkeypatch)
 
     def boom(txn_id, legs):

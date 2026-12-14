@@ -587,6 +587,7 @@ def test_update_transaction_entries_rewrites_fields(tmp_path):
         [
             EntryUpdate(
                 entry_id=entry_id,
+                account_id=cash.id,
                 name="New name",
                 memo=None,
                 reference="RCP-2",
@@ -604,6 +605,85 @@ def test_update_transaction_entries_rewrites_fields(tmp_path):
         assert entry.amount == Decimal("25.50")
 
 
+def test_update_transaction_entries_moves_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue_id = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one().id
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        entry_id = txn.entries[0].id
+
+    update_transaction_entries(
+        [
+            EntryUpdate(
+                entry_id=entry_id,
+                account_id=revenue_id,
+                name="Old name",
+                memo=None,
+                reference=None,
+                amount=Decimal("10.00"),
+            )
+        ]
+    )
+
+    with db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry is not None
+        assert entry.account.name == "Sales Revenue"
+        assert entry.amount == Decimal("10.00")
+
+
+def test_update_transaction_entries_rejects_unknown_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        entry_id = txn.entries[0].id
+
+    with pytest.raises(ValueError):
+        update_transaction_entries(
+            [
+                EntryUpdate(
+                    entry_id=entry_id,
+                    account_id=999,
+                    name=None,
+                    memo=None,
+                    reference=None,
+                    amount=Decimal("10.00"),
+                )
+            ]
+        )
+
+    # The rejected update left the entry on its original account.
+    with db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry is not None
+        assert entry.account.name == "Cash"
+
+
 def test_update_transaction_entries_rejects_unknown_id(tmp_path):
     initialize(
         tmp_path / "test.books",
@@ -614,6 +694,7 @@ def test_update_transaction_entries_rejects_unknown_id(tmp_path):
             [
                 EntryUpdate(
                     entry_id=999,
+                    account_id=1,
                     name=None,
                     memo=None,
                     reference=None,
