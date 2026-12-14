@@ -38,9 +38,8 @@ class EntryStatus(StrEnum):
     RECONCILED = "R"
 
 
-# Statuses marking a confirmed bank record: such entries may not be
-# deleted — the Entry mapper refuses, and re-balancing moves them to
-# their own transaction instead (see add_balancing_entry).
+# Statuses marking a confirmed bank record: the Entry mapper refuses to
+# delete them (see _block_deletion_of_confirmed_entries).
 CONFIRMED_STATUSES = (EntryStatus.CLEARED, EntryStatus.RECONCILED)
 
 

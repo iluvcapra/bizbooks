@@ -122,11 +122,7 @@ def _cash_detail(qtbot, seeded_db):
 
 def _statements_table():
     """An empty TransactionTable for the entry-table tests."""
-    return TransactionTable(
-        show_balance=True,
-        two_row_entries=False,
-        balance_with_accounts=False,
-    )
+    return TransactionTable()
 
 
 def _import_button(container):
@@ -334,7 +330,7 @@ def test_statements_counterparty(counterparty_db):
 
 
 def test_statements_sub_row_shows_counterparty(qtbot, counterparty_db):
-    table = TransactionTable(show_balance=True, balance_with_accounts=False)
+    table = TransactionTable()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(counterparty_db.cash_id))
     # Two-row layout: the first entry (Jan 1, a balanced two-leg transfer)
@@ -360,8 +356,8 @@ def test_statements_balance_with_books_entry(qtbot, counterparty_db):
         action for action in menu.actions() if action.text() == "Balance With"
     )
 
-    # Balancing with Expenses books a -100 leg whose memo names the
-    # account the statement is showing.
+    # Balancing with Expenses books a -100 leg that inherits the base
+    # entry's name.
     expenses_id = _account_id(db, "Expenses")
     action = next(
         a
@@ -380,7 +376,8 @@ def test_statements_balance_with_books_entry(qtbot, counterparty_db):
             )
         ).one()
     assert balancing.amount == Decimal("-100.00")
-    assert balancing.memo == "From Cash"
+    assert balancing.name == "Unbalanced"
+    assert balancing.memo is None
 
 
 # --- The entry table ---
@@ -560,7 +557,41 @@ def test_entry_table_context_menu_offers_attachment(qtbot, seeded_db):
     table.load_entries(entries)
 
     menu = table._context_menu_for(entries[0])
-    assert {action.text() for action in menu.actions()} == {"Add attachment..."}
+    # The Balance With action is always present (though it may be
+    # disabled — see the next test); the attachment action rides
+    # alongside it.
+    assert {
+        action.text()
+        for action in menu.actions()
+        if not action.isSeparator()
+    } == {"Balance With", "Add attachment..."}
+
+
+def test_entry_table_balance_with_disabled_when_uncounterable(
+    qtbot, counterparty_db
+):
+    table = TransactionTable()
+    qtbot.addWidget(table)
+    entries = fetch_entries(counterparty_db.cash_id)
+
+    def balance_action_of(entry):
+        menu = table._context_menu_for(entry)
+        return next(
+            action
+            for action in menu.actions()
+            if action.text() == "Balance With"
+        )
+
+    # The March entry is the single-leg, unbalanced transaction:
+    # the submenu is offered.
+    assert balance_action_of(entries[-1]).isEnabled()
+
+    # The January entry belongs to a balanced two-leg transfer, which
+    # can take no counterpart leg: the submenu is disabled.
+    assert not balance_action_of(entries[0]).isEnabled()
+
+    # The February entry belongs to a three-leg split: likewise.
+    assert not balance_action_of(entries[1]).isEnabled()
 
 
 def test_entry_table_attach_document(qtbot, seeded_db, monkeypatch, tmp_path):
@@ -610,10 +641,11 @@ def test_entry_table_attachment_indicator(qtbot, seeded_db):
     table = _statements_table()
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
-    # The first row's transaction has the attachment.
+    # The first entry's main row carries the attachment.
     assert table.item(0, TransactionTable.COL_ATTACHMENT).text() == "📎"
-    # The second row's transaction has no attachment.
-    assert table.item(1, TransactionTable.COL_ATTACHMENT).text() == ""
+    # The second entry's main row (row 2 under the two-row layout) has
+    # no attachment.
+    assert table.item(2, TransactionTable.COL_ATTACHMENT).text() == ""
 
 
 # --- Import flow ---

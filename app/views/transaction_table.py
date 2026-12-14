@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import date
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import EntryRow, fetch_accounts
+from app.core.mutate import add_counterpart_entry, can_counter
 from app.core.types import Amount
 from app.util import (
     GRIDLINE_COLOR,
@@ -39,10 +40,15 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
 
     Each entry occupies two rows: the main row carries the date, name,
     memo, and amount; the row beneath shows context spanning the name
-    and memo columns — the transaction's counterparty. An optional
-    Balance column tracks the running balance. Sorting is manual so the
-    two rows of an entry always move together.
+    and memo columns — the transaction's counterparty. A Balance column
+    tracks the running balance. Sorting is manual so the two rows of an
+    entry always move together.
     """
+
+    # Emitted after booking counterpart entries, so the host can
+    # re-fetch the rows behind the table: the query that fills them
+    # belongs to the host, not the table.
+    entries_changed = Signal()
 
     COL_DATE = 0
     COL_REF = 1
@@ -57,24 +63,16 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         self,
         parent: QWidget | None = None,
         *,
-        show_balance: bool = False,
-        two_row_entries: bool = True,
-        balance_with_accounts: bool = True,
-        on_balance: Callable[[EntryRow, int], None] | None = None,
         identifier: str | None = None,
     ) -> None:
         super().__init__(parent)
-        self._show_balance = show_balance
-        self._two_row_entries = two_row_entries
-        self._balance_with_accounts = balance_with_accounts
-        self._on_balance = on_balance
         # Qualifies the persisted state so views sharing this table
         # class keep theirs separate (see TableStateMixin).
         self._state_identifier = identifier
-        self.setColumnCount(8 if show_balance else 7)
-        labels = ["Date", "Ref", "Name", "Memo", "📎", "C", "Amount"]
-        if show_balance:
-            labels.append("Balance")
+        self.setColumnCount(8)
+        labels = [
+            "Date", "Ref", "Name", "Memo", "📎", "C", "Amount", "Balance",
+        ]
         self.setHorizontalHeaderLabels(labels)
         self.setSortingEnabled(False)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -86,9 +84,12 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         self.verticalHeader().setVisible(False)
 
         header = self.horizontalHeader()
-        resize_columns = [self.COL_DATE, self.COL_ATTACHMENT, self.COL_AMOUNT]
-        if show_balance:
-            resize_columns.append(self.COL_BALANCE)
+        resize_columns = [
+            self.COL_DATE,
+            self.COL_ATTACHMENT,
+            self.COL_AMOUNT,
+            self.COL_BALANCE,
+        ]
         for column in resize_columns:
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
@@ -154,7 +155,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
 
     def _on_section_clicked(self, column: int) -> None:
         # The Balance column is a computed total, not a sortable field.
-        if self._show_balance and column == self.COL_BALANCE:
+        if column == self.COL_BALANCE:
             return
         if column == self._sort_column:
             self._sort_ascending = not self._sort_ascending
@@ -182,9 +183,8 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         row = self.rowAt(pos.y())
         if row < 0:
             return None
-        # In two-row mode an entry spans two rows; its tag lives on the
-        # main row. Single-row mode maps each row to its own entry.
-        main = row - row % 2 if self._two_row_entries else row
+        # An entry spans two rows; its tag lives on the main row.
+        main = row - row % 2
         item = self.item(main, self.COL_DATE)
         if item is None:
             return None
@@ -195,37 +195,45 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         """Build the context menu offered for one entry."""
         menu = QMenu(self)
         # "Balance With" books a counterpart leg for an unbalanced
-        # transaction; the host supplies on_balance to book the leg and
-        # refresh its own rows, so the menu only appears when it can.
-        if self._balance_with_accounts and self._on_balance is not None:
-            # Balance applies to the whole selection; a right-click on
-            # an unselected entry falls back to that entry alone.
-            selected = self.selected_entries()
-            targets = selected if any(e is entry for e in selected) else [entry]
-            balance_menu = menu.addMenu("Balance With")
-            for account_id, display_name in fetch_accounts():
-                action = balance_menu.addAction(display_name)
-                action.setData(account_id)
-                action.triggered.connect(
-                    lambda checked=False, ents=targets, aid=account_id:
-                    self._balance_transactions_with(ents, aid)
-                )
-            menu.addSeparator()
+        # transaction: the table books it directly via
+        # add_counterpart_entry, and entries_changed tells the host to
+        # refresh its own rows afterwards. Balance applies to the whole
+        # selection; a right-click on an unselected entry falls back to
+        # that entry alone.
+        selected = self.selected_entries()
+        targets = selected if any(e is entry for e in selected) else [entry]
+        balance_menu = menu.addMenu("Balance With")
+        # Booking would fail on a transaction that does not hold exactly
+        # one non-zero entry, so the submenu stays disabled until every
+        # selected transaction passes can_counter.
+        txn_ids = {e.transaction_id for e in targets}
+        balance_menu.menuAction().setEnabled(
+            all(can_counter(transaction_id) for transaction_id in txn_ids)
+        )
+        for account_id, display_name in fetch_accounts():
+            action = balance_menu.addAction(display_name)
+            action.setData(account_id)
+            action.triggered.connect(
+                lambda checked=False, ents=targets, aid=account_id:
+                self._balance_transactions_with(ents, aid)
+            )
+        menu.addSeparator()
         self._add_attachment_action(menu, entry.transaction_id)
         return menu
 
     def _balance_transactions_with(
         self, entries: Sequence[EntryRow], account_id: int
     ) -> None:
-        """Hand each selected transaction to the host's on_balance handler.
+        """Book each selected transaction's counterpart entry.
 
-        The handler books the balancing leg and refreshes its own rows;
-        the table itself holds no booking logic.
+        One new leg goes on via add_counterpart_entry per transaction;
+        entries_changed then asks the host to re-fetch its rows, since
+        the query behind them belongs to the host.
         """
         # Act on each transaction once. Several selected entries can
-        # share a transaction; keeping only the first means the
-        # balanced-replacement runs once, instead of a later keep-id
-        # pointing at an entry an earlier pass already removed.
+        # share a transaction, and booking the same one twice would
+        # fail: after the first leg it no longer holds exactly one
+        # entry, which add_counterpart_entry requires.
         seen: set[int] = set()
         targets: list[EntryRow] = []
         for entry in entries:
@@ -233,10 +241,10 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
                 seen.add(entry.transaction_id)
                 targets.append(entry)
 
-        if self._on_balance is None:
-            return
         for entry in targets:
-            self._on_balance(entry, account_id)
+            add_counterpart_entry(entry.transaction_id, account_id)
+        if targets:
+            self.entries_changed.emit()
 
     def _sort_key(self, row: EntryRow) -> date | Amount | str:
         if self._sort_column == self.COL_DATE:
@@ -272,31 +280,17 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         rows = sorted(self._rows, key=self._sort_key, reverse=not self._sort_ascending)
         # The Balance column tracks date order: it appears only while the
         # table is sorted by date ascending.
-        show_totals = (
-            self._show_balance
-            and self._sort_column == self.COL_DATE
-            and self._sort_ascending
-        )
-        if self._show_balance:
-            self.setColumnHidden(self.COL_BALANCE, not show_totals)
-        if self._two_row_entries:
-            self.setRowCount(len(rows) * 2)
-            for i, row in enumerate(rows):
-                main = i * 2
-                self._fill_main_row(main, row)
-                self._fill_account_sub_row(main + 1, row)
-                if show_totals:
-                    self.setItem(
-                        main, self.COL_BALANCE, money_item(row.balance)
-                    )
-        else:
-            self.setRowCount(len(rows))
-            for i, row in enumerate(rows):
-                self._fill_main_row(i, row)
-                if show_totals:
-                    self.setItem(
-                        i, self.COL_BALANCE, money_item(row.balance)
-                    )
+        show_totals = self._sort_column == self.COL_DATE and self._sort_ascending
+        self.setColumnHidden(self.COL_BALANCE, not show_totals)
+        self.setRowCount(len(rows) * 2)
+        for i, row in enumerate(rows):
+            main = i * 2
+            self._fill_main_row(main, row)
+            self._fill_account_sub_row(main + 1, row)
+            if show_totals:
+                self.setItem(
+                    main, self.COL_BALANCE, money_item(row.balance)
+                )
         self.setColumnWidth(self.COL_REF, self.sizeHintForColumn(self.COL_DATE))
 
     def _fill_main_row(self, row_index: int, entry: EntryRow) -> None:
@@ -347,9 +341,8 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
             self.COL_ATTACHMENT,
             self.COL_STATUS,
             self.COL_AMOUNT,
+            self.COL_BALANCE,
         ]
-        if self._show_balance:
-            placeholder_columns.append(self.COL_BALANCE)
         for column in placeholder_columns:
             placeholder = QTableWidgetItem()
             placeholder.setFlags(Qt.ItemFlag.NoItemFlags)

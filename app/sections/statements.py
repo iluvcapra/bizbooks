@@ -16,8 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.database import default_database, session_scope
-from app.core.fetch import EntryRow, fetch_accounts, fetch_entries
-from app.core.mutate import add_balancing_entry
+from app.core.fetch import fetch_accounts, fetch_entries
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
 from app.ingest.qfx import import_qfx
@@ -115,28 +114,13 @@ class StatementsSourceItem(SourceItem):
                 )
             )
 
-        def on_balance(entry: EntryRow, account_id: int) -> None:
-            """Book a balancing leg against the chosen account, then reload."""
-            index = account_combo.currentIndex()
-            source_name = account_combo.itemText(index) if index >= 0 else None
-            add_balancing_entry(
-                entry.transaction_id,
-                account_id,
-                entry.entry_id,
-                name=entry.name,
-                source_account_name=source_name,
-            )
-            reload_entries()
-
         # Statements uses a two-row layout plus the running Balance
         # column; the sub-row shows each transaction's
         # counterparty. "Balance With" books a counterpart leg against
-        # the account picked in the menu, then refreshes the statement.
-        table = TransactionTable(
-            show_balance=True,
-            on_balance=on_balance,
-            identifier="statements",
-        )
+        # the account picked in the menu; the table emits
+        # entries_changed and the statement reloads from that.
+        table = TransactionTable(identifier="statements")
+        table.entries_changed.connect(reload_entries)
         layout.addWidget(table, 1)
 
         import_button = QPushButton("Import...")

@@ -11,8 +11,9 @@ from app.core.database import Database, initialize
 from app.core.mutate import (
     EntryUpdate,
     SplitLeg,
-    add_balancing_entry,
+    add_counterpart_entry,
     add_split_entries,
+    can_counter,
     update_transaction_entries,
 )
 from app.core.schema import Account, Entry, Transaction
@@ -228,7 +229,8 @@ def test_account_balance_ignores_transaction_grouping(tmp_path):
         assert cash.balance == Decimal("-1200.00")
 
 
-def test_add_balancing_entry_across_sides(tmp_path):
+def test_add_counterpart_entry_across_sides(tmp_path):
+    # A one-entry transaction in, exactly one new leg out.
     db = initialize(
         tmp_path / "test.books",
         seed_roots=[
@@ -260,20 +262,16 @@ def test_add_balancing_entry_across_sides(tmp_path):
         session.add_all([cash_txn, loan_txn])
         session.flush()
         cash_txn_id, loan_txn_id = cash_txn.id, loan_txn.id
-        cash_entry_id = cash_txn.entries[0].id
-        loan_entry_id = loan_txn.entries[0].id
         cash_id, revenue_id = cash.id, revenue.id
 
     # Balancing the cash debit with revenue: the credit-side account
     # takes the same positive amount (credits grow its balance).
-    assert add_balancing_entry(cash_txn_id, revenue_id, cash_entry_id) == Decimal(
+    assert add_counterpart_entry(cash_txn_id, revenue_id) == Decimal(
         "5000.00"
     )
     # Balancing the loan credit with cash: the signed imbalance is -100,
     # so the debit-side account takes +100.
-    assert add_balancing_entry(loan_txn_id, cash_id, loan_entry_id) == Decimal(
-        "100.00"
-    )
+    assert add_counterpart_entry(loan_txn_id, cash_id) == Decimal("100.00")
 
     with db.session_scope() as session:
         cash_txn = session.get(Transaction, cash_txn_id)
@@ -284,17 +282,55 @@ def test_add_balancing_entry_across_sides(tmp_path):
             "Cash": Decimal("5000.00"),
             "Sales Revenue": Decimal("5000.00"),
         }
-        revenue_leg = next(
-            e for e in cash_txn.entries if e.account.name == "Sales Revenue"
-        )
-        # Without a source account name, no memo is written.
-        assert revenue_leg.memo is None
         loan_txn = session.get(Transaction, loan_txn_id)
         assert loan_txn is not None
         assert loan_txn.is_balanced is True
 
 
-def test_add_balancing_entry_rejects_unknown_ids(tmp_path):
+def test_add_counterpart_entry_copies_name_and_memo(tmp_path):
+    # The booked leg inherits the base entry's name and memo.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        txn = Transaction(
+            date=date(2026, 1, 2),
+            entries=[
+                Entry(
+                    amount=Decimal("500.00"),
+                    account=cash,
+                    name="Customer payment",
+                    memo="Invoice 1042",
+                )
+            ],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id, revenue_id = txn.id, revenue.id
+
+    add_counterpart_entry(txn_id, revenue_id)
+
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        counterpart = next(
+            e for e in txn.entries if e.account.name == "Sales Revenue"
+        )
+        assert counterpart.name == "Customer payment"
+        assert counterpart.memo == "Invoice 1042"
+
+
+def test_add_counterpart_entry_rejects_unknown_ids(tmp_path):
     db = initialize(
         tmp_path / "test.books",
         seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
@@ -308,232 +344,122 @@ def test_add_balancing_entry_rejects_unknown_ids(tmp_path):
         session.add(txn)
         session.flush()
         txn_id, cash_id = txn.id, cash.id
-        entry_id = txn.entries[0].id
 
     with pytest.raises(ValueError):
-        add_balancing_entry(txn_id, 999, entry_id)
+        add_counterpart_entry(999, cash_id)
     with pytest.raises(ValueError):
-        add_balancing_entry(999, cash_id, entry_id)
-    # The keep entry must belong to the transaction.
-    with pytest.raises(ValueError):
-        add_balancing_entry(txn_id, cash_id, 999)
+        add_counterpart_entry(txn_id, 999)
 
 
-def test_add_balancing_entry_copies_name_and_writes_memo(tmp_path):
+def test_add_counterpart_entry_requires_exactly_one_entry(tmp_path):
     db = initialize(
         tmp_path / "test.books",
         seed_roots=[
             Account(name="Cash", side=AccountSide.DEBIT),
-            Account(name="Sales Revenue", side=AccountSide.CREDIT),
-            Account(name="Loan Payable", side=AccountSide.CREDIT),
+            Account(name="Rent Expense", side=AccountSide.DEBIT),
         ],
     )
     with db.session_scope() as session:
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
         ).one()
-        revenue = session.scalars(
-            select(Account).where(Account.name == "Sales Revenue")
+        expense = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
         ).one()
-        loan = session.scalars(
-            select(Account).where(Account.name == "Loan Payable")
-        ).one()
-        # Net-debit transaction: its balancing leg will be a credit.
-        cash_txn = Transaction(
-            date=date(2026, 1, 2),
+        # Two legs: a counterpart is already present.
+        pair_txn = Transaction(
+            date=date(2026, 1, 15),
             entries=[
-                Entry(
-                    amount=Decimal("5000.00"),
-                    name="Owner investment",
-                    account=cash,
-                )
+                Entry(amount=Decimal("-50.00"), account=cash),
+                Entry(amount=Decimal("50.00"), account=expense),
             ],
         )
-        # Net-credit transaction: its balancing leg will be a debit.
-        loan_txn = Transaction(
-            date=date(2026, 2, 1),
-            entries=[
-                Entry(
-                    amount=Decimal("100.00"),
-                    name="Loan draw",
-                    account=loan,
-                )
-            ],
-        )
-        session.add_all([cash_txn, loan_txn])
+        # No legs at all.
+        empty_txn = Transaction(date=date(2026, 2, 1))
+        session.add_all([pair_txn, empty_txn])
         session.flush()
-        cash_txn_id, loan_txn_id = cash_txn.id, loan_txn.id
-        cash_entry_id = cash_txn.entries[0].id
-        loan_entry_id = loan_txn.entries[0].id
-        cash_id, revenue_id = cash.id, revenue.id
+        pair_id, empty_id = pair_txn.id, empty_txn.id
+        cash_id = cash.id
 
-    add_balancing_entry(
-        cash_txn_id,
-        revenue_id,
-        cash_entry_id,
-        name="Owner investment",
-        source_account_name="Cash",
-    )
-    add_balancing_entry(
-        loan_txn_id,
-        cash_id,
-        loan_entry_id,
-        name="Loan draw",
-        source_account_name="Loan Payable",
-    )
-
-    with db.session_scope() as session:
-        cash_txn = session.get(Transaction, cash_txn_id)
-        assert cash_txn is not None
-        legs = {e.account.name: e for e in cash_txn.entries}
-        assert legs["Sales Revenue"].name == "Owner investment"
-        # Credit leg -> "To" the account being balanced against (Cash),
-        # not the account receiving the new leg (Sales Revenue).
-        assert legs["Sales Revenue"].memo == "From Cash"
-
-        loan_txn = session.get(Transaction, loan_txn_id)
-        assert loan_txn is not None
-        legs = {e.account.name: e for e in loan_txn.entries}
-        assert legs["Cash"].name == "Loan draw"
-        # Debit leg -> "From" the account being balanced against.
-        assert legs["Cash"].memo == "To Loan Payable"
+    for txn_id in (pair_id, empty_id):
+        with pytest.raises(ValueError):
+            add_counterpart_entry(txn_id, cash_id)
 
 
-def test_add_balancing_entry_replaces_leg_when_balanced(tmp_path):
-    # Re-balancing an already-balanced transaction replaces the old
-    # counterpart leg instead of stacking a zero leg: every entry except
-    # the kept one is removed, and the new leg balances the kept entry.
+def test_add_counterpart_entry_rejects_already_balanced(tmp_path):
+    # A single zero entry is already balanced; there is nothing for a
+    # new leg to cancel, so nothing is booked.
     db = initialize(
         tmp_path / "test.books",
-        seed_roots=[
-            Account(name="Cash", side=AccountSide.DEBIT),
-            Account(name="Sales Revenue", side=AccountSide.CREDIT),
-            Account(name="Expenses", side=AccountSide.DEBIT),
-        ],
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
     )
     with db.session_scope() as session:
-        cash = session.scalars(
-            select(Account).where(Account.name == "Cash")
-        ).one()
-        revenue = session.scalars(
-            select(Account).where(Account.name == "Sales Revenue")
-        ).one()
-        expenses = session.scalars(
-            select(Account).where(Account.name == "Expenses")
-        ).one()
-        # Balanced: a revenue credit of 500 against a cash debit of 500.
-        revenue_entry = Entry(
-            amount=Decimal("500.00"), account=revenue, name="Consulting"
-        )
+        cash = session.scalars(select(Account)).one()
         txn = Transaction(
             date=date(2026, 1, 1),
-            entries=[
-                revenue_entry,
-                Entry(amount=Decimal("500.00"), account=cash, name="Consulting"),
-            ],
+            entries=[Entry(amount=Decimal("0.00"), account=cash)],
         )
         session.add(txn)
         session.flush()
-        txn_id = txn.id
-        expenses_id = expenses.id
-        keep_id = revenue_entry.id
+        txn_id, cash_id = txn.id, cash.id
 
-    # Re-balance against Expenses, keeping the revenue entry.
-    amount = add_balancing_entry(
-        txn_id,
-        expenses_id,
-        keep_id,
-        name="Consulting",
-        source_account_name="Sales Revenue",
-    )
-    # The kept revenue entry contributes -500, so the Expenses leg is +500.
-    assert amount == Decimal("500.00")
+    with pytest.raises(ValueError):
+        add_counterpart_entry(txn_id, cash_id)
 
     with db.session_scope() as session:
         txn = session.get(Transaction, txn_id)
         assert txn is not None
-        assert txn.is_balanced is True
-        # The cash leg is gone; the revenue entry and a new Expenses leg remain.
-        assert len(txn.entries) == 2
-        legs = {e.account.name: e.amount for e in txn.entries}
-        assert legs == {
-            "Sales Revenue": Decimal("500.00"),
-            "Expenses": Decimal("500.00"),
+        assert len(txn.entries) == 1
+
+
+def test_can_counter(tmp_path):
+    # The precondition add_counterpart_entry checks, and the menu uses
+    # to disable itself: one non-zero entry passes; everything else
+    # fails.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Rent Expense", side=AccountSide.DEBIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        expense = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
+        ).one()
+        ok_txn = Transaction(
+            date=date(2026, 1, 1),
+            entries=[Entry(amount=Decimal("-50.00"), account=cash)],
+        )
+        zero_txn = Transaction(
+            date=date(2026, 2, 1),
+            entries=[Entry(amount=Decimal("0.00"), account=cash)],
+        )
+        pair_txn = Transaction(
+            date=date(2026, 3, 1),
+            entries=[
+                Entry(amount=Decimal("-50.00"), account=cash),
+                Entry(amount=Decimal("50.00"), account=expense),
+            ],
+        )
+        empty_txn = Transaction(date=date(2026, 4, 1))
+        session.add_all([ok_txn, zero_txn, pair_txn, empty_txn])
+        session.flush()
+        ids = {
+            "ok": ok_txn.id,
+            "zero": zero_txn.id,
+            "pair": pair_txn.id,
+            "empty": empty_txn.id,
         }
 
-
-@pytest.mark.parametrize(
-    "status", [EntryStatus.CLEARED, EntryStatus.RECONCILED]
-)
-def test_add_balancing_entry_moves_cleared_leg_to_new_transaction(
-    tmp_path, status
-):
-    # A cleared or reconciled leg is a confirmed bank record, so
-    # re-balancing must not delete it. It is moved to its own new
-    # transaction with the same date instead.
-    db = initialize(
-        tmp_path / "test.books",
-        seed_roots=[
-            Account(name="Cash", side=AccountSide.DEBIT),
-            Account(name="Sales Revenue", side=AccountSide.CREDIT),
-            Account(name="Expenses", side=AccountSide.DEBIT),
-        ],
-    )
-    with db.session_scope() as session:
-        cash = session.scalars(
-            select(Account).where(Account.name == "Cash")
-        ).one()
-        revenue = session.scalars(
-            select(Account).where(Account.name == "Sales Revenue")
-        ).one()
-        expenses = session.scalars(
-            select(Account).where(Account.name == "Expenses")
-        ).one()
-        # Balanced: a cash debit of 500 (kept) against a revenue credit
-        # of 500 (cleared/reconciled, so it must be preserved).
-        cash_entry = Entry(
-            amount=Decimal("500.00"), account=cash, name="Consulting"
-        )
-        revenue_entry = Entry(
-            amount=Decimal("500.00"),
-            account=revenue,
-            name="Consulting",
-            status=status,
-        )
-        txn = Transaction(
-            date=date(2026, 1, 1),
-            entries=[cash_entry, revenue_entry],
-        )
-        session.add(txn)
-        session.flush()
-        txn_id = txn.id
-        expenses_id = expenses.id
-        keep_id = cash_entry.id
-        moved_id = revenue_entry.id
-
-    amount = add_balancing_entry(txn_id, expenses_id, keep_id, name="Consulting")
-    # The kept cash entry contributes +500, so the Expenses leg is -500.
-    assert amount == Decimal("-500.00")
-
-    with db.session_scope() as session:
-        # The original transaction keeps the cash entry and a new
-        # Expenses leg, and stays balanced.
-        txn = session.get(Transaction, txn_id)
-        assert txn is not None
-        assert txn.is_balanced is True
-        assert len(txn.entries) == 2
-        assert {e.account.name for e in txn.entries} == {"Cash", "Expenses"}
-
-        # The preserved leg still exists, now alone in a new transaction
-        # with the same date.
-        moved = session.get(Entry, moved_id)
-        assert moved is not None
-        assert moved.status == status
-        new_txn = session.get(Transaction, moved.transaction_id)
-        assert new_txn is not None
-        assert new_txn.id != txn_id
-        assert new_txn.date == date(2026, 1, 1)
-        assert [e.id for e in new_txn.entries] == [moved_id]
+    assert can_counter(ids["ok"]) is True
+    assert can_counter(ids["zero"]) is False
+    assert can_counter(ids["pair"]) is False
+    assert can_counter(ids["empty"]) is False
+    assert can_counter(999) is False
 
 
 def test_add_split_entries_books_legs_with_side_signs(tmp_path):

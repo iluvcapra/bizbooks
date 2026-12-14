@@ -131,8 +131,7 @@ def _block_deletion_of_confirmed_entries(mapper, connection, target):
     """Cleared and reconciled entries are confirmed bank records.
 
     Deleting one would desync the account from the bank, so the mapper
-    refuses — cascades included. Re-balancing moves such legs to their
-    own transaction instead (see add_balancing_entry).
+    refuses — cascades included.
     """
     if target.status in CONFIRMED_STATUSES:
         raise ValueError(

@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from decimal import Decimal
 from typing import NamedTuple
 
 from app.core.database import session_scope
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import (
-    CONFIRMED_STATUSES,
     AccountSide,
     Amount,
     Debit,
@@ -32,103 +30,72 @@ class SplitLeg(NamedTuple):
     reference: str | None = None
 
 
-def add_balancing_entry(
-    transaction_id: int,
-    account_id: int,
-    keep_entry_id: int,
-    name: str | None = None,
-    source_account_name: str | None = None,
-) -> Amount:
-    """Book a new entry that makes *transaction_id* balanced.
+def can_counter(transaction_id: int) -> bool:
+    """True when *transaction_id* can take exactly one counterpart entry.
 
-    The entry is attached to *account_id* and optionally carries *name*,
-    copied from the entry being balanced. Its amount is computed on the
-    debit-positive scale used by Transaction.is_balanced: the new leg
-    must cancel the transaction's current imbalance, and amounts on
-    credit-side accounts run opposite to debits, so their sign flips.
-
-    When the transaction is already balanced, the new leg *replaces* the
-    existing counterpart instead of stacking a zero leg: every entry
-    except *keep_entry_id* is removed and the new leg is booked against
-    the kept one, moving the counterpart to *account_id*. *keep_entry_id*
-    must belong to *transaction_id*. Removed legs that are cleared or
-    reconciled are not deleted — that would desync the account from the
-    bank — but moved to a new transaction of the same date instead.
-
-    When *source_account_name* is given, the memo records the flow
-    against that account — "From <account>" for a debit leg, "To
-    <account>" for a credit leg; otherwise no memo is written. Returns
-    the amount written. Raises ValueError if any id is unknown.
+    The precondition add_counterpart_entry checks: the transaction must
+    exist, hold exactly one entry, and that entry must be non-zero — an
+    empty, multi-entry, or already-balanced transaction has nothing for
+    a new leg to cancel. The target account is deliberately not checked
+    here: menu callers have no account picked yet (and list only
+    existing ones), so add_counterpart_entry keeps the account lookup as
+    a precondition of the specific call.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
-        if txn is None:
-            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        if txn is None or len(txn.entries) != 1:
+            return False
+        # The single entry's signed amount on the debit-positive scale
+        # is zero exactly when the entry's own amount is zero.
+        return txn.entries[0].amount != 0
+
+
+def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
+    """Book the counterpart entry that balances a one-entry transaction.
+
+    *transaction_id* must hold exactly one entry, and exactly one new leg
+    is booked against *account_id* to cancel it. The new leg copies the
+    base entry's name and memo. The single entry's signed amount on the debit-positive scale
+    used by Transaction.is_balanced is the whole imbalance; amounts on
+    credit-side accounts run opposite to debits, so their sign flips.
+    Returns the amount written. Raises ValueError if can_counter rejects
+    *transaction_id*, or if *account_id* is unknown.
+    """
+    if not can_counter(transaction_id):
+        raise ValueError(
+            f"Transaction {transaction_id!r} cannot be countered: it must "
+            "hold exactly one non-zero entry"
+        )
+    with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
             raise ValueError(f"Account {account_id!r} was not found")
-        keep = next((e for e in txn.entries if e.id == keep_entry_id), None)
-        if keep is None:
-            raise ValueError(
-                f"Entry {keep_entry_id!r} is not part of "
-                f"transaction {transaction_id!r}"
-            )
-        # Current imbalance on the debit-positive scale.
-        imbalance: Debit = sum(
-            (
-                entry.amount
-                if entry.account.side == AccountSide.DEBIT
-                else -entry.amount
-                for entry in txn.entries
-            ),
-            Decimal(0),
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            # can_counter passed a moment ago in its own session; only a
+            # concurrent deletion between the two could trip this.
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        entry = txn.entries[0]
+        # The single entry's signed amount on the debit-positive scale.
+        imbalance: Debit = (
+            entry.amount
+            if entry.account.side == AccountSide.DEBIT
+            else -entry.amount
         )
-        if imbalance == 0:
-            # Already balanced: drop every leg except the kept one, so
-            # the kept entry is the whole imbalance the new leg cancels.
-            # A cleared or reconciled leg is preserved instead of
-            # deleted — removing it would desync the account from the
-            # bank — so each is moved to its own new transaction with
-            # the same date.
-            for entry in list(txn.entries):
-                if entry.id == keep_entry_id:
-                    continue
-                if entry.status in CONFIRMED_STATUSES:
-                    moved = Transaction(date=txn.date)
-                    session.add(moved)
-                    entry.transaction = moved
-                else:
-                    session.delete(entry)
-            imbalance = (
-                keep.amount
-                if keep.account.side == AccountSide.DEBIT
-                else -keep.amount
-            )
         # The new leg must contribute -imbalance; credit-side accounts
         # store the opposite sign, so the raw amount flips with the side.
         amount: Amount = (
             -imbalance if account.side == AccountSide.DEBIT else imbalance
         )
-
-        if imbalance != 0:      
-            # A net-debit transaction (positive imbalance) needs a credit
-            # leg, a net-credit one a debit leg; the memo names the account
-            # being balanced against, not the one receiving the new leg.
-            direction = "To" if imbalance < 0 else "From"
-            memo = (
-                f"{direction} {source_account_name}"
-                if source_account_name is not None
-                else None
+        session.add(
+            Entry(
+                amount=amount,
+                name=entry.name,
+                memo=entry.memo,
+                account=account,
+                transaction=txn,
             )
-            session.add(
-                Entry(
-                    amount=amount,
-                    name=name,
-                    memo=memo,
-                    account=account,
-                    transaction=txn,
-                )
-            )
+        )
     return amount
 
 
