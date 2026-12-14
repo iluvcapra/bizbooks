@@ -27,7 +27,7 @@ def test_main_window_builds_with_all_sources(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    assert window.windowTitle() == "Qt Test"
+    assert window.windowTitle() == "BizBooks"
     assert window.sources_list.count() == 3
 
 
@@ -35,7 +35,7 @@ def test_main_window_title_includes_document_name(qtbot, initialized_db, tmp_pat
     window = MainWindow(str(tmp_path / "ledger.books"))
     qtbot.addWidget(window)
 
-    assert window.windowTitle() == "ledger.books — Qt Test"
+    assert window.windowTitle() == "ledger.books — BizBooks"
 
 
 # --- Document path helper ---
@@ -219,7 +219,7 @@ def test_on_new_database_activates_document(
     window._on_new_database()
 
     assert path.exists()
-    assert window.windowTitle() == "ledger.books — Qt Test"
+    assert window.windowTitle() == "ledger.books — BizBooks"
 
 
 def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
@@ -229,7 +229,7 @@ def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
         "app.windows.main_window.prompt_for_new_database", lambda parent=None: None
     )
     window._on_new_database()
-    assert window.windowTitle() == "Qt Test"
+    assert window.windowTitle() == "BizBooks"
 
 
 def test_on_open_database_activates_document(
@@ -245,7 +245,7 @@ def test_on_open_database_activates_document(
     window._on_open_database()
 
     assert path.exists()
-    assert window.windowTitle() == "existing.books — Qt Test"
+    assert window.windowTitle() == "existing.books — BizBooks"
 
 
 def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
@@ -255,7 +255,7 @@ def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
         "app.windows.main_window.prompt_for_database", lambda parent=None: None
     )
     window._on_open_database()
-    assert window.windowTitle() == "Qt Test"
+    assert window.windowTitle() == "BizBooks"
 
 
 # --- Launch: window before document ---
@@ -280,7 +280,7 @@ def test_open_document_activates_and_builds_detail(qtbot, tmp_path):
 
     path = tmp_path / "ledger.books"
     assert window.open_document(str(path)) is True
-    assert window.windowTitle() == "ledger.books — Qt Test"
+    assert window.windowTitle() == "ledger.books — BizBooks"
     # The detail pane, empty for lack of a database, was rebuilt
     # against the new document.
     assert window.detail_pane._content_layout.count() == 1
@@ -306,7 +306,7 @@ def test_open_document_failure_reports_and_keeps_window(
 
     assert len(reported) == 1
     # The window still shows the document it had.
-    assert window.windowTitle() == "real.books — Qt Test"
+    assert window.windowTitle() == "real.books — BizBooks"
 
 
 def test_activate_database_rebuilds_current_detail(qtbot, tmp_path):

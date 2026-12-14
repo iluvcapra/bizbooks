@@ -1,5 +1,5 @@
 [project]
-name = "qt-test"
+name = "BizBooks"
 version = "0.1.0"
 description = "Skeleton Qt application built with PySide6"
 readme = "README.md"

@@ -23,7 +23,7 @@ def config_path() -> Path:
     """The path of the app's INI config file."""
     base = os.environ.get("XDG_CONFIG_HOME")
     root = Path(base) if base else Path.home() / ".config"
-    return root / "qt-test" / "config.ini"
+    return root / "BizBooks" / "config.ini"
 
 
 def _read_parser() -> configparser.ConfigParser:

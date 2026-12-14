@@ -51,9 +51,9 @@ def test_malformed_config_is_ignored():
 
 def test_config_path_honors_xdg_config_home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "custom"))
-    assert config_path() == tmp_path / "custom" / "qt-test" / "config.ini"
+    assert config_path() == tmp_path / "custom" / "BizBooks" / "config.ini"
 
 
 def test_config_path_falls_back_to_home(tmp_path, monkeypatch):
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    assert config_path() == Path.home() / ".config" / "qt-test" / "config.ini"
+    assert config_path() == Path.home() / ".config" / "BizBooks" / "config.ini"
