@@ -18,14 +18,10 @@ reports.
   the database.
 - Ship sensible built-in templates that users can edit or replace.
 - Reports render real data: accounts, entries, transactions, dates.
-- Root accounts are identified as position accounts (balance sheet: assets,
-  liabilities, equity) or performance accounts (income statement: revenue,
-  expenses), so reports route them to the right statement.
-- Performance roots can be classified as operating (EBITDA) or non-recurring
-  (post-EBITDA), so the income statement can split them accordingly.
-- Position roots are further classified by term — assets are current or fixed,
-  liabilities are current or long-term — so the balance sheet can present
-  current and non-current sections.
+- Every root account carries a single reporting classification — current
+  asset, fixed asset, current liability, long-term liability, equity,
+  operating, or non-recurring — so reports route it to the right statement
+  and section.
 
 ## Non-goals
 
@@ -101,50 +97,51 @@ Relevant facts about the existing codebase:
 
 ### Root account classification
 
-Two properties live on **root** accounts (those with no parent); the hierarchy
-beneath a root suggests subtotals and summations, so a root's classification
-governs its whole branch.
+A single classification lives on **root** accounts (those with no parent); the
+hierarchy beneath a root suggests subtotals and summations, so a root's
+classification governs its whole branch.
 
-Roots must be classified according to necessary reporting categories, and a 
-failure to do this is a database inconsistency.
+Roots must be classified, and a failure to do this is a database inconsistency.
 
-- **Statement role** (`statement_role`): identifies whether a root represents
-  position accounts (balance sheet: assets, liabilities, equity) or
-  performance accounts (income statement: revenue, expenses). Enum `POSITION`
-  / `PERFORMANCE` — named for what each statement shows, financial position
-  vs. financial performance. Every root carries one; reports use it to route
-  a root's subtotal to the right statement. Equity is a 'POSITION' role.
-- **Sub-classification** (`operating_class`): a further classification within
-  the statement role, carried by every root. Performance roots split into
-  `OPERATING` (EBITDA) and `NON_RECURRING` (post-EBITDA) — the
-  non-operating items. Position roots split by term: assets are **current**
-  or **fixed**, liabilities are
-  **current** or **long-term**; equity has no term split. The exact enum shape
-  is an open question below — position roots must also be distinguishable as
-  assets, liabilities, or equity, which `statement_role` alone does not
-  capture.
-- **Schema**: both are enum columns on `accounts`, with the enums defined in
-  `app/core/types.py` alongside `AccountSide`. They are nullable at the DB
-  level only because non-root accounts never carry them; every root carries a
-  `statement_role` and an `operating_class` appropriate to its role. Pre-alpha
-  software: the columns are simply added to the schema; existing documents
-  can be recreated.
-- **Validation** (`app/core/mutate.py`): `AccountData` gains both fields;
-  `create_account`/`update_account` reject values on non-root accounts, reject
-  an `operating_class` value that does not match the root's `statement_role`,
-  and reject a root missing its required `statement_role` or `operating_class`.
-- **UI** (`app/windows/account_dialog.py`): the dialog shows the statement
-  role control while the parent picker is "(Top level)", and an operating
-  class control whose options depend on the chosen role (operating /
-  non-recurring for performance roots, the term classes for position roots);
-  choosing a parent hides and clears both, and switching the role resets the
-  operating class. A top-level account cannot be saved without a statement
-  role and a matching operating class.
-- **Reports**: the balance sheet collects POSITION roots and groups them by
-  operating class into current and non-current sections (assets and
-  liabilities); the income statement collects PERFORMANCE roots and groups
-  them by operating class into an operating (EBITDA) section and a
-  non-recurring (post-EBITDA) section.
+**Account class** (`account_class`) — one enum value per root, naming exactly
+what the account is. There is no separate "role" plus "sub-classification";
+each value is a complete category:
+
+| Value | Statement | Type | Term |
+|---|---|---|---|
+| `CURRENT_ASSET` | Balance sheet | Asset | Current |
+| `FIXED_ASSET` | Balance sheet | Asset | Non-current |
+| `CURRENT_LIABILITY` | Balance sheet | Liability | Current |
+| `LONG_TERM_LIABILITY` | Balance sheet | Liability | Non-current |
+| `EQUITY` | Balance sheet | Equity | — |
+| `OPERATING` | Income statement | — | — |
+| `NON_RECURRING` | Income statement | — | — |
+
+`OPERATING` and `NON_RECURRING` are the income-statement split (EBITDA vs.
+post-EBITDA); the balance-sheet values carry the asset/liability/equity type
+and the current/non-current term.
+
+- **Derived groupings**: which statement a root feeds, and its type and term,
+  are not stored — a small helper maps a class to them, used for report
+  routing and section grouping. Storing them alongside the class would
+  duplicate information and invite mismatches.
+- **Schema**: `account_class` is an enum column on `accounts`, defined in
+  `app/core/types.py` alongside `AccountSide`. It is nullable at the DB level
+  only because non-root accounts never carry it; every root carries one.
+  Pre-alpha software: the column is simply added to the schema; existing
+  documents can be recreated.
+- **Validation** (`app/core/mutate.py`): `AccountData` gains the field;
+  `create_account`/`update_account` reject a value on a non-root account and
+  reject a root missing its `account_class`. With a single field there is no
+  role/class cross-check to perform.
+- **UI** (`app/windows/account_dialog.py`): the dialog shows the account class
+  control while the parent picker is "(Top level)"; choosing a parent hides and
+  clears it. A top-level account cannot be saved without an account class.
+- **Reports**: the balance sheet collects the balance-sheet classes, grouping
+  assets and liabilities into current and non-current sections and equity
+  separately; the income statement collects `OPERATING` and `NON_RECURRING`
+  roots and splits them into an operating (EBITDA) section and a non-recurring
+  (post-EBITDA) section.
 
 ### UI
 
@@ -162,9 +159,10 @@ failure to do this is a database inconsistency.
 ### Report types
 
 - Trial balance
-- Income statement (profit & loss): performance roots, split into operating
-  (EBITDA) and non-recurring (post-EBITDA) sections by operating class
-- Balance sheet: position roots
+- Income statement (profit & loss): operating and non-recurring roots, split
+  into operating (EBITDA) and non-recurring (post-EBITDA) sections
+- Balance sheet: asset, liability, and equity roots, grouped into current and
+  non-current sections
 - General ledger / transaction listing
 
 All reports must accept a date range.
@@ -178,15 +176,12 @@ Reports are identified by a default, or user-given name.
       using the `settings` mechanism.
 - [ ] Define the data contract (JSON shape) for the first report type.
 - [ ] `report_templates` table + seeding of built-in templates.
-- [ ] Add `statement_role` and `operating_class` columns to the `accounts`
-      schema.
-- [ ] Validate both classifications in `AccountData`/`create_account`/
-      `update_account` (root accounts only; operating class must match the
-      statement role).
+- [ ] Add the `account_class` column to the `accounts` schema.
+- [ ] Validate `account_class` in `AccountData`/`create_account`/
+      `update_account` (root accounts only; required).
 - [ ] Classify the sample chart's roots (`SAMPLE_ACCOUNTS`) so seeded
       documents start consistent.
-- [ ] Account dialog: statement role and operating class controls for root
-      accounts.
+- [ ] Account dialog: account class control for root accounts.
 - [ ] Data-collection functions for the first report type.
 - [ ] Render pipeline: template + data → PDF bytes, with error reporting for
       invalid Typst source.
@@ -202,9 +197,8 @@ Reports are identified by a default, or user-given name.
 - Render tests: compile a small template and assert PDF output; assert
   compile errors surface as user-facing messages rather than crashes.
 - Template CRUD tests against a temp database.
-- Validation tests: classifications rejected on non-root accounts; operating
-  class rejected when it does not match the statement role; roots rejected
-  when missing a required statement_role or operating_class.
-- Report tests: balance sheet collects position roots; income statement
-  splits performance roots by operating class.
+- Validation tests: account_class rejected on non-root accounts; roots
+  rejected when missing account_class.
+- Report tests: balance sheet collects balance-sheet classes and groups them
+  by term; income statement splits operating vs. non-recurring roots.
 - pytest-qt smoke tests for the Reports view (headless, like the rest).
