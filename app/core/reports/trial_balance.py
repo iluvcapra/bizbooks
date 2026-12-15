@@ -30,12 +30,16 @@ def _format_amount(amount: Decimal) -> str:
     return f"{amount:,.2f}"
 
 
-def _as_of_balances(session: Session, as_of: date) -> dict[int, Decimal]:
+def _as_of_balances(
+    session: Session, as_of: date, exclude_unbalanced: bool = False
+) -> dict[int, Decimal]:
     """Each account's balance as of *as_of*.
 
     Sums, in SQL, the entries whose transaction is dated on or before
-    *as_of*. Accounts with no qualifying entries are absent from the result;
-    callers treat a missing balance as zero.
+    *as_of*. When *exclude_unbalanced* is true, transactions whose debits
+    and credits do not cancel are left out. Accounts with no qualifying
+    entries are absent from the result; callers treat a missing balance
+    as zero.
     """
     stmt = (
         select(Entry.account_id, func.sum(Entry.amount).cast(Cents()))
@@ -43,6 +47,15 @@ def _as_of_balances(session: Session, as_of: date) -> dict[int, Decimal]:
         .where(Transaction.date <= as_of)
         .group_by(Entry.account_id)
     )
+    if exclude_unbalanced:
+        # The balance check rides on its own query: putting
+        # Transaction.is_balanced in a query that also selects from
+        # entries would collide with auto-correlation.
+        unbalanced_ids = session.scalars(
+            select(Transaction.id).where(~Transaction.is_balanced)
+        ).all()
+        if unbalanced_ids:
+            stmt = stmt.where(Transaction.id.not_in(unbalanced_ids))
     return {
         account_id: balance
         for account_id, balance in session.execute(stmt).all()
@@ -64,7 +77,9 @@ def _company_envelope() -> Company:
     )
 
 
-def collect_trial_balance(session: Session, as_of: date) -> TrialBalanceReport:
+def collect_trial_balance(
+    session: Session, as_of: date, exclude_unbalanced: bool = False
+) -> TrialBalanceReport:
     """Collect the trial balance as of *as_of*.
 
     Every account appears as a line in depth-first chart order, carrying its
@@ -73,9 +88,11 @@ def collect_trial_balance(session: Session, as_of: date) -> TrialBalanceReport:
     credit column by its direction: a positive balance on a DEBIT-side account
     and a negative balance on a CREDIT-side account are both debit balances,
     and vice versa. A zero balance leaves both columns empty. The column
-    totals are computed here so the template only lays out.
+    totals are computed here so the template only lays out. When
+    *exclude_unbalanced* is true, transactions that do not balance are left
+    out of the balances.
     """
-    balances = _as_of_balances(session, as_of)
+    balances = _as_of_balances(session, as_of, exclude_unbalanced)
 
     accounts = session.execute(select(Account)).scalars().all()
     children_by_parent: dict[int | None, list[Account]] = {}

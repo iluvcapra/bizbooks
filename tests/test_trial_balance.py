@@ -134,3 +134,24 @@ def test_trial_balance_company_fallback(initialized_db):
         data = collect_trial_balance(session, date(2026, 3, 31))
 
     assert data["company"]["name"] == ""
+
+
+def test_trial_balance_exclude_unbalanced(initialized_db):
+    """Unbalanced transactions can be left out of the as-of balances."""
+    with session_scope() as session:
+        _book(
+            session,
+            [("Cash", Decimal("500.00")), ("Sales Revenue", Decimal("500.00"))],
+            date(2026, 1, 15),
+        )
+        _book(session, [("Cash", Decimal("100.00"))], date(2026, 2, 15))
+
+    with session_scope() as session:
+        included = collect_trial_balance(session, date(2026, 3, 31))
+        excluded = collect_trial_balance(
+            session, date(2026, 3, 31), exclude_unbalanced=True
+        )
+
+    assert _lines(included)["Cash"]["debit"] == "600.00"
+    assert _lines(excluded)["Cash"]["debit"] == "500.00"
+    assert excluded["totals"]["balanced"] is True

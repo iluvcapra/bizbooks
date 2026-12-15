@@ -308,9 +308,9 @@ Fields:
 - [x] Settings dialog: control of company name and FY end.
 - [x] Account dialog: account class control for root accounts.
 - [x] Data-collection functions for the first report type.
-- [ ] Render pipeline: template + data → PDF bytes, with error reporting for
+- [x] Render pipeline: template + data → PDF bytes, with error reporting for
       invalid Typst source.
-- [ ] Reports source + detail view (template list, editor, generate).
+- [x] Reports source + detail view (template list, editor, generate).
 - [ ] PDF preview + save-to-file.
 - [ ] Tests: data collection, rendering, template CRUD, UI smoke tests.
 - [ ] README section on reports and template authoring.

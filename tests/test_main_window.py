@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QListWidget, QMessageBox
 from sqlalchemy import select
 
 from app.core.config import last_document
@@ -25,6 +25,7 @@ from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
+from app.sections.reports import ReportsItem
 from app.sections.statements import StatementsSourceItem
 from app.windows.main_window import (
     MainWindow,
@@ -40,7 +41,7 @@ def test_main_window_builds_with_all_sources(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     assert window.windowTitle() == "BizBooks"
-    assert window.sources_list.count() == 5
+    assert window.sources_list.count() == 6
 
 
 def test_main_window_title_includes_document_name(qtbot, initialized_db, tmp_path):
@@ -525,6 +526,19 @@ def test_contacts_source_shows_its_detail(qtbot, initialized_db):
     assert window.detail_pane._content_layout.count() == 1
     # The contacts detail view is showing: it carries a search box.
     assert window.detail_pane.findChild(QLineEdit) is not None
+
+
+def test_reports_source_shows_its_detail(qtbot, initialized_db):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, source = _source_row(window, ReportsItem)
+    assert source.name == "Reports"
+
+    window.sources_list.setCurrentRow(row)
+    assert window.detail_pane._content_layout.count() == 1
+    # The reports detail view is showing: it carries a template list.
+    assert window.detail_pane.findChild(QListWidget) is not None
 
 
 # --- UI state persistence ---

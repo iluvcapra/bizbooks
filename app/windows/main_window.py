@@ -30,6 +30,7 @@ from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
+from app.sections.reports import ReportsItem
 from app.sections.statements import StatementsSourceItem
 from app.views.detail_pane import DetailPane
 from app.views.source_item import (
@@ -74,6 +75,7 @@ _SOURCES = [
     ChartOfAccountsItem(),
     LedgerItem(),
     StatementsSourceItem(),
+    ReportsItem(),
     ImportReviewItem(),
     ContactsItem(),
 ]

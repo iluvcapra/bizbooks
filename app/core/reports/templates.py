@@ -19,6 +19,37 @@ class BuiltInTemplate(NamedTuple):
     source: str
 
 
+# Broken snippets shipped in earlier factory templates, paired with their
+# corrected form. Built-in templates still carrying one are repaired when a
+# document is opened (see ``app.core.database.refresh_report_templates``);
+# edits elsewhere in the template are preserved.
+_STALE_SNIPPETS: list[tuple[str, str]] = [
+    (
+        (
+            "..data.lines.map(line => [\n"
+            "    [#h(line.depth * 1.2em)#line.name],\n"
+            "    [#if line.debit != none [#line.debit]],\n"
+            "    [#if line.credit != none [#line.credit]],\n"
+            "  ]).flatten(),"
+        ),
+        (
+            "..data.lines.map(line => (\n"
+            "    [#h(line.depth * 1.2em)#line.name],\n"
+            "    [#if line.debit != none [#line.debit]],\n"
+            "    [#if line.credit != none [#line.credit]],\n"
+            "  )).flatten(),"
+        ),
+    ),
+]
+
+
+def repair_stale_source(source: str) -> str:
+    """Replace known broken factory snippets in *source* with their fixes."""
+    for stale, fixed in _STALE_SNIPPETS:
+        source = source.replace(stale, fixed)
+    return source
+
+
 # The trial balance is the first report type; its data contract is defined in
 # app.core.reports.contract and REPORTS_PLAN.md ("Data contract"). The income
 # statement, balance sheet, and general ledger templates join this list as
@@ -63,11 +94,11 @@ BUILT_IN_TEMPLATES: list[BuiltInTemplate] = [
   stroke: 0.5pt + gray,
   inset: 6pt,
   table.header([*Account*], [*Debit*], [*Credit*]),
-  ..data.lines.map(line => [
+  ..data.lines.map(line => (
     [#h(line.depth * 1.2em)#line.name],
     [#if line.debit != none [#line.debit]],
     [#if line.credit != none [#line.credit]],
-  ]).flatten(),
+  )).flatten(),
   [],
   [*#data.totals.debits*],
   [*#data.totals.credits*],
