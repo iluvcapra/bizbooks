@@ -213,6 +213,81 @@ names; user-created templates are named by the user.
 
 For any report, the user should be given an option to filter-out unbalanced transactions in the report generation UI.
 
+### Data contract
+
+Each report type emits a JSON payload that becomes the `data` binding in the
+Typst template (see Typst integration above). The payload has a common envelope
+shared by every report, plus a report-specific body.
+
+**Common envelope.** Every payload carries:
+
+- `report` — the report type's identifier (e.g. `"trial_balance"`), so the
+  template and the render pipeline know which shape they are receiving.
+- `company` — the company profile the new-document wizard collects: `name`
+  (string) and `fiscal_year_end` (ISO date string). The trial balance uses the
+  name in its header; the fiscal year-end is carried for the balance sheet's
+  retained-earnings split.
+
+**Formatting rules.** Per the Typst integration design, every amount is a
+pre-formatted string — thousands separators and two decimal places, matching
+the Chart of Accounts view — and every subtotal, total, and percentage is
+computed in the application layer and included in the payload. Templates format
+and lay out; they do not calculate. Dates are ISO strings.
+
+**First report type: trial balance.** The trial balance accepts an as-of date
+and lists every account's balance as of that date, split into debit and credit
+columns.
+
+```json
+{
+  "report": "trial_balance",
+  "company": { "name": "Acme Co", "fiscal_year_end": "2025-12-31" },
+  "as_of": "2026-03-31",
+  "lines": [
+    { "name": "Assets", "depth": 0, "side": "DEBIT", "debit": null, "credit": null },
+    { "name": "Cash", "depth": 1, "side": "DEBIT", "debit": "5,000.00", "credit": null },
+    { "name": "Equity", "depth": 0, "side": "CREDIT", "debit": null, "credit": null },
+    { "name": "Contributed Capital", "depth": 1, "side": "CREDIT", "debit": null, "credit": "5,000.00" }
+  ],
+  "totals": { "debits": "5,000.00", "credits": "5,000.00", "balanced": true }
+}
+```
+
+Fields:
+
+- `as_of` — the as-of date (ISO string), echoed so the report header can show it.
+- `lines` — one entry per account, in depth-first chart order:
+  - `name` — the account's own name; the hierarchy is conveyed by `depth`.
+  - `depth` — the account's depth in the tree (0 for a root), so a template can
+    render the chart's indentation or a flat list.
+  - `side` — the account's natural side, `"DEBIT"` or `"CREDIT"`.
+  - `debit` / `credit` — the balance placed in that column as a formatted
+    string, or `null` when the balance is not in that column. Exactly one is
+    non-null for a non-zero balance; both are `null` for a zero balance.
+- `totals` — precomputed column totals: `debits` and `credits` (formatted
+  strings) and `balanced` (true when the two are equal).
+
+**Design decisions.**
+
+- *Balances are as-of-date, not all-time.* The existing `Account.balance` is
+  all-time; the trial balance sums each account's entries whose transaction is
+  dated on or before `as_of`. The query is built with the data collection.
+- *Each account shows its own balance, not a rolled-up subtotal.* This matches
+  the Chart of Accounts view, which deliberately does not roll sub-account
+  balances into parents. Branch accounts therefore usually show a zero balance
+  (entries are booked to leaves); a template may hide zero-balance rows.
+- *The debit/credit column follows the balance's direction, not the account's
+  natural side.* A balance is signed relative to its account's natural side, so
+  a positive balance on a DEBIT-side account is a debit balance, and a negative
+  balance on a CREDIT-side account is also a debit balance. The column shows the
+  absolute amount; `side` records the natural side for context.
+- *The full chart is included, roots first.* The payload mirrors the chart's
+  tree so a template can group by section. The trial balance does not use
+  `account_class` — it lists every account regardless of classification.
+- *Filtering unbalanced transactions is a generation option.* When the user
+  opts to filter them out, the as-of balances exclude those transactions; the
+  payload's shape is unchanged.
+
 
 ## Implementation steps
 
@@ -221,7 +296,7 @@ For any report, the user should be given an option to filter-out unbalanced tran
       company name and FY end from the user as part of the New Document step and
       writes them to the new document's settings.
 - [x] Remove the "Retained Earnings" account from the sample accounts.
-- [ ] Define the data contract (JSON shape) for the first report type.
+- [x] Define the data contract (JSON shape) for the first report type.
 - [ ] `report_templates` table + seeding of built-in templates.
 - [ ] Add the `account_class` column to the `accounts` schema.
 - [ ] Validate `account_class` in `AccountData`/`create_account`/
