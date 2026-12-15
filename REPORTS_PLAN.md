@@ -173,10 +173,21 @@ Reports are identified by a default, or user-given name.
 
 ## Implementation steps
 
-- [ ] Add `typst` dependency; verify compile-to-PDF works in this environment.
-- [ ] Establish common elements to all reports, such as company name, etc.
+- [x] Add `typst` dependency; verify compile-to-PDF works in this environment.
+      (typst-py 0.15.2. Two API facts for the render pipeline: source must
+      be passed as `bytes` — a `str` argument is treated as a file path —
+      and JSON object syntax does not parse as Typst, so the generated
+      `#let data = ...` binding must serialize the payload into Typst
+      dictionary syntax `(key: value, ...)`, not JSON.)
+- [x] Establish common elements to all reports, such as company name, etc.
       using the `settings` mechanism.
-- [ ] Define the data contract (JSON shape) for the first report type.
+      (`app/core/reports/common.py`: `ReportCommon` + get/set helpers,
+      stored under the `reports.common` settings key.)
+- [x] Define the data contract (JSON shape) for the first report type.
+      (Trial balance, in `app/core/reports/contract.py` as TypedDicts:
+      `report` discriminator, shared `common` section, ISO `date_range`,
+      rows with pre-formatted two-decimal amount strings — empty string
+      for zero — and column totals computed upstream.)
 - [ ] `report_templates` table + seeding of built-in templates.
 - [ ] Add `statement_role` and `operating_class` columns to the `accounts`
       schema.
