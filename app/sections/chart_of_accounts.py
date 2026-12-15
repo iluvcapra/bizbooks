@@ -18,7 +18,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import fetch_account_rows, fetch_deletable_account_ids
+from app.core.fetch import (
+    fetch_account,
+    fetch_account_rows,
+    fetch_deletable_account_ids,
+)
 from app.core.mutate import create_account, delete_account, update_account
 from app.core.types import AccountSide
 from app.views.source_item import SourceItem
@@ -81,9 +85,9 @@ class ChartOfAccountsItem(SourceItem):
 
     The tree shows every account with its debit/credit marker and
     balance. The New Account button opens a dialog that creates an
-    account — pre-filling the selected tree account as its parent; the
-    context menu edits one ("Properties..."), opens its statement
-    ("View statement"), or deletes an unused one.
+    account — pre-filling the selected tree account as its parent and
+    side; the context menu edits one ("Properties..."), opens its
+    statement ("View statement"), or deletes an unused one.
     """
 
     def __init__(self) -> None:
@@ -157,10 +161,19 @@ class ChartOfAccountsItem(SourceItem):
         """Open the dialog to create an account; saving adds it to the tree.
 
         When an account is selected in the tree, it pre-populates the
-        dialog's Parent field, so the new account lands under it.
+        dialog's Parent and Side fields, so the new account lands under
+        it on the same side.
         """
+        default_parent_id = self._selected_account_id()
+        default_side: AccountSide | None = None
+        if default_parent_id is not None:
+            account = fetch_account(default_parent_id)
+            if account is not None:
+                default_side = account.side
         dialog = AccountDialog(
-            self._tree, default_parent_id=self._selected_account_id()
+            self._tree,
+            default_parent_id=default_parent_id,
+            default_side=default_side,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

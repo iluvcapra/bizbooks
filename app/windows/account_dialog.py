@@ -56,12 +56,13 @@ class AccountDialog(UiStateMixin, QDialog):
     since account names double as path segments in the tree — and the
     OK button stays disabled until a usable one is typed. The parent
     picker offers every account except the one being edited and its
-    sub-accounts; ``default_parent_id`` pre-selects one as the parent of
-    a new account (the chart passes the account selected in its tree).
-    The Locked checkbox marks the account as closed to
-    new transactions. account_data() returns the form's contents as
-    plain values. The window's geometry persists in the document's
-    settings, like the main window's and the contact dialog's.
+    sub-accounts. For a new account, ``default_parent_id`` and
+    ``default_side`` pre-select its parent and side — the chart passes
+    the account selected in its tree. The Locked checkbox marks the
+    account as closed to new transactions. account_data() returns the
+    form's contents as plain values. The window's geometry persists in
+    the document's settings, like the main window's and the contact
+    dialog's.
     """
 
     def __init__(
@@ -69,6 +70,7 @@ class AccountDialog(UiStateMixin, QDialog):
         parent: QWidget | None = None,
         account_id: int | None = None,
         default_parent_id: int | None = None,
+        default_side: AccountSide | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(
@@ -118,10 +120,14 @@ class AccountDialog(UiStateMixin, QDialog):
             account = fetch_account(account_id)
             if account is not None:
                 self._populate(account)
-        elif default_parent_id is not None:
-            # Creating under an account picked in the chart: pre-select
-            # it as the new account's parent.
-            self._set_parent(default_parent_id)
+        else:
+            # Creating a new account: pre-select what the chart hands
+            # over — the selected account as its parent, and the side
+            # to start it on.
+            if default_parent_id is not None:
+                self._set_parent(default_parent_id)
+            if default_side is not None:
+                self._set_side(default_side)
 
         # The name is required and must hold no colon: OK stays disabled
         # until the field carries a usable name.

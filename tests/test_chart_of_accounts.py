@@ -63,6 +63,15 @@ def test_account_dialog_default_parent_preselects(qtbot, initialized_db):
     assert dialog.account_data().parent_id == assets_id
 
 
+def test_account_dialog_default_side_preselects(qtbot, initialized_db):
+    """A default_side pre-selects that side on the new-account form."""
+    dialog = AccountDialog(default_side=AccountSide.CREDIT)
+    qtbot.addWidget(dialog)
+
+    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+    assert dialog.account_data().side is AccountSide.CREDIT
+
+
 def test_account_dialog_new_is_top_level_by_default(qtbot, initialized_db):
     dialog = AccountDialog()
     qtbot.addWidget(dialog)
@@ -207,7 +216,13 @@ def _button(detail: QWidget, text: str) -> QPushButton:
 
 def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
     class _FakeDialog:
-        def __init__(self, parent=None, account_id=None, default_parent_id=None):
+        def __init__(
+            self,
+            parent=None,
+            account_id=None,
+            default_parent_id=None,
+            default_side=None,
+        ):
             pass
 
         def exec(self):
@@ -234,7 +249,13 @@ def test_new_account_button_cancel_creates_nothing(
     qtbot, initialized_db, monkeypatch
 ):
     class _FakeDialog:
-        def __init__(self, parent=None, account_id=None, default_parent_id=None):
+        def __init__(
+            self,
+            parent=None,
+            account_id=None,
+            default_parent_id=None,
+            default_side=None,
+        ):
             pass
 
         def exec(self):
@@ -258,12 +279,18 @@ def test_new_account_button_cancel_creates_nothing(
 def test_new_account_prefills_selected_tree_account(
     qtbot, initialized_db, monkeypatch
 ):
-    """Clicking New Account with a tree account selected pre-fills its parent."""
-    opened: list[int | None] = []
+    """Clicking New Account with a tree account selected pre-fills its parent and side."""
+    opened: list[tuple[int | None, AccountSide | None]] = []
 
     class _FakeDialog:
-        def __init__(self, parent=None, account_id=None, default_parent_id=None):
-            opened.append(default_parent_id)
+        def __init__(
+            self,
+            parent=None,
+            account_id=None,
+            default_parent_id=None,
+            default_side=None,
+        ):
+            opened.append((default_parent_id, default_side))
 
         def exec(self):
             return QDialog.DialogCode.Rejected
@@ -281,24 +308,31 @@ def test_new_account_prefills_selected_tree_account(
     assets_item = next(
         tree.topLevelItem(i)
         for i in range(tree.topLevelItemCount())
-        if tree.topLevelItem(i).text(0) == "Assets"  # pyright: ignore[reportOptionalMemberAccess]
+        if tree.topLevelItem(i).text(0) == "Assets"
     )
-    tree.setCurrentItem(assets_item)  # pyright: ignore[reportArgumentType]
+    tree.setCurrentItem(assets_item)
 
     _button(detail, "New Account...").click()
 
-    assert opened == [assets_id]
+    # Assets is a debit-side account, so the dialog inherits both.
+    assert opened == [(assets_id, AccountSide.DEBIT)]
 
 
 def test_new_account_without_selection_has_no_default_parent(
     qtbot, initialized_db, monkeypatch
 ):
-    """With nothing selected, the dialog opens with no pre-filled parent."""
-    opened: list[int | None] = []
+    """With nothing selected, the dialog opens with no pre-filled parent or side."""
+    opened: list[tuple[int | None, AccountSide | None]] = []
 
     class _FakeDialog:
-        def __init__(self, parent=None, account_id=None, default_parent_id=None):
-            opened.append(default_parent_id)
+        def __init__(
+            self,
+            parent=None,
+            account_id=None,
+            default_parent_id=None,
+            default_side=None,
+        ):
+            opened.append((default_parent_id, default_side))
 
         def exec(self):
             return QDialog.DialogCode.Rejected
@@ -314,7 +348,7 @@ def test_new_account_without_selection_has_no_default_parent(
     detail, _ = _detail(chart)
     _button(detail, "New Account...").click()
 
-    assert opened == [None]
+    assert opened == [(None, None)]
 
 
 def test_edit_account_updates_and_reloads(qtbot, initialized_db, monkeypatch):
