@@ -30,7 +30,7 @@ from app.core.schema import (
     ImportedTransaction,
     Transaction,
 )
-from app.core.types import AccountSide, EntryStatus, ImportStatus
+from app.core.types import AccountClass, AccountSide, EntryStatus, ImportStatus
 from app.util import (
     create_account_via_dialog,
     show_wip_dialog,
@@ -459,7 +459,11 @@ def test_create_account_via_dialog_creates(qtbot, initialized_db, monkeypatch):
             return QDialog.DialogCode.Accepted
 
         def account_data(self):
-            return AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+            return AccountData(
+                name="Misc Expense",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.OPERATING,
+            )
 
     monkeypatch.setattr("app.util.AccountDialog", AcceptedDialog)
     new_id = create_account_via_dialog(QWidget())

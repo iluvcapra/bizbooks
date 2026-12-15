@@ -7,12 +7,16 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import QComboBox, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QMessageBox
 from sqlalchemy import select
 
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
-from app.core.reports.profile import CompanyProfile, get_company_profile
+from app.core.reports.profile import (
+    CompanyProfile,
+    get_company_profile,
+    set_company_profile,
+)
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
@@ -200,7 +204,11 @@ def test_menu_structure(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     menubar = window.menuBar()
-    assert [action.text() for action in menubar.actions()] == ["&File", "&Help"]
+    assert [action.text() for action in menubar.actions()] == [
+        "&File",
+        "&Settings",
+        "&Help",
+    ]
 
     file_texts = [
         action.text()
@@ -209,9 +217,16 @@ def test_menu_structure(qtbot, initialized_db):
     ]
     assert file_texts == ["&New...", "&Open...", "E&xit"]
 
-    help_texts = [
+    settings_texts = [
         action.text()
         for action in menubar.actions()[1].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
+        if action.text()
+    ]
+    assert settings_texts == ["&Company..."]
+
+    help_texts = [
+        action.text()
+        for action in menubar.actions()[2].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
         if action.text()
     ]
     assert help_texts == ["&About"]
@@ -226,6 +241,36 @@ def test_exit_action_closes_window(qtbot, initialized_db):
     assert exit_action.shortcut() == QKeySequence("Ctrl+Q")
     exit_action.trigger()
     assert not window.isVisible()
+
+
+def test_edit_company_profile_saves(qtbot, initialized_db, monkeypatch):
+    """The Settings action edits the document's company profile."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    set_company_profile("Old Co", date(2024, 1, 1))
+    old = CompanyProfile(name="Old Co", fiscal_year_end=date(2024, 1, 1))
+    new = CompanyProfile(name="New Co", fiscal_year_end=date(2025, 12, 31))
+
+    prefilled: list = []
+
+    class _FakeDialog:
+        def __init__(self, parent=None, profile=None):
+            prefilled.append(profile)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def company_profile(self):
+            return new
+
+    monkeypatch.setattr("app.windows.main_window.CompanyDialog", _FakeDialog)
+    window._on_edit_company_profile()
+
+    # The dialog opened pre-filled with the document's current profile...
+    assert prefilled == [old]
+    # ...and accepting wrote the edited profile back to its settings.
+    assert get_company_profile() == new
 
 
 # --- Creating and opening documents ---

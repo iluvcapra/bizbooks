@@ -24,7 +24,10 @@ def seed_accounts(session: Session, roots: Sequence[Account]) -> None:
         # A transient source account carries None for locked until it is
         # flushed, so bool() normalizes it to False.
         row = Account(
-            name=source.name, side=source.side, locked=bool(source.locked)
+            name=source.name,
+            side=source.side,
+            locked=bool(source.locked),
+            account_class=source.account_class,
         )
         if parent is not None:
             row.parent = parent

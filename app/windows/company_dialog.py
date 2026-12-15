@@ -1,9 +1,10 @@
-"""The new-document wizard: collects the company profile.
+"""The company profile dialog.
 
-Creating a document asks the user for the two values every report needs —
-the company name and the fiscal year-end — before the document is created.
-The values are written to the new document's settings by the caller (see
-``MainWindow.create_new_document``).
+``CompanyDialog`` collects the two values every report needs — the
+company name and the fiscal year-end. The new-document wizard shows it
+to collect them before the document is created (the caller writes them
+to the new document's settings); the settings dialog shows it with the
+current profile to edit them.
 """
 
 from __future__ import annotations
@@ -30,19 +31,25 @@ _FIELD_MIN_WIDTH = 300
 
 
 class CompanyDialog(QDialog):
-    """Form collecting the company profile for a new document.
+    """Form collecting the company profile.
 
-    The company name is the only required field — the OK button stays
-    disabled until one is typed. The fiscal year-end is a date edit with a
-    calendar popup, defaulting to the end of the current calendar year.
+    The new-document wizard shows it with no ``profile`` to collect the
+    values from scratch; the settings dialog shows it with the current
+    ``profile`` to edit them. The company name is the only required field
+    — the OK button stays disabled until one is typed. The fiscal
+    year-end is a date edit with a calendar popup, defaulting to the end
+    of the current calendar year when no profile is given.
     ``company_profile()`` returns the form's contents as plain values.
 
     Unlike the account and contact dialogs this one does not persist its
-    geometry: it is shown while creating a document, before the new
-    document's database exists to persist against.
+    geometry.
     """
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        profile: CompanyProfile | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Company Information")
 
@@ -50,8 +57,16 @@ class CompanyDialog(QDialog):
         self.fy_end_edit = QDateEdit()
         self.fy_end_edit.setCalendarPopup(True)
         self.fy_end_edit.setDisplayFormat("yyyy-MM-dd")
-        today = QDate.currentDate()
-        self.fy_end_edit.setDate(QDate(today.year(), 12, 31))
+        if profile is not None:
+            # Editing an existing profile: pre-fill the form with it.
+            self.name_edit.setText(profile.name)
+            fy = profile.fiscal_year_end
+            self.fy_end_edit.setDate(QDate(fy.year, fy.month, fy.day))
+        else:
+            # Collecting from scratch: default the fiscal year-end to the
+            # end of the current calendar year.
+            today = QDate.currentDate()
+            self.fy_end_edit.setDate(QDate(today.year(), 12, 31))
 
         # Make the fields roomy and let them grow with the dialog, as the
         # other dialogs do.

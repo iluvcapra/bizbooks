@@ -17,6 +17,7 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.types import (
+    AccountClass,
     AccountSide,
     Amount,
     ContactKind,
@@ -32,13 +33,16 @@ class AccountData(NamedTuple):
     ``parent_id`` is None for a top-level account. The name doubles as a
     colon-delimited path segment in the tree's sort key, so it may hold
     no colon (the schema rejects one). ``locked`` marks the account as
-    closed to new transactions.
+    closed to new transactions. ``account_class`` is the reporting
+    classification of a top-level account; it is None for every other
+    account (see ``_validate_account_class``).
     """
 
     name: str
     side: AccountSide
     parent_id: int | None = None
     locked: bool = False
+    account_class: AccountClass | None = None
 
 
 # The refusal the booking paths raise for a locked account: new
@@ -58,6 +62,23 @@ def _clean_account_name(name: str) -> str:
     return cleaned
 
 
+def _validate_account_class(
+    parent_id: int | None, account_class: AccountClass | None
+) -> None:
+    """Reject an account_class that doesn't match the account's position.
+
+    A top-level account (no parent) must carry a classification: it
+    governs its whole branch, so reports route the branch by it. A
+    non-root account must not carry one — the root's classification
+    already governs it.
+    """
+    if parent_id is None:
+        if account_class is None:
+            raise ValueError("A top-level account must have an account class")
+    elif account_class is not None:
+        raise ValueError("Only top-level accounts can have an account class")
+
+
 def create_account(data: AccountData) -> int:
     """Persist a new account and return its id.
 
@@ -65,6 +86,7 @@ def create_account(data: AccountData) -> int:
     *data.parent_id* names an unknown account.
     """
     name = _clean_account_name(data.name)
+    _validate_account_class(data.parent_id, data.account_class)
     with session_scope() as session:
         parent = None
         if data.parent_id is not None:
@@ -72,7 +94,11 @@ def create_account(data: AccountData) -> int:
             if parent is None:
                 raise ValueError(f"Account {data.parent_id!r} was not found")
         account = Account(
-            name=name, side=data.side, parent=parent, locked=data.locked
+            name=name,
+            side=data.side,
+            parent=parent,
+            locked=data.locked,
+            account_class=data.account_class,
         )
         session.add(account)
         # Assign the id before the scope commits, so it can be returned.
@@ -108,6 +134,7 @@ def update_account(account_id: int, data: AccountData) -> None:
     subtree).
     """
     name = _clean_account_name(data.name)
+    _validate_account_class(data.parent_id, data.account_class)
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
@@ -127,6 +154,7 @@ def update_account(account_id: int, data: AccountData) -> None:
         account.side = data.side
         account.parent = parent
         account.locked = data.locked
+        account.account_class = data.account_class
 
 
 def delete_account(account_id: int) -> None:

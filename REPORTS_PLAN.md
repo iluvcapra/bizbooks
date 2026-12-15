@@ -298,15 +298,15 @@ Fields:
 - [x] Remove the "Retained Earnings" account from the sample accounts.
 - [x] Define the data contract (JSON shape) for the first report type.
 - [x] `report_templates` table + seeding of built-in templates.
-- [ ] Add the `account_class` column to the `accounts` schema.
-- [ ] Validate `account_class` in `AccountData`/`create_account`/
+- [x] Add the `account_class` column to the `accounts` schema.
+- [x] Validate `account_class` in `AccountData`/`create_account`/
       `update_account` (root accounts only; required).
-- [ ] Reorganize the sample chart (`SAMPLE_ACCOUNTS`) so seeded
+- [x] Reorganize the sample chart (`SAMPLE_ACCOUNTS`) so seeded
       documents start consistent. Present root accounts may need to be
       reclassified, and the seeding and account-prefill paths must carry the
       new field.
-- [ ] Settings dialog: control of company name and FY end.
-- [ ] Account dialog: account class control for root accounts.
+- [x] Settings dialog: control of company name and FY end.
+- [x] Account dialog: account class control for root accounts.
 - [ ] Data-collection functions for the first report type.
 - [ ] Render pipeline: template + data → PDF bytes, with error reporting for
       invalid Typst source.

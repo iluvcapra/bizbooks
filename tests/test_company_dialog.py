@@ -6,6 +6,7 @@ from datetime import date
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton
 
+from app.core.reports.profile import CompanyProfile
 from app.windows.company_dialog import CompanyDialog, prompt_for_company_profile
 
 
@@ -55,6 +56,20 @@ def test_company_dialog_default_fiscal_year_end(qtbot):
 
     today = QDate.currentDate()
     assert dialog.fy_end_edit.date() == QDate(today.year(), 12, 31)
+
+
+def test_company_dialog_prefills_from_profile(qtbot):
+    """A profile pre-fills the form — the settings-dialog use."""
+    dialog = CompanyDialog(
+        profile=CompanyProfile(name="Acme Co", fiscal_year_end=date(2025, 6, 30))
+    )
+    qtbot.addWidget(dialog)
+
+    assert dialog.name_edit.text() == "Acme Co"
+    assert dialog.fy_end_edit.date() == QDate(2025, 6, 30)
+    assert dialog.company_profile() == CompanyProfile(
+        name="Acme Co", fiscal_year_end=date(2025, 6, 30)
+    )
 
 
 # --- The prompt helper ---

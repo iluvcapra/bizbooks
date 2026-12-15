@@ -4,44 +4,43 @@ from datetime import date
 from decimal import Decimal
 
 from app.core.schema import Account, Entry
-from app.core.types import AccountSide
+from app.core.types import AccountClass, AccountSide
 
 # Placeholder chart of accounts; replace with real data when wiring up
-# the app. Contra accounts (e.g., Accumulated Depreciation) intentionally
-# carry a side different from their parent's. Accounts carry no entries
-# yet, so their balances compute to zero.
+# the app. Each root carries the reporting classification (AccountClass)
+# that governs its whole branch, so the roots are the specific classes
+# reports route by — there is no broad "Assets"/"Liabilities" wrapper
+# above them. Contra accounts (e.g., Accumulated Depreciation)
+# intentionally carry a side different from their parent's. Accounts carry
+# no entries yet, so their balances compute to zero.
 SAMPLE_ACCOUNTS: list[Account] = [
-    Account(name="Assets", side=AccountSide.DEBIT, children=[
-        Account(name="Current Assets", side=AccountSide.DEBIT, children=[
-            Account(name="Cash", side=AccountSide.DEBIT),
-            Account(name="Accounts Receivable", side=AccountSide.DEBIT),
-            Account(name="Inventory", side=AccountSide.DEBIT),
-        ]),
-        Account(name="Fixed Assets", side=AccountSide.DEBIT, children=[
-            Account(name="Equipment", side=AccountSide.DEBIT),
-            Account(name="Buildings", side=AccountSide.DEBIT),
-            Account(name="Accumulated Depreciation", side=AccountSide.CREDIT),
-        ]),
+    Account(name="Current Assets", side=AccountSide.DEBIT, account_class=AccountClass.CURRENT_ASSET, children=[
+        Account(name="Cash", side=AccountSide.DEBIT),
+        Account(name="Accounts Receivable", side=AccountSide.DEBIT),
+        Account(name="Inventory", side=AccountSide.DEBIT),
     ]),
-    Account(name="Liabilities", side=AccountSide.CREDIT, children=[
-        Account(name="Current Liabilities", side=AccountSide.CREDIT, children=[
-            Account(name="Accounts Payable", side=AccountSide.CREDIT),
-            Account(name="Wages Payable", side=AccountSide.CREDIT),
-        ]),
-        Account(name="Long-term Liabilities", side=AccountSide.CREDIT, children=[
-            Account(name="Mortgage Payable", side=AccountSide.CREDIT),
-        ]),
+    Account(name="Fixed Assets", side=AccountSide.DEBIT, account_class=AccountClass.FIXED_ASSET, children=[
+        Account(name="Equipment", side=AccountSide.DEBIT),
+        Account(name="Buildings", side=AccountSide.DEBIT),
+        Account(name="Accumulated Depreciation", side=AccountSide.CREDIT),
     ]),
-    Account(name="Equity", side=AccountSide.CREDIT, children=[
+    Account(name="Current Liabilities", side=AccountSide.CREDIT, account_class=AccountClass.CURRENT_LIABILITY, children=[
+        Account(name="Accounts Payable", side=AccountSide.CREDIT),
+        Account(name="Wages Payable", side=AccountSide.CREDIT),
+    ]),
+    Account(name="Long-term Liabilities", side=AccountSide.CREDIT, account_class=AccountClass.LONG_TERM_LIABILITY, children=[
+        Account(name="Mortgage Payable", side=AccountSide.CREDIT),
+    ]),
+    Account(name="Equity", side=AccountSide.CREDIT, account_class=AccountClass.EQUITY, children=[
         Account(name="Contributed Capital", side=AccountSide.CREDIT),
         Account(name="Owner's Drawings", side=AccountSide.DEBIT),
     ]),
-    Account(name="Revenue", side=AccountSide.CREDIT, children=[
+    Account(name="Revenue", side=AccountSide.CREDIT, account_class=AccountClass.OPERATING, children=[
         Account(name="Sales Revenue", side=AccountSide.CREDIT),
         Account(name="Service Revenue", side=AccountSide.CREDIT),
         Account(name="Sales Returns", side=AccountSide.DEBIT),
     ]),
-    Account(name="Expenses", side=AccountSide.DEBIT, children=[
+    Account(name="Expenses", side=AccountSide.DEBIT, account_class=AccountClass.OPERATING, children=[
         Account(name="Salaries Expense", side=AccountSide.DEBIT),
         Account(name="Rent Expense", side=AccountSide.DEBIT),
         Account(name="Utilities Expense", side=AccountSide.DEBIT),

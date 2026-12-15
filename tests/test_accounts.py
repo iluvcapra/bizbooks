@@ -22,7 +22,7 @@ from app.core.mutate import (
     update_account,
 )
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import AccountSide
+from app.core.types import AccountClass, AccountSide
 
 
 def test_account_name_with_colon_is_rejected(tmp_path):
@@ -60,7 +60,11 @@ def test_fetch_account_rows_orders_by_name_path(tmp_path):
 def test_create_account_returns_id_and_persists(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Petty Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     rows = fetch_account_rows()
     assert [(row.id, row.name) for row in rows] == [(account_id, "Petty Cash")]
@@ -68,7 +72,13 @@ def test_create_account_returns_id_and_persists(tmp_path):
 
 def test_create_account_under_parent(tmp_path):
     initialize(tmp_path / "test.books")
-    parent_id = create_account(AccountData(name="Assets", side=AccountSide.DEBIT))
+    parent_id = create_account(
+        AccountData(
+            name="Assets",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
     create_account(
         AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=parent_id)
     )
@@ -102,14 +112,23 @@ def test_create_account_unknown_parent_is_rejected(tmp_path):
 def test_locked_flag_round_trips(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Closed Account", side=AccountSide.DEBIT, locked=True)
+        AccountData(
+            name="Closed Account",
+            side=AccountSide.DEBIT,
+            locked=True,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     fetched = fetch_account(account_id)
     assert fetched is not None
     assert fetched.locked is True
     # Unlocked accounts stay unlocked by default.
     other_id = create_account(
-        AccountData(name="Open Account", side=AccountSide.DEBIT)
+        AccountData(
+            name="Open Account",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     assert fetch_account(other_id).locked is False  # type: ignore[union-attr]
 
@@ -120,11 +139,19 @@ def test_locked_flag_round_trips(tmp_path):
 def test_update_account_rewrites_fields(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     update_account(
         account_id,
-        AccountData(name="Cash on Hand", side=AccountSide.CREDIT),
+        AccountData(
+            name="Cash on Hand",
+            side=AccountSide.CREDIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        ),
     )
     rows = fetch_account_rows()
     assert [(row.name, row.side) for row in rows] == [
@@ -135,17 +162,31 @@ def test_update_account_rewrites_fields(tmp_path):
 def test_update_account_sets_locked(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     update_account(
         account_id,
-        AccountData(name="Cash", side=AccountSide.DEBIT, locked=True),
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            locked=True,
+            account_class=AccountClass.CURRENT_ASSET,
+        ),
     )
     assert fetch_account(account_id).locked is True  # type: ignore[union-attr]
     # Unchecking the flag reopens the account.
     update_account(
         account_id,
-        AccountData(name="Cash", side=AccountSide.DEBIT, locked=False),
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            locked=False,
+            account_class=AccountClass.CURRENT_ASSET,
+        ),
     )
     assert fetch_account(account_id).locked is False  # type: ignore[union-attr]
 
@@ -153,9 +194,20 @@ def test_update_account_sets_locked(tmp_path):
 def test_update_account_reparents(tmp_path):
     initialize(tmp_path / "test.books")
     assets_id = create_account(
-        AccountData(name="Assets", side=AccountSide.DEBIT)
+        AccountData(
+            name="Assets",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
-    cash_id = create_account(AccountData(name="Cash", side=AccountSide.DEBIT))
+    cash_id = create_account(
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
+    # Reparenting makes Cash a non-root, so its class is cleared.
     update_account(
         cash_id,
         AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=assets_id),
@@ -169,7 +221,13 @@ def test_update_account_reparents(tmp_path):
 
 def test_update_account_cannot_move_under_its_own_subtree(tmp_path):
     initialize(tmp_path / "test.books")
-    parent_id = create_account(AccountData(name="Assets", side=AccountSide.DEBIT))
+    parent_id = create_account(
+        AccountData(
+            name="Assets",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
     child_id = create_account(
         AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=parent_id)
     )
@@ -190,7 +248,14 @@ def test_update_account_cannot_move_under_its_own_subtree(tmp_path):
 def test_update_account_unknown_id_is_rejected(tmp_path):
     initialize(tmp_path / "test.books")
     with pytest.raises(ValueError):
-        update_account(999, AccountData(name="Cash", side=AccountSide.DEBIT))
+        update_account(
+            999,
+            AccountData(
+                name="Cash",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.CURRENT_ASSET,
+            ),
+        )
 
 
 # --- Account deletion ---
@@ -199,7 +264,11 @@ def test_update_account_unknown_id_is_rejected(tmp_path):
 def test_delete_unused_account(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Petty Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     delete_account(account_id)
     assert fetch_account_rows() == []
@@ -207,7 +276,13 @@ def test_delete_unused_account(tmp_path):
 
 def test_delete_account_with_children_is_rejected(tmp_path):
     initialize(tmp_path / "test.books")
-    parent_id = create_account(AccountData(name="Assets", side=AccountSide.DEBIT))
+    parent_id = create_account(
+        AccountData(
+            name="Assets",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
     create_account(
         AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=parent_id)
     )
@@ -275,9 +350,20 @@ def test_fetch_deletable_account_ids(tmp_path):
 def test_fetch_locked_account_ids(tmp_path):
     initialize(tmp_path / "test.books")
     locked_id = create_account(
-        AccountData(name="Closed", side=AccountSide.DEBIT, locked=True)
+        AccountData(
+            name="Closed",
+            side=AccountSide.DEBIT,
+            locked=True,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
-    create_account(AccountData(name="Open", side=AccountSide.DEBIT))
+    create_account(
+        AccountData(
+            name="Open",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
     assert fetch_locked_account_ids() == {locked_id}
 
 
@@ -287,7 +373,11 @@ def test_fetch_locked_account_ids(tmp_path):
 def test_set_account_bank_ids_and_lookup(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     set_account_bank_ids(account_id, "021000021", "******7890")
 
@@ -302,7 +392,11 @@ def test_set_account_bank_ids_and_lookup(tmp_path):
 def test_bank_id_lookup_without_identifiers_finds_nothing(tmp_path):
     initialize(tmp_path / "test.books")
     account_id = create_account(
-        AccountData(name="Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     set_account_bank_ids(account_id, "021000021", "******7890")
     # A file carrying no identifiers matches no account.

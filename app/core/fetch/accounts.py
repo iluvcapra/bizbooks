@@ -103,6 +103,7 @@ def fetch_account(account_id: int) -> AccountData | None:
             side=account.side,
             parent_id=account.parent_id,
             locked=account.locked,
+            account_class=account.account_class,
         )
 
 

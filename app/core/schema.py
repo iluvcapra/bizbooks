@@ -28,6 +28,7 @@ from sqlalchemy.orm import (
 
 from app.core.types import (
     CONFIRMED_STATUSES,
+    AccountClass,
     AccountSide,
     Amount,
     Cents,
@@ -71,6 +72,14 @@ class Account(Base):
     name: Mapped[str] = mapped_column(String(255))
 
     side: Mapped[AccountSide] = mapped_column(SAEnum(AccountSide, name="account_side"))
+
+    # The reporting classification of a root account. Non-root accounts
+    # never carry it — the root's classification governs its whole branch
+    # — so the column is nullable; validation in app.core.mutate requires
+    # every root to carry one.
+    account_class: Mapped[AccountClass | None] = mapped_column(
+        SAEnum(AccountClass, name="account_class")
+    )
     
     # A locked account refuses new transactions: the booking paths in
     # app.core.mutate and the importers reject anything landing on it,

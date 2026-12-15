@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QFont
 from PySide6.QtWidgets import (
+    QDialog,
     QFileDialog,
     QListWidget,
     QListWidgetItem,
@@ -23,7 +24,7 @@ from app.core.fetch import (
     fetch_pending_review_count,
     fetch_unbalanced_transaction_count,
 )
-from app.core.reports.profile import set_company_profile
+from app.core.reports.profile import get_company_profile, set_company_profile
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
@@ -35,7 +36,7 @@ from app.views.source_item import (
     SourceItem,
 )
 from app.windows import APP_NAME, DOCUMENT_EXTENSION
-from app.windows.company_dialog import prompt_for_company_profile
+from app.windows.company_dialog import CompanyDialog, prompt_for_company_profile
 from app.windows.ui_state import UiStateMixin
 
 # Documents are SQLite databases stored with this extension.
@@ -114,6 +115,15 @@ class MainWindow(UiStateMixin, QMainWindow):
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
 
+        settings_menu = menubar.addMenu("&Settings")
+
+        company_action = QAction("&Company...", self)
+        company_action.triggered.connect(self._on_edit_company_profile)
+        settings_menu.addAction(company_action)
+        # The profile lives in the document's settings, so the action is
+        # only enabled while a document is open (see _set_document).
+        self._company_action = company_action
+
         help_menu = menubar.addMenu("&Help")
 
         about_action = QAction("&About", self)
@@ -127,6 +137,18 @@ class MainWindow(UiStateMixin, QMainWindow):
         path = prompt_for_database(self)
         if path:
             self.open_document(path)
+
+    def _on_edit_company_profile(self) -> None:
+        """Open the company profile settings dialog and save the result.
+
+        The dialog is pre-filled with the document's current profile;
+        accepting writes the edited values back to its settings.
+        """
+        current = get_company_profile()
+        dialog = CompanyDialog(self, profile=current)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            profile = dialog.company_profile()
+            set_company_profile(profile.name, profile.fiscal_year_end)
 
     def create_new_document(self) -> bool:
         """Create a new document and make it the active one.
@@ -202,6 +224,9 @@ class MainWindow(UiStateMixin, QMainWindow):
             self.setWindowTitle(APP_NAME)
         else:
             self.setWindowTitle(f"{Path(path).name} — {APP_NAME}")
+        # The company profile lives in the document's settings, so the
+        # Settings action is only available while a document is open.
+        self._company_action.setEnabled(path is not None)
 
     def _build_central_widget(self) -> None:
         splitter = QSplitter(Qt.Orientation.Horizontal)
