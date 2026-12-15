@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from bs4 import XMLParsedAsHTMLWarning
 from sqlalchemy import select
 
 from app.core.database import Database
@@ -115,6 +116,30 @@ def test_credit_card_file_parses_identically():
     # The credit-card file wraps the same transactions in a
     # CREDITCARDMSGSRSV1 message set; parsing is wrapper-agnostic.
     assert parse_qfx(CARD_QFX) == parse_qfx(BANK_QFX)
+
+
+def test_parse_qfx_does_not_warn_on_an_xml_declaration(tmp_path, recwarn):
+    """A QFX carrying an <?xml?> declaration parses without the bs4 warning.
+
+    Bank-issued QFX files often begin with an XML declaration, and bs4
+    warns (XMLParsedAsHTMLWarning) when HTML-parsed markup looks like
+    XML — but OFX is deliberately SGML, so qfx.py suppresses that warning
+    for the parse. This guards the suppression against being dropped.
+    """
+    path = tmp_path / "declared.qfx"
+    path.write_text(
+        '<?xml version="1.0"?>\n'
+        "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS>"
+        "<STMTTRN><DTPOSTED>20250102<TRNAMT>10.00</TRNAMT></STMTTRN>"
+        "</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
+        encoding="utf-8",
+    )
+
+    transactions = parse_qfx(path)
+
+    # The line still parses, and the XML-declaration warning is silenced.
+    assert len(transactions) == 1
+    assert XMLParsedAsHTMLWarning not in [w.category for w in recwarn]
 
 
 # --- Integration test: import_qfx (needs a database) ---

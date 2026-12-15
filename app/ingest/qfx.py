@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import warnings
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
 from bs4.element import NavigableString
 from sqlalchemy import select
 
@@ -58,6 +59,24 @@ def _field_text(tag: Tag | None) -> str | None:
     return text or None
 
 
+def _parse_ofx(text: str) -> BeautifulSoup:
+    """Parse OFX markup with the lenient HTML parser.
+
+    OFX is SGML-based and deliberately not well-formed XML — value tags
+    are often left unclosed, relying on the next tag to close them — so
+    the tolerant html.parser is the right tool and a real XML parser
+    would reject the markup. BeautifulSoup nonetheless warns
+    (XMLParsedAsHTMLWarning) when a document carrying an ``<?xml?>``
+    declaration is parsed as HTML and its root isn't ``<html>`` — exactly
+    the QFX situation, and harmless here. The warning is suppressed for
+    this parse only, not globally, so a genuine XML-as-HTML mistake
+    elsewhere still surfaces.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", XMLParsedAsHTMLWarning)
+        return BeautifulSoup(text, "html.parser")
+
+
 def parse_qfx_account_ids(path: str | Path) -> QfxAccountIds:
     """Extract the BANKID and ACCTID from a QFX file.
 
@@ -66,7 +85,7 @@ def parse_qfx_account_ids(path: str | Path) -> QfxAccountIds:
     be absent from the file, and then comes back None.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
-    soup = BeautifulSoup(text, "html.parser")
+    soup = _parse_ofx(text)
     return QfxAccountIds(
         bank_id=_field_text(soup.find("bankid")),
         acct_id=_field_text(soup.find("acctid")),
@@ -88,7 +107,7 @@ def parse_qfx(path: str | Path) -> list[QfxTransaction]:
     A CHECKNUM, when present, is captured as the transaction's reference.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
-    soup = BeautifulSoup(text, "html.parser")
+    soup = _parse_ofx(text)
     transactions: list[QfxTransaction] = []
     for stmttrn in soup.find_all("stmttrn"):
         posted = _field_text(stmttrn.find("dtposted"))
