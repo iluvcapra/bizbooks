@@ -78,7 +78,8 @@ Relevant facts about the existing codebase:
 - A new module (e.g. `app/core/reports/`) owns:
   - **Data collection**: pure functions that turn a `Session` into the
     structured data a report needs (balances, income-statement lines, etc.),
-    reusing `app/core/fetch` where possible.
+    reusing `app/core/fetch` where possible. As-of-date and date-range
+    balances are new queries — the existing `Account.balance` is all-time.
   - **Rendering**: serialize the data to JSON, hand it to the template, and
     compile the result to PDF bytes.
 - **How the template receives data**: the app prepends a generated
@@ -90,7 +91,14 @@ Relevant facts about the existing codebase:
   in the application layer and computations in typst compilation only as a last
   resort.
 - All money and non-JSON types must be formatted to strings before being
-  passed to typst.
+  passed to typst. Because amounts arrive as preformatted strings, templates
+  cannot perform arithmetic on them: every subtotal, total, and percentage must
+  be computed in the application layer and included in the JSON payload.
+  Templates format and lay out; they do not calculate.
+- **Fonts**: the render pipeline must not rely on system fonts — the default
+  compile fails in environments where system-font scanning fails. Use the
+  compiler's embedded fonts (or a bundled font) so reports render consistently
+  across machines.
 - Factory report templates should include introductory comments to help a user
   create their own reports and guide them as to the shape of the JSON the report
   will accept.
@@ -170,7 +178,8 @@ retained-earnings/net-income boundary depends on the fiscal year-end date.
     database.
   - **Generate**: pick a template, choose parameters (e.g. date range),
     compile, and view the PDF.
-  - **Reset**: reset the template to the factory-provided option.
+  - **Reset**: restore the template's factory source (from the app's built-in
+    templates) while keeping its current name.
 - PDF viewing: QtPdf (`QPdfDocument`/`QPdfView`, available in PySide6 ≥ 6.4)
   for an in-app preview, plus "Save as…" to write the PDF to disk and "Open
   in..." to open in the host OS's PDF preview app.
@@ -187,6 +196,8 @@ retained-earnings/net-income boundary depends on the fiscal year-end date.
     computed from all income prior to the last fiscal year-end, and net income
     is all income after that point. These are reported as separate line-items in
     Equity.
+  - The statement reflects the data as-is: if the books contain unbalanced
+    transactions it may not balance (see Open questions).
 - General ledger listing analogous to the Ledger detail view.
 
 Each report type is properly understood as a particular JSON shape which is
@@ -197,14 +208,26 @@ JSON and format it.
 Balance sheets and trial balance reports must accept an as-of date; Income statements
 and general ledger must accept a date range.
 
-Reports templates are identified by a default, or user-given name.
+Report templates are identified by name — built-in templates carry default
+names; user-created templates are named by the user.
+
+For any report, the user should be given an option to filter-out unbalanced transactions in the report generation UI.
+
+
+## Open questions
+
+- **Balance-sheet equity details**: how are distributions/drawings (e.g. an
+  Owner's Drawings account) presented? And what if a book already carries its
+  own retained earnings account — the derived retained-earnings line would
+  double-count it?
 
 
 ## Implementation steps
 
 - [ ] Establish common elements to all reports, such as company name and fiscal
-      year-end using the `settings` mechanism. These must have valid values before a
-      database is created, as part of the New Document step. A new creation wizard needs to be developed that obtains a company name an FY end from the user.
+      year-end using the `settings` mechanism. A new creation wizard obtains a
+      company name and FY end from the user as part of the New Document step and
+      writes them to the new document's settings.
 - [ ] Remove the "Retained Earnings" account from the sample accounts.
 - [ ] Define the data contract (JSON shape) for the first report type.
 - [ ] `report_templates` table + seeding of built-in templates.
@@ -213,7 +236,8 @@ Reports templates are identified by a default, or user-given name.
       `update_account` (root accounts only; required).
 - [ ] Reorganize the sample chart (`SAMPLE_ACCOUNTS`) so seeded
       documents start consistent. Present root accounts may need to be
-      reclassified.
+      reclassified, and the seeding and account-prefill paths must carry the
+      new field.
 - [ ] Settings dialog: control of company name and FY end.
 - [ ] Account dialog: account class control for root accounts.
 - [ ] Data-collection functions for the first report type.
