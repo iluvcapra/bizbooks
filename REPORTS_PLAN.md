@@ -297,7 +297,7 @@ Fields:
       writes them to the new document's settings.
 - [x] Remove the "Retained Earnings" account from the sample accounts.
 - [x] Define the data contract (JSON shape) for the first report type.
-- [ ] `report_templates` table + seeding of built-in templates.
+- [x] `report_templates` table + seeding of built-in templates.
 - [ ] Add the `account_class` column to the `accounts` schema.
 - [ ] Validate `account_class` in `AccountData`/`create_account`/
       `update_account` (root accounts only; required).

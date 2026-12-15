@@ -8,7 +8,8 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.schema import Account, Base, Entry, Transaction
+from app.core.reports.templates import BUILT_IN_TEMPLATES
+from app.core.schema import Account, Base, Entry, ReportTemplate, Transaction
 
 
 def has_accounts(session: Session) -> bool:
@@ -52,6 +53,23 @@ def seed_entries(
             account.entries.append(entry)
 
 
+def has_report_templates(session: Session) -> bool:
+    """True if the report_templates table holds at least one row."""
+    return bool(
+        session.scalar(select(func.count()).select_from(ReportTemplate))
+    )
+
+
+def seed_report_templates(session: Session) -> None:
+    """Persist the app's built-in report templates into the document."""
+    for template in BUILT_IN_TEMPLATES:
+        session.add(
+            ReportTemplate(
+                name=template.name, source=template.source, built_in=True
+            )
+        )
+
+
 class Database:
     """An open SQLite database: its engine, session factory, and schema.
 
@@ -80,13 +98,19 @@ class Database:
         Base.metadata.create_all(engine)
         session_factory = sessionmaker(bind=engine, expire_on_commit=False)
         db = cls(engine, session_factory)
-        if seed_roots is not None or entries is not None:
-            with db.session_scope() as session:
-                if not has_accounts(session):
-                    if seed_roots is not None:
-                        seed_accounts(session, seed_roots)
-                    if entries is not None:
-                        seed_entries(session, entries)
+        with db.session_scope() as session:
+            if (
+                (seed_roots is not None or entries is not None)
+                and not has_accounts(session)
+            ):
+                if seed_roots is not None:
+                    seed_accounts(session, seed_roots)
+                if entries is not None:
+                    seed_entries(session, entries)
+            # Built-in report templates are seeded into every document on
+            # first open, mirroring how the sample chart seeds new ones.
+            if not has_report_templates(session):
+                seed_report_templates(session)
         return db
 
     @contextmanager
