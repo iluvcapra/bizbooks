@@ -214,14 +214,6 @@ names; user-created templates are named by the user.
 For any report, the user should be given an option to filter-out unbalanced transactions in the report generation UI.
 
 
-## Open questions
-
-- **Balance-sheet equity details**: how are distributions/drawings (e.g. an
-  Owner's Drawings account) presented? And what if a book already carries its
-  own retained earnings account — the derived retained-earnings line would
-  double-count it?
-
-
 ## Implementation steps
 
 - [ ] Establish common elements to all reports, such as company name and fiscal
