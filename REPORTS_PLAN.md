@@ -18,14 +18,14 @@ reports.
   the database.
 - Ship sensible built-in templates that users can edit or replace.
 - Reports render real data: accounts, entries, transactions, dates.
-- Root accounts are identified as balance sheet (assets, liabilities, equity)
-  or flow (revenue, expenses) accounts, so reports route them to the right
-  statement.
-- Flow roots can be classified as operating (EBITDA) or non-operating
+- Root accounts are identified as position accounts (balance sheet: assets,
+  liabilities, equity) or performance accounts (income statement: revenue,
+  expenses), so reports route them to the right statement.
+- Performance roots can be classified as operating (EBITDA) or non-recurring
   (post-EBITDA), so the income statement can split them accordingly.
-- Balance sheet roots are further classified by term — assets are current or
-  fixed, liabilities are current or long-term — so the balance sheet can
-  present current and non-current sections.
+- Position roots are further classified by term — assets are current or fixed,
+  liabilities are current or long-term — so the balance sheet can present
+  current and non-current sections.
 
 ## Non-goals
 
@@ -109,16 +109,19 @@ Roots must be classified according to necessary reporting categories, and a
 failure to do this is a database inconsistency.
 
 - **Statement role** (`statement_role`): identifies whether a root represents
-  balance sheet accounts (assets, liabilities, equity) or flows (revenue,
-  expenses). Enum `BALANCE_SHEET` / `FLOW`; every root carries one. Reports
-  use it to route a root's subtotal to the right statement.
+  position accounts (balance sheet: assets, liabilities, equity) or
+  performance accounts (income statement: revenue, expenses). Enum `POSITION`
+  / `PERFORMANCE` — named for what each statement shows, financial position
+  vs. financial performance. Every root carries one; reports use it to route
+  a root's subtotal to the right statement.
 - **Sub-classification** (`operating_class`): a further classification within
-  the statement role, carried by every root. Flow roots split into
-  **operating** (EBITDA) and **non-operating** (post-EBITDA). Balance sheet
-  roots split by term: assets are **current** or **fixed**, liabilities are
+  the statement role, carried by every root. Performance roots split into
+  `OPERATING` (EBITDA) and `NON_RECURRING` (post-EBITDA) — the
+  non-operating items. Position roots split by term: assets are **current**
+  or **fixed**, liabilities are
   **current** or **long-term**; equity has no term split. The exact enum shape
-  is an open question below — balance sheet roots must also be distinguishable
-  as assets, liabilities, or equity, which `statement_role` alone does not
+  is an open question below — position roots must also be distinguishable as
+  assets, liabilities, or equity, which `statement_role` alone does not
   capture.
 - **Schema**: both are enum columns on `accounts`, with the enums defined in
   `app/core/types.py` alongside `AccountSide`. They are nullable at the DB
@@ -133,15 +136,15 @@ failure to do this is a database inconsistency.
 - **UI** (`app/windows/account_dialog.py`): the dialog shows the statement
   role control while the parent picker is "(Top level)", and an operating
   class control whose options depend on the chosen role (operating /
-  non-operating for flows, the balance sheet term classes otherwise); choosing
-  a parent hides and clears both, and switching the role resets the operating
-  class. A top-level account cannot be saved without a statement role and a
-  matching operating class.
-- **Reports**: the balance sheet collects BALANCE_SHEET roots and groups them
-  by operating class into current and non-current sections (assets and
-  liabilities); the income statement collects FLOW roots and groups them by
-  operating class into an operating (EBITDA) section and a non-operating
-  (post-EBITDA) section.
+  non-recurring for performance roots, the term classes for position roots);
+  choosing a parent hides and clears both, and switching the role resets the
+  operating class. A top-level account cannot be saved without a statement
+  role and a matching operating class.
+- **Reports**: the balance sheet collects POSITION roots and groups them by
+  operating class into current and non-current sections (assets and
+  liabilities); the income statement collects PERFORMANCE roots and groups
+  them by operating class into an operating (EBITDA) section and a
+  non-recurring (post-EBITDA) section.
 
 ### UI
 
@@ -159,9 +162,9 @@ failure to do this is a database inconsistency.
 ### Report types
 
 - Trial balance
-- Income statement (profit & loss): flow roots, split into operating (EBITDA)
-  and non-operating (post-EBITDA) sections by operating class
-- Balance sheet: balance-sheet roots
+- Income statement (profit & loss): performance roots, split into operating
+  (EBITDA) and non-recurring (post-EBITDA) sections by operating class
+- Balance sheet: position roots
 - General ledger / transaction listing
 
 All reports must accept a date range.
@@ -202,19 +205,19 @@ Reports are identified by a default, or user-given name.
 - Validation tests: classifications rejected on non-root accounts; operating
   class rejected when it does not match the statement role; roots rejected
   when missing a required statement_role or operating_class.
-- Report tests: balance sheet collects balance-sheet roots; income statement
-  splits flow roots by operating class.
+- Report tests: balance sheet collects position roots; income statement
+  splits performance roots by operating class.
 - pytest-qt smoke tests for the Reports view (headless, like the rest).
 
 ## Open questions
 
-1. **Balance sheet sub-classification modeling**: `statement_role` only says
-   BALANCE_SHEET vs. FLOW, so balance sheet roots are not yet distinguishable
+1. **Position sub-classification modeling**: `statement_role` only says
+   POSITION vs. PERFORMANCE, so position roots are not yet distinguishable
    as assets, liabilities, or equity — and the balance sheet needs that split,
    plus current vs. non-current for assets and liabilities (equity has no term
    split). How should this be modeled? Options: (a) one sub-classification
    enum encoding the full category (e.g. `CURRENT_ASSET`, `FIXED_ASSET`,
    `CURRENT_LIABILITY`, `LONG_TERM_LIABILITY`, `EQUITY`), or (b) a separate
    asset/liability/equity type plus a current/non-current term. Relatedly,
-   should `operating_class` be renamed, since it now covers balance sheet
+   should `operating_class` be renamed, since it now covers position
    accounts too?
