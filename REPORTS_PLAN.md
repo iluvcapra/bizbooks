@@ -113,7 +113,7 @@ failure to do this is a database inconsistency.
   performance accounts (income statement: revenue, expenses). Enum `POSITION`
   / `PERFORMANCE` — named for what each statement shows, financial position
   vs. financial performance. Every root carries one; reports use it to route
-  a root's subtotal to the right statement.
+  a root's subtotal to the right statement. Equity is a 'POSITION' role.
 - **Sub-classification** (`operating_class`): a further classification within
   the statement role, carried by every root. Performance roots split into
   `OPERATING` (EBITDA) and `NON_RECURRING` (post-EBITDA) — the
@@ -208,16 +208,3 @@ Reports are identified by a default, or user-given name.
 - Report tests: balance sheet collects position roots; income statement
   splits performance roots by operating class.
 - pytest-qt smoke tests for the Reports view (headless, like the rest).
-
-## Open questions
-
-1. **Position sub-classification modeling**: `statement_role` only says
-   POSITION vs. PERFORMANCE, so position roots are not yet distinguishable
-   as assets, liabilities, or equity — and the balance sheet needs that split,
-   plus current vs. non-current for assets and liabilities (equity has no term
-   split). How should this be modeled? Options: (a) one sub-classification
-   enum encoding the full category (e.g. `CURRENT_ASSET`, `FIXED_ASSET`,
-   `CURRENT_LIABILITY`, `LONG_TERM_LIABILITY`, `EQUITY`), or (b) a separate
-   asset/liability/equity type plus a current/non-current term. Relatedly,
-   should `operating_class` be renamed, since it now covers position
-   accounts too?
