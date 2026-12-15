@@ -14,8 +14,8 @@ reports.
 ## Goals
 
 - Generate printable reports (PDF) from the data in the database.
-- Templates are stored in the database and editable in-app, and persist with
-  the database.
+- Templates are stored in the database and editable in-app, and persist
+  with the database.
 - Ship sensible built-in templates that users can edit or replace.
 - Reports render real data: accounts, entries, transactions, dates.
 - Every root account carries a single reporting classification — current
@@ -28,8 +28,12 @@ reports.
 - No printing directly to a printer; produce PDF and
   let the user print/save from a viewer or the OS.
 - No scheduled/automatic report generation.
-- Migrations. There are no databases in production and no migrations of existing
-  databases need to be performed.
+- No schema migrations or data back-fills. BizBooks only guarantees
+  documents created by the current version of the app. `create_all` on
+  open creates missing *tables* but never alters an existing table, so a
+  document created before a schema change (e.g. one lacking
+  `accounts.account_class`) will error when queried. Such documents are
+  expected to be recreated, not upgraded.
 
 ## Current state
 
@@ -84,8 +88,12 @@ Relevant facts about the existing codebase:
   access at compile time. All totals and computations are performed, to the
   greatest extent possible, in SQL on the database with necessary pre-formatting
   in the application layer and computations in typst compilation only as a last
-  resort. All money and non-JSON types must be formatted to strings before being
+  resort.
+- All money and non-JSON types must be formatted to strings before being
   passed to typst.
+- Factory report templates should include introductory comments to help a user
+  create their own reports and guide them as to the shape of the JSON the report
+  will accept.
 
 ### Database
 
@@ -95,8 +103,6 @@ Relevant facts about the existing codebase:
     `created_at` / `updated_at`.
 - Seeded on first open with the built-in templates, mirroring how
   `SAMPLE_ACCOUNTS` seeds new documents.
-- `create_all` on open means existing `.books` files pick up the table with
-  no migration work.
 
 ### Root account classification
 
@@ -110,21 +116,31 @@ Roots must be classified, and a failure to do this is a database inconsistency.
 what the account is. There is no separate "role" plus "sub-classification";
 each value is a complete category:
 
-| Value | Statement | Type | Term |
-|---|---|---|---|
-| `CURRENT_ASSET` | Balance sheet | Asset | Current |
-| `FIXED_ASSET` | Balance sheet | Asset | Non-current |
-| `CURRENT_LIABILITY` | Balance sheet | Liability | Current |
-| `LONG_TERM_LIABILITY` | Balance sheet | Liability | Non-current |
-| `EQUITY` | Balance sheet | Equity | — |
-| `OPERATING` | Income statement | — | — |
-| `NON_RECURRING` | Income statement | — | — |
+| Value                 | Statement        | Type      | Term        |
+| --------------------- | ---------------- | --------- | ----------- |
+| `CURRENT_ASSET`       | Balance sheet    | Asset     | Current     |
+| `FIXED_ASSET`         | Balance sheet    | Asset     | Non-current |
+| `CURRENT_LIABILITY`   | Balance sheet    | Liability | Current     |
+| `LONG_TERM_LIABILITY` | Balance sheet    | Liability | Non-current |
+| `EQUITY`              | Balance sheet    | Equity    | —           |
+| `OPERATING`           | Income statement | —         | —           |
+| `NON_RECURRING`       | Income statement | —         | —           |
 
 `OPERATING` and `NON_RECURRING` are the income-statement split (EBITDA vs.
 post-EBITDA); the balance-sheet values carry the asset/liability/equity type
 and the current/non-current term.
 
-Classifications are at the discretion of the user and for reporting purposes.
+Classification is purely organizational: the app never inspects account
+names or amounts to judge what belongs where. Each income-account root is either
+`OPERATING` or `NON_RECURRING` — as the user chooses, and reports render the
+buckets as given. The EBITDA vs. post-EBITDA framing describes how the built-in
+income-statement template presents the two buckets; the section headings are
+part of the editable template, so each business can relabel them. A book that
+wants interest, taxes, and depreciation shown below an EBITDA subtotal
+classifies those roots `NON_RECURRING`; a book that doesn't want that
+presentation may leave everything `OPERATING`. Net income for the balance sheet
+is the total of all income-statement roots regardless of bucket; only the
+retained-earnings/net-income boundary depends on the fiscal year-end date.
 
 - **Derived groupings**: which statement a root feeds, and its type and term,
   are not stored — a small helper maps a class to them, used for report
@@ -133,8 +149,6 @@ Classifications are at the discretion of the user and for reporting purposes.
 - **Schema**: `account_class` is an enum column on `accounts`, defined in
   `app/core/types.py` alongside `AccountSide`. It is nullable at the DB level
   only because non-root accounts never carry it; every root carries one.
-  Pre-alpha software: the column is simply added to the schema; existing
-  documents can be recreated.
 - **Validation** (`app/core/mutate.py`): `AccountData` gains the field;
   `create_account`/`update_account` reject a value on a non-root account and
   reject a root missing its `account_class`. With a single field there is no
@@ -145,8 +159,7 @@ Classifications are at the discretion of the user and for reporting purposes.
 - **Reports**: the balance sheet collects the balance-sheet classes, grouping
   assets and liabilities into current and non-current sections and equity
   separately; the income statement collects `OPERATING` and `NON_RECURRING`
-  roots and splits them into an operating (EBITDA) section and a non-recurring
-  (post-EBITDA) section.
+  roots and splits them into an operating section and a non-recurring section.
 
 ### UI
 
@@ -154,7 +167,7 @@ Classifications are at the discretion of the user and for reporting purposes.
   detail view offering:
   - A list of report templates in this document.
   - **Edit**: an in-app text editor for the Typst source, saved back to the
-    database. 
+    database.
   - **Generate**: pick a template, choose parameters (e.g. date range),
     compile, and view the PDF.
   - **Reset**: reset the template to the factory-provided option.
@@ -168,7 +181,7 @@ Classifications are at the discretion of the user and for reporting purposes.
 - Income statement (profit & loss): operating and non-recurring roots, split
   into operating (EBITDA) and non-recurring (post-EBITDA) sections
 - Balance sheet: asset, liability, and equity roots, grouped into current and
-  non-current sections. 
+  non-current sections.
   - The balance sheet will have to necessarily include Net Income and retained
     earnings from the Income statement, to balance. Retained earnings are
     computed from all income prior to the last fiscal year-end, and net income
@@ -176,16 +189,23 @@ Classifications are at the discretion of the user and for reporting purposes.
     Equity.
 - General ledger listing analogous to the Ledger detail view.
 
+Each report type is properly understood as a particular JSON shape which is
+emitted by the reporting engine. A template must accept the JSON and then the
+compiler will render it. User templates of a given report must accept the same
+JSON and format it.
+
 Balance sheets and trial balance reports must accept an as-of date; Income statements
 and general ledger must accept a date range.
 
 Reports templates are identified by a default, or user-given name.
 
+
 ## Implementation steps
 
 - [ ] Establish common elements to all reports, such as company name and fiscal
-  year-end using the `settings` mechanism. These must have valid values before a
-  database is created, as part of the New Document step.
+      year-end using the `settings` mechanism. These must have valid values before a
+      database is created, as part of the New Document step. A new creation wizard needs to be developed that obtains a company name an FY end from the user.
+- [ ] Remove the "Retained Earnings" account from the sample accounts.
 - [ ] Define the data contract (JSON shape) for the first report type.
 - [ ] `report_templates` table + seeding of built-in templates.
 - [ ] Add the `account_class` column to the `accounts` schema.
