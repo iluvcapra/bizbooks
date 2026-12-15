@@ -589,3 +589,73 @@ def test_import_badge_is_plain_when_nothing_is_parked(qtbot, initialized_db):
     row, _source = _source_row(window, ImportReviewItem)
     item = window.sources_list.item(row)
     assert item.text() == "Import"
+
+
+def test_ledger_badge_counts_unbalanced_transactions(qtbot, initialized_db):
+    """The Ledger source counts the transactions that are not balanced."""
+    cash_id = _account_id("Cash")
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        # Each single-entry transaction is unbalanced.
+        for amount in ("100.00", "250.50"):
+            session.add(
+                Transaction(
+                    date=date(2026, 1, 1),
+                    entries=[Entry(amount=Decimal(amount), account=cash)],
+                )
+            )
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, _source = _source_row(window, LedgerItem)
+    item = window.sources_list.item(row)
+    assert item.text() == "Ledger (2)"
+
+
+def test_ledger_badge_ignores_balanced_transactions(qtbot, initialized_db):
+    """A balanced transaction is not counted on the Ledger badge."""
+    cash_id = _account_id("Cash")
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        # Two legs that cancel balance out, so nothing is counted.
+        session.add(
+            Transaction(
+                date=date(2026, 1, 1),
+                entries=[
+                    Entry(amount=Decimal("100.00"), account=cash),
+                    Entry(amount=Decimal("-100.00"), account=cash),
+                ],
+            )
+        )
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, _source = _source_row(window, LedgerItem)
+    item = window.sources_list.item(row)
+    assert item.text() == "Ledger"
+
+
+def test_ledger_badge_refreshes_when_the_ledger_reloads(qtbot, initialized_db):
+    """The badge tracks the ledger: rebuilding the view refreshes it."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, _source = _source_row(window, LedgerItem)
+    # No transactions yet: the badge is plain.
+    assert window.sources_list.item(row).text() == "Ledger"
+
+    cash_id = _account_id("Cash")
+    with initialized_db.session_scope() as session:
+        cash = session.get(Account, cash_id)
+        session.add(
+            Transaction(
+                date=date(2026, 1, 1),
+                entries=[Entry(amount=Decimal("100.00"), account=cash)],
+            )
+        )
+
+    # Selecting the Ledger rebuilds it, which refreshes the badge.
+    window.sources_list.setCurrentRow(row)
+    assert window.sources_list.item(row).text() == "Ledger (1)"

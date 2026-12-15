@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 from PySide6.QtWidgets import (
@@ -65,6 +66,9 @@ class LedgerItem(SourceItem):
         # Settings from the last visit, restored when the detail view is
         # rebuilt (e.g. after switching to another source and back).
         self._saved_settings: _ViewSettings | None = None
+        # Set by the host window to refresh the source's unbalanced-
+        # transaction badge after the ledger reloads.
+        self.on_counts_changed: Callable[[], None] | None = None
 
     def detail(self) -> QWidget:
         container = QWidget()
@@ -100,6 +104,8 @@ class LedgerItem(SourceItem):
             if unbalanced_check.isChecked():
                 transactions = [t for t in transactions if not t.is_balanced]
             table.load_transactions(transactions)
+            if self.on_counts_changed is not None:
+                self.on_counts_changed()
 
         def open_transaction(transaction_id: int) -> None:
             """Open the transaction in the split dialog; reload on save."""

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.database import session_scope
 from app.core.fetch.accounts import fetch_account_full_names
@@ -207,6 +207,26 @@ def _unbalanced_transaction_ids() -> set[int]:
             session.execute(
                 select(Transaction.id).where(~Transaction.is_balanced)
             ).scalars()
+        )
+
+
+def fetch_unbalanced_transaction_count() -> int:
+    """How many transactions on the books are not balanced.
+
+    The Ledger source's badge counts these. The balance check is the
+    same one the ledger rows carry (Transaction.is_balanced), run as a
+    COUNT over the transactions alone — the same shape
+    _unbalanced_transaction_ids uses, so the auto-correlation it needs
+    stays clear of any entries join.
+    """
+    with session_scope() as session:
+        return (
+            session.scalar(
+                select(func.count())
+                .select_from(Transaction)
+                .where(~Transaction.is_balanced)
+            )
+            or 0
         )
 
 
