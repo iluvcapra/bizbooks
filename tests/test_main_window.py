@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
+from app.core.reports.profile import CompanyProfile, get_company_profile
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
@@ -240,10 +241,21 @@ def test_on_new_database_activates_document(
     monkeypatch.setattr(
         "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
     )
+    monkeypatch.setattr(
+        "app.windows.main_window.prompt_for_company_profile",
+        lambda parent=None: CompanyProfile(
+            name="Acme Co", fiscal_year_end=date(2025, 12, 31)
+        ),
+    )
     window._on_new_database()
 
     assert path.exists()
     assert window.windowTitle() == "ledger.books — BizBooks"
+    # The wizard's answers land in the new document's settings.
+    profile = get_company_profile()
+    assert profile is not None
+    assert profile.name == "Acme Co"
+    assert profile.fiscal_year_end == date(2025, 12, 31)
 
 
 def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
@@ -253,6 +265,26 @@ def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
         "app.windows.main_window.prompt_for_new_database", lambda parent=None: None
     )
     window._on_new_database()
+    assert window.windowTitle() == "BizBooks"
+
+
+def test_on_new_database_wizard_cancelled(
+    qtbot, initialized_db, tmp_path, monkeypatch
+):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    path = tmp_path / "ledger.books"
+    monkeypatch.setattr(
+        "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
+    )
+    monkeypatch.setattr(
+        "app.windows.main_window.prompt_for_company_profile", lambda parent=None: None
+    )
+    window._on_new_database()
+
+    # Cancelling the wizard abandons the whole flow: no document is created.
+    assert not path.exists()
     assert window.windowTitle() == "BizBooks"
 
 

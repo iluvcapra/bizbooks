@@ -23,6 +23,7 @@ from app.core.fetch import (
     fetch_pending_review_count,
     fetch_unbalanced_transaction_count,
 )
+from app.core.reports.profile import set_company_profile
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
@@ -34,6 +35,7 @@ from app.views.source_item import (
     SourceItem,
 )
 from app.windows import APP_NAME, DOCUMENT_EXTENSION
+from app.windows.company_dialog import prompt_for_company_profile
 from app.windows.ui_state import UiStateMixin
 
 # Documents are SQLite databases stored with this extension.
@@ -119,14 +121,33 @@ class MainWindow(UiStateMixin, QMainWindow):
         help_menu.addAction(about_action)
 
     def _on_new_database(self) -> None:
-        path = prompt_for_new_database(self)
-        if path:
-            self.open_document(path)
+        self.create_new_document()
 
     def _on_open_database(self) -> None:
         path = prompt_for_database(self)
         if path:
             self.open_document(path)
+
+    def create_new_document(self) -> bool:
+        """Create a new document and make it the active one.
+
+        Walks the new-document flow: choose a save location, fill in the
+        company profile, then create and activate the document. The
+        profile is written to the new document's settings once it exists.
+        Returns True if the document was created and activated; False if
+        the user cancelled at the save dialog or the wizard, or the
+        document could not be opened.
+        """
+        path = prompt_for_new_database(self)
+        if path is None:
+            return False
+        profile = prompt_for_company_profile(self)
+        if profile is None:
+            return False
+        if not self.open_document(path):
+            return False
+        set_company_profile(profile.name, profile.fiscal_year_end)
+        return True
 
     def open_document(self, path: str) -> bool:
         """Activate *path* as this window's document.

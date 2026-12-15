@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -13,6 +15,8 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import fetch_account_rows
 from app.core.mutate import AccountData, create_account
+from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.core.schema import Account
 from app.core.types import AccountSide
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.windows.account_dialog import AccountDialog
@@ -30,6 +34,11 @@ def _ok_button(dialog: AccountDialog) -> QPushButton:
     button = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
     assert button is not None
     return button
+
+
+def _count_tree(accounts: Sequence[Account]) -> int:
+    """Count *accounts* and every account beneath them."""
+    return sum(1 + _count_tree(account.children) for account in accounts)
 
 
 # --- The dialog ---
@@ -341,7 +350,7 @@ def test_new_account_button_cancel_creates_nothing(
     _button(detail, "New Account...").click()
 
     assert "Petty Cash" not in _names(tree)
-    assert len(fetch_account_rows()) == 28  # the sample chart, untouched
+    assert len(fetch_account_rows()) == _count_tree(SAMPLE_ACCOUNTS)
 
 
 def test_new_account_prefills_selected_tree_account(

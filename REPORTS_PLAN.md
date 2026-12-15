@@ -216,11 +216,11 @@ For any report, the user should be given an option to filter-out unbalanced tran
 
 ## Implementation steps
 
-- [ ] Establish common elements to all reports, such as company name and fiscal
+- [x] Establish common elements to all reports, such as company name and fiscal
       year-end using the `settings` mechanism. A new creation wizard obtains a
       company name and FY end from the user as part of the New Document step and
       writes them to the new document's settings.
-- [ ] Remove the "Retained Earnings" account from the sample accounts.
+- [x] Remove the "Retained Earnings" account from the sample accounts.
 - [ ] Define the data contract (JSON shape) for the first report type.
 - [ ] `report_templates` table + seeding of built-in templates.
 - [ ] Add the `account_class` column to the `accounts` schema.

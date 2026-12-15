@@ -34,7 +34,6 @@ SAMPLE_ACCOUNTS: list[Account] = [
     ]),
     Account(name="Equity", side=AccountSide.CREDIT, children=[
         Account(name="Contributed Capital", side=AccountSide.CREDIT),
-        Account(name="Retained Earnings", side=AccountSide.CREDIT),
         Account(name="Owner's Drawings", side=AccountSide.DEBIT),
     ]),
     Account(name="Revenue", side=AccountSide.CREDIT, children=[
