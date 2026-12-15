@@ -307,7 +307,7 @@ Fields:
       new field.
 - [x] Settings dialog: control of company name and FY end.
 - [x] Account dialog: account class control for root accounts.
-- [ ] Data-collection functions for the first report type.
+- [x] Data-collection functions for the first report type.
 - [ ] Render pipeline: template + data → PDF bytes, with error reporting for
       invalid Typst source.
 - [ ] Reports source + detail view (template list, editor, generate).
