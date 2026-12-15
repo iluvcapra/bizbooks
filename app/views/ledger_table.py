@@ -39,6 +39,7 @@ from app.util import (
     STATUS_COLUMN_WIDTH,
     AttachmentMixin,
     StatusToggleMixin,
+    create_account_via_dialog,
     money_cell,
     money_pair,
     status_item,
@@ -287,7 +288,20 @@ class LedgerTable(
                 lambda checked=False, tid=txn.transaction_id, aid=account_id:
                 self._balance_transaction_with(tid, aid)
             )
+        # An account that doesn't exist yet can be created here and
+        # balanced against straight away.
+        balance_menu.addSeparator()
+        new_action = balance_menu.addAction("New Account...")
+        new_action.triggered.connect(
+            lambda: self._balance_with_new_account(txn.transaction_id)
+        )
         return menu
+
+    def _balance_with_new_account(self, transaction_id: int) -> None:
+        """Create an account via the dialog and book it as the counterpart."""
+        account_id = create_account_via_dialog(self)
+        if account_id is not None:
+            self._balance_transaction_with(transaction_id, account_id)
 
     def _balance_transaction_with(
         self, transaction_id: int, account_id: int

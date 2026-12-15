@@ -17,10 +17,12 @@ from sqlalchemy import select
 from app.core.database import initialize
 from app.core.fetch import (
     EntryRow,
+    fetch_accounts,
     fetch_entries,
     fetch_ledger_transactions,
     fetch_matched_entry_ids,
 )
+from app.core.mutate import AccountData
 from app.core.schema import (
     Account,
     Attachment,
@@ -29,7 +31,12 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.types import AccountSide, EntryStatus, ImportStatus
-from app.util import show_wip_dialog, status_item, toggle_status
+from app.util import (
+    create_account_via_dialog,
+    show_wip_dialog,
+    status_item,
+    toggle_status,
+)
 from app.views.transaction_table import TransactionTable
 
 
@@ -419,3 +426,72 @@ def test_show_wip_dialog(qtbot, monkeypatch):
     # Pressing OK accepts the dialog.
     ok_button.click()
     assert dialog.result() == QDialog.DialogCode.Accepted
+
+
+# --- create_account_via_dialog ---
+
+
+def test_create_account_via_dialog_cancel(qtbot, initialized_db, monkeypatch):
+    """Cancelling the dialog creates nothing and returns None."""
+
+    class CancelledDialog:
+        def __init__(self, parent=None, allow_lock=True):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def account_data(self):
+            raise AssertionError("account_data must not be read on cancel")
+
+    monkeypatch.setattr("app.util.AccountDialog", CancelledDialog)
+    assert create_account_via_dialog(QWidget()) is None
+
+
+def test_create_account_via_dialog_creates(qtbot, initialized_db, monkeypatch):
+    """Accepting creates the account and returns its id."""
+
+    class AcceptedDialog:
+        def __init__(self, parent=None, allow_lock=True):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_data(self):
+            return AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+
+    monkeypatch.setattr("app.util.AccountDialog", AcceptedDialog)
+    new_id = create_account_via_dialog(QWidget())
+
+    assert new_id is not None
+    assert "Misc Expense" in [name for _, name in fetch_accounts()]
+
+
+def test_create_account_via_dialog_warns_on_failure(
+    qtbot, initialized_db, monkeypatch
+):
+    """A refused creation shows a warning and returns None."""
+
+    class RefusedDialog:
+        def __init__(self, parent=None, allow_lock=True):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_data(self):
+            # The colon makes create_account refuse the name.
+            return AccountData(name="Bad:Name", side=AccountSide.DEBIT)
+
+    monkeypatch.setattr("app.util.AccountDialog", RefusedDialog)
+    messages: list[str] = []
+
+    class FakeMessageBox:
+        @staticmethod
+        def warning(parent, title, text, *args, **kwargs):
+            messages.append(text)
+
+    monkeypatch.setattr("app.util.QMessageBox", FakeMessageBox)
+    assert create_account_via_dialog(QWidget()) is None
+    assert messages

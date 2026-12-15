@@ -58,11 +58,13 @@ class AccountDialog(UiStateMixin, QDialog):
     picker offers every account except the one being edited and its
     sub-accounts. For a new account, ``default_parent_id`` and
     ``default_side`` pre-select its parent and side — the chart passes
-    the account selected in its tree. The Locked checkbox marks the
-    account as closed to new transactions. account_data() returns the
-    form's contents as plain values. The window's geometry persists in
-    the document's settings, like the main window's and the contact
-    dialog's.
+    the account selected in its tree — and picking a parent also fills
+    in that parent's side. The Locked checkbox marks the
+    account as closed to new transactions; ``allow_lock=False`` leaves
+    it out for an account being created to take a transaction, which a
+    locked account refuses. account_data() returns the form's contents
+    as plain values. The window's geometry persists in the document's
+    settings, like the main window's and the contact dialog's.
     """
 
     def __init__(
@@ -71,6 +73,7 @@ class AccountDialog(UiStateMixin, QDialog):
         account_id: int | None = None,
         default_parent_id: int | None = None,
         default_side: AccountSide | None = None,
+        allow_lock: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(
@@ -101,7 +104,11 @@ class AccountDialog(UiStateMixin, QDialog):
         form.addRow("Name", self.name_edit)
         form.addRow("Side", self.side_combo)
         form.addRow("Parent", self.parent_combo)
-        form.addRow("", self.locked_check)
+        # The Locked option only suits an account that may take
+        # transactions; a caller creating one to be balanced against
+        # passes allow_lock=False, leaving it out (and unchecked).
+        if allow_lock:
+            form.addRow("", self.locked_check)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -128,6 +135,14 @@ class AccountDialog(UiStateMixin, QDialog):
                 self._set_parent(default_parent_id)
             if default_side is not None:
                 self._set_side(default_side)
+
+        # For a new account the side follows whichever parent is picked;
+        # wired here, after the defaults above, so it doesn't fire during
+        # setup. Editing keeps the account's own side.
+        if account_id is None:
+            self.parent_combo.currentIndexChanged.connect(
+                self._on_parent_changed
+            )
 
         # The name is required and must hold no colon: OK stays disabled
         # until the field carries a usable name.
@@ -158,6 +173,7 @@ class AccountDialog(UiStateMixin, QDialog):
         subtree out of it."""
         self.parent_combo.clear()
         self.parent_combo.addItem(_TOP_LEVEL, None)
+        self._parent_sides: dict[int, AccountSide] = {}
         excluded = _subtree_ids(exclude_id) if exclude_id is not None else set()
         for row in fetch_account_rows():
             if row.id in excluded:
@@ -165,6 +181,21 @@ class AccountDialog(UiStateMixin, QDialog):
             # The full path labels the entry unambiguously, since plain
             # names can repeat under different parents.
             self.parent_combo.addItem(row.full_name, row.id)
+            self._parent_sides[row.id] = row.side
+
+    def _on_parent_changed(self, _index: int) -> None:
+        """Fill the side with the selected parent's side.
+
+        A new account under a parent usually shares that parent's side,
+        so picking the parent fills the side in; the user can still
+        override it afterwards. "(Top level)" has no side, so it leaves
+        the side untouched.
+        """
+        parent_id = self.parent_combo.currentData()
+        if isinstance(parent_id, int):
+            side = self._parent_sides.get(parent_id)
+            if side is not None:
+                self._set_side(side)
 
     def _populate(self, account: AccountData) -> None:
         """Fill the form from an existing account."""

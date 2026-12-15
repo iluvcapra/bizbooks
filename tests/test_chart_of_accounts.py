@@ -72,6 +72,73 @@ def test_account_dialog_default_side_preselects(qtbot, initialized_db):
     assert dialog.account_data().side is AccountSide.CREDIT
 
 
+def _parent_index(dialog: AccountDialog, account_id: int) -> int:
+    """The parent combo's index for *account_id*."""
+    return next(
+        i
+        for i in range(dialog.parent_combo.count())
+        if dialog.parent_combo.itemData(i) == account_id
+    )
+
+
+def test_account_dialog_side_follows_parent(qtbot, initialized_db):
+    """Picking a parent for a new account fills in that parent's side."""
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    # Liabilities is a credit-side account.
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
+    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+    assert dialog.account_data().side is AccountSide.CREDIT
+
+    # Assets is debit-side; re-pointing the parent follows it.
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Assets")))
+    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+
+
+def test_account_dialog_top_level_parent_leaves_side(qtbot, initialized_db):
+    """(Top level) has no side, so selecting it leaves the side alone."""
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
+    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+
+    # Back to (Top level): the side stays where the parent left it.
+    dialog.parent_combo.setCurrentIndex(0)
+    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+
+
+def test_account_dialog_editing_keeps_its_own_side(qtbot, initialized_db):
+    """Editing keeps the account's own side when its parent changes."""
+    dialog = AccountDialog(account_id=_account_id("Cash"))
+    qtbot.addWidget(dialog)
+
+    # Cash is a debit-side account.
+    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+
+    # Re-point its parent at a credit-side account: the side stays.
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
+    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+
+
+def test_account_dialog_allow_lock_false_omits_locked(qtbot, initialized_db):
+    """allow_lock=False leaves the Locked checkbox out; the account stays open."""
+    dialog = AccountDialog(allow_lock=False)
+    qtbot.addWidget(dialog)
+
+    # The checkbox is not part of the form, so it stays unchecked.
+    assert dialog.locked_check.parent() is None
+    assert dialog.account_data().locked is False
+
+
+def test_account_dialog_shows_locked_by_default(qtbot, initialized_db):
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    assert dialog.locked_check.parent() is not None
+
+
 def test_account_dialog_new_is_top_level_by_default(qtbot, initialized_db):
     dialog = AccountDialog()
     qtbot.addWidget(dialog)

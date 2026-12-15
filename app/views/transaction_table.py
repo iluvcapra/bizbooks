@@ -33,6 +33,7 @@ from app.util import (
     STATUS_COLUMN_WIDTH,
     AttachmentMixin,
     StatusToggleMixin,
+    create_account_via_dialog,
     money_item,
     status_item,
 )
@@ -229,9 +230,25 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
                 lambda checked=False, ents=targets, aid=account_id:
                 self._balance_transactions_with(ents, aid)
             )
+        # An account that doesn't exist yet can be created here and
+        # balanced against straight away, for the whole selection.
+        balance_menu.addSeparator()
+        new_action = balance_menu.addAction("New Account...")
+        new_action.triggered.connect(
+            lambda checked=False, ents=targets:
+            self._balance_with_new_accounts(ents)
+        )
         menu.addSeparator()
         self._add_attachment_action(menu, entry.transaction_id)
         return menu
+
+    def _balance_with_new_accounts(
+        self, entries: Sequence[EntryRow]
+    ) -> None:
+        """Create an account via the dialog and book it against the selection."""
+        account_id = create_account_via_dialog(self)
+        if account_id is not None:
+            self._balance_transactions_with(entries, account_id)
 
     def _balance_transactions_with(
         self, entries: Sequence[EntryRow], account_id: int

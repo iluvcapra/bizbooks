@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.fetch import fetch_ledger_transactions
+from app.core.mutate import AccountData, create_account
 from app.core.schema import (
     Account,
     Attachment,
@@ -558,6 +559,48 @@ def test_ledger_balance_with_books_entry(ledger_db, qtbot):
     # The table reloaded from the signal: the March block gained a
     # sub-row, and its Unbalanced badge is gone.
     assert table.rowCount() == 10
+
+
+def test_ledger_balance_with_new_account_creates_and_books(
+    ledger_db, qtbot, monkeypatch
+):
+    """New Account in Balance With creates the account and books it."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    # The March transaction is the single-leg, unbalanced one.
+    txn = fetch_ledger_transactions()[-1]
+
+    def fake_create(parent):
+        return create_account(
+            AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+        )
+
+    monkeypatch.setattr(
+        "app.views.ledger_table.create_account_via_dialog", fake_create
+    )
+
+    menu = table._context_menu_for(txn)
+    balance_menu = next(
+        action for action in menu.actions() if action.text() == "Balance With"
+    )
+    new_action = next(
+        action
+        for action in cast(QMenu, balance_menu.menu()).actions()
+        if action.text() == "New Account..."
+    )
+    new_action.trigger()
+
+    with ledger_db.session_scope() as session:
+        balanced = session.get(Transaction, txn.transaction_id)
+        assert balanced is not None
+        assert balanced.is_balanced is True
+        assert {e.account.name for e in balanced.entries} == {
+            "Cash",
+            "Misc Expense",
+        }
     assert table.item(7, LedgerTable.COL_NAME).data(BADGE_ROLE) is None
 
 

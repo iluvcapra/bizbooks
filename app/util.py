@@ -24,9 +24,10 @@ from sqlalchemy import select
 
 from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
-from app.core.mutate import set_entry_status
+from app.core.mutate import create_account, set_entry_status
 from app.core.schema import Attachment
 from app.core.types import Amount, Debit, EntryStatus
+from app.windows.account_dialog import AccountDialog
 
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"
@@ -300,3 +301,21 @@ def show_wip_dialog(parent: QWidget, title: str) -> None:
     buttons.accepted.connect(dialog.accept)
     layout.addWidget(buttons)
     dialog.exec()
+
+
+def create_account_via_dialog(parent: QWidget) -> int | None:
+    """Open the account dialog and create the account it describes.
+
+    Returns the new account's id, or None when the user cancelled or
+    creation failed — a warning is shown then. The Locked option is
+    hidden (allow_lock=False): the account is being created to take a
+    transaction, which a locked account would refuse.
+    """
+    dialog = AccountDialog(parent, allow_lock=False)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return None
+    try:
+        return create_account(dialog.account_data())
+    except ValueError as exc:
+        QMessageBox.warning(parent, "New Account", str(exc))
+        return None

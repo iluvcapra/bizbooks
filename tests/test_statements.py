@@ -22,6 +22,7 @@ from sqlalchemy import select
 import app.sections.statements as statements_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_accounts, fetch_entries
+from app.core.mutate import AccountData, create_account
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
@@ -340,6 +341,50 @@ def test_statements_balance_with_books_entry(qtbot, counterparty_db):
     assert balancing.amount == Decimal("-100.00")
     assert balancing.name == "Unbalanced"
     assert balancing.memo is None
+
+
+def test_statements_balance_with_new_account_creates_and_books(
+    qtbot, counterparty_db, monkeypatch
+):
+    """New Account in Balance With creates the account and books it."""
+    db = counterparty_db.db
+    item = StatementsSourceItem()
+    item.request_account(counterparty_db.cash_id)
+    container = item.detail()
+    qtbot.addWidget(container)
+    table = container.findChild(TransactionTable)
+
+    # The March entry is the single-leg, unbalanced transaction.
+    entry = fetch_entries(counterparty_db.cash_id)[-1]
+
+    def fake_create(parent):
+        return create_account(
+            AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+        )
+
+    monkeypatch.setattr(
+        "app.views.transaction_table.create_account_via_dialog", fake_create
+    )
+
+    menu = table._context_menu_for(entry)
+    balance_menu = next(
+        action for action in menu.actions() if action.text() == "Balance With"
+    )
+    new_action = next(
+        action
+        for action in cast(QMenu, balance_menu.menu()).actions()
+        if action.text() == "New Account..."
+    )
+    new_action.trigger()
+
+    with db.session_scope() as session:
+        txn = session.get(Transaction, entry.transaction_id)
+        assert txn is not None
+        assert txn.is_balanced is True
+        assert {e.account.name for e in txn.entries} == {
+            "Cash",
+            "Misc Expense",
+        }
 
 
 # --- The entry table ---
