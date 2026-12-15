@@ -11,6 +11,8 @@ from PySide6.QtPdf import QPdfDocument
 from sqlalchemy import select
 
 from app.core.database import session_scope
+from app.core.reports.balance_sheet import collect_balance_sheet
+from app.core.reports.income_statement import collect_income_statement
 from app.core.reports.render import RenderError, render_report
 from app.core.reports.templates import BUILT_IN_TEMPLATES
 from app.core.reports.trial_balance import collect_trial_balance
@@ -104,29 +106,85 @@ def _pdf_text(pdf: bytes) -> str:
     )
 
 
+def _book(session, legs, txn_date):
+    txn = Transaction(date=txn_date)
+    session.add(txn)
+    for name, amount in legs:
+        account = session.scalars(
+            select(Account).where(Account.name == name)
+        ).one()
+        session.add(Entry(amount=amount, account=account, transaction=txn))
+
+
+def _template(name: str) -> str:
+    return next(t.source for t in BUILT_IN_TEMPLATES if t.name == name)
+
+
 def test_built_in_trial_balance_template_renders(initialized_db, qtbot):
     """The factory trial balance template compiles with collected data."""
     with session_scope() as session:
-        txn = Transaction(date=date(2026, 1, 15))
-        session.add(txn)
-        for name, amount in (
-            ("Cash", Decimal("500.00")),
-            ("Sales Revenue", Decimal("500.00")),
-        ):
-            account = session.scalars(
-                select(Account).where(Account.name == name)
-            ).one()
-            session.add(Entry(amount=amount, account=account, transaction=txn))
+        _book(
+            session,
+            [("Cash", Decimal("500.00")), ("Sales Revenue", Decimal("500.00"))],
+            date(2026, 1, 15),
+        )
 
     with session_scope() as session:
         data = collect_trial_balance(session, date(2026, 3, 31))
 
-    pdf = render_report(BUILT_IN_TEMPLATES[0].source, data)
+    pdf = render_report(_template("Trial Balance"), data)
     assert pdf.startswith(b"%PDF-")
     text = _pdf_text(pdf)
     assert "Trial Balance" in text
     assert "Cash" in text
     assert "500.00" in text
     # Table cells must render as cells, not as literal brackets and commas.
+    assert "[" not in text
+    assert "]" not in text
+
+
+def test_built_in_income_statement_template_renders(initialized_db, qtbot):
+    """The factory income statement template compiles with collected data."""
+    with session_scope() as session:
+        _book(
+            session,
+            [("Cash", Decimal("500.00")), ("Sales Revenue", Decimal("500.00"))],
+            date(2026, 1, 15),
+        )
+
+    with session_scope() as session:
+        data = collect_income_statement(
+            session, date(2026, 1, 1), date(2026, 3, 31)
+        )
+
+    pdf = render_report(_template("Income Statement"), data)
+    assert pdf.startswith(b"%PDF-")
+    text = _pdf_text(pdf)
+    assert "Income Statement" in text
+    assert "Sales Revenue" in text
+    assert "500.00" in text
+    assert "[" not in text
+    assert "]" not in text
+
+
+def test_built_in_balance_sheet_template_renders(initialized_db, qtbot):
+    """The factory balance sheet template compiles with collected data."""
+    with session_scope() as session:
+        _book(
+            session,
+            [("Cash", Decimal("500.00")), ("Contributed Capital", Decimal("500.00"))],
+            date(2026, 1, 15),
+        )
+
+    with session_scope() as session:
+        data = collect_balance_sheet(session, date(2026, 3, 31))
+
+    pdf = render_report(_template("Balance Sheet"), data)
+    assert pdf.startswith(b"%PDF-")
+    text = _pdf_text(pdf)
+    assert "Balance Sheet" in text
+    assert "Cash" in text
+    assert "Contributed Capital" in text
+    assert "500.00" in text
     assert "[" not in text
     assert "]" not in text

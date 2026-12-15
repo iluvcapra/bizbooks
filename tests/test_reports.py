@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -60,7 +60,41 @@ def test_reports_detail_lists_templates(qtbot, initialized_db):
     reports = ReportsItem()
     _, template_list = _detail(reports)
 
-    assert "Trial Balance" in _names(template_list)
+    names = _names(template_list)
+    assert "Trial Balance" in names
+    assert "Income Statement" in names
+    assert "Balance Sheet" in names
+
+
+def test_report_type_follows_selected_template(qtbot, initialized_db):
+    reports = ReportsItem()
+    _, template_list = _detail(reports)
+
+    _select(template_list, "Income Statement")
+    assert reports._report_combo is not None
+    assert reports._report_combo.currentData() == "income_statement"
+    assert reports._start_edit is not None
+    assert reports._end_edit is not None
+    assert reports._as_of_edit is not None
+    assert not reports._start_edit.isHidden()
+    assert not reports._end_edit.isHidden()
+    assert reports._as_of_edit.isHidden()
+
+    _select(template_list, "Balance Sheet")
+    assert reports._report_combo.currentData() == "balance_sheet"
+    assert not reports._as_of_edit.isHidden()
+    assert reports._start_edit.isHidden()
+    assert reports._end_edit.isHidden()
+
+
+def test_report_type_inferred_for_user_template(qtbot, initialized_db):
+    create_report_template(ReportTemplateData(name="My P&L", source=""))
+    reports = ReportsItem()
+    _, template_list = _detail(reports)
+
+    _select(template_list, "My P&L")
+    assert reports._report_combo is not None
+    assert reports._report_combo.currentData() == "income_statement"
 
 
 def test_new_template_button_creates_template(
@@ -210,6 +244,55 @@ def test_generate_report_produces_pdf(qtbot, initialized_db):
     assert reports._last_pdf.startswith(b"%PDF-")
     assert reports._preview is not None
     assert reports._preview.pdf() == reports._last_pdf
+
+
+def test_generate_income_statement(qtbot, initialized_db):
+    reports = ReportsItem()
+    detail, template_list = _detail(reports)
+    _select(template_list, "Income Statement")
+    assert reports._start_edit is not None
+    assert reports._end_edit is not None
+    reports._start_edit.setDate(QDate(2026, 1, 1))
+    reports._end_edit.setDate(QDate(2026, 3, 31))
+    _button(detail, "Generate...").click()
+
+    assert reports._last_pdf is not None
+    assert reports._last_pdf.startswith(b"%PDF-")
+
+
+def test_generate_balance_sheet(qtbot, initialized_db):
+    reports = ReportsItem()
+    detail, template_list = _detail(reports)
+    _select(template_list, "Balance Sheet")
+    _button(detail, "Generate...").click()
+
+    assert reports._last_pdf is not None
+    assert reports._last_pdf.startswith(b"%PDF-")
+
+
+def test_generate_income_statement_rejects_inverted_range(
+    qtbot, initialized_db, monkeypatch
+):
+    shown: list = []
+
+    class _FakeMessageBox:
+        @staticmethod
+        def warning(*args):
+            shown.append(args)
+
+    monkeypatch.setattr("app.sections.reports.QMessageBox", _FakeMessageBox)
+
+    reports = ReportsItem()
+    detail, template_list = _detail(reports)
+    _select(template_list, "Income Statement")
+    assert reports._start_edit is not None
+    assert reports._end_edit is not None
+    reports._start_edit.setDate(QDate(2026, 4, 1))
+    reports._end_edit.setDate(QDate(2026, 3, 31))
+    _button(detail, "Generate...").click()
+
+    assert shown
+    assert reports._last_pdf is None
 
 
 def test_generate_report_shows_compile_error(

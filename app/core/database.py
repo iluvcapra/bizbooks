@@ -85,6 +85,23 @@ def refresh_report_templates(session: Session) -> None:
         template.source = repair_stale_source(template.source)
 
 
+def ensure_report_templates(session: Session) -> None:
+    """Add any missing built-in templates and repair stale factory snippets.
+
+    Documents created before a report type existed gain its built-in
+    template on open; existing templates keep their edits.
+    """
+    existing_names = set(session.scalars(select(ReportTemplate.name)))
+    for template in BUILT_IN_TEMPLATES:
+        if template.name not in existing_names:
+            session.add(
+                ReportTemplate(
+                    name=template.name, source=template.source, built_in=True
+                )
+            )
+    refresh_report_templates(session)
+
+
 class Database:
     """An open SQLite database: its engine, session factory, and schema.
 
@@ -126,9 +143,9 @@ class Database:
             # first open, mirroring how the sample chart seeds new ones.
             if not has_report_templates(session):
                 seed_report_templates(session)
-            # Repair built-in templates seeded by earlier builds so existing
-            # documents pick up factory fixes without losing user edits.
-            refresh_report_templates(session)
+            # Existing documents gain newly introduced built-in templates
+            # and pick up factory fixes without losing user edits.
+            ensure_report_templates(session)
         return db
 
     @contextmanager

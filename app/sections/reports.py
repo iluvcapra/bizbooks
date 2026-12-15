@@ -11,6 +11,7 @@ from __future__ import annotations
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDateEdit,
     QDialog,
     QHBoxLayout,
@@ -33,7 +34,12 @@ from app.core.mutate import (
     update_report_template,
 )
 from app.core.reports.render import RenderError, render_report
-from app.core.reports.trial_balance import collect_trial_balance
+from app.core.reports.report_types import (
+    INCOME_STATEMENT,
+    REPORT_TYPE_LABELS,
+    collect_report,
+    report_type_for_template_name,
+)
 from app.util import qdate_to_date
 from app.views.report_preview import ReportPreview
 from app.views.source_item import SourceItem
@@ -47,8 +53,10 @@ class ReportsItem(SourceItem):
     for a new template, Edit opens it on the selected template, Reset
     restores a built-in template's factory source, and Delete removes a
     user-created template. Generate compiles the selected template with
-    the trial balance data as of the chosen date, optionally leaving out
-    unbalanced transactions, and shows the resulting PDF in the preview.
+    the chosen report's data — an as-of date for the trial balance and
+    balance sheet, or a date range for the income statement — optionally
+    leaving out unbalanced transactions, and shows the resulting PDF in
+    the preview.
     """
 
     def __init__(self) -> None:
@@ -57,7 +65,13 @@ class ReportsItem(SourceItem):
         # read and reload them in place.
         self._list: QListWidget | None = None
         self._preview: ReportPreview | None = None
+        self._report_combo: QComboBox | None = None
+        self._as_of_label: QLabel | None = None
         self._as_of_edit: QDateEdit | None = None
+        self._start_label: QLabel | None = None
+        self._start_edit: QDateEdit | None = None
+        self._end_label: QLabel | None = None
+        self._end_edit: QDateEdit | None = None
         self._exclude_unbalanced_check: QCheckBox | None = None
         self._edit_button: QPushButton | None = None
         self._reset_button: QPushButton | None = None
@@ -91,18 +105,49 @@ class ReportsItem(SourceItem):
         button_row.addWidget(delete_button)
         layout.addLayout(button_row)
 
+        report_combo = QComboBox()
+        for report_type, label in REPORT_TYPE_LABELS.items():
+            report_combo.addItem(label, report_type)
+        self._report_combo = report_combo
+
+        today = QDate.currentDate()
+        as_of_label = QLabel("As of:")
         as_of_edit = QDateEdit()
         as_of_edit.setCalendarPopup(True)
         as_of_edit.setDisplayFormat("yyyy-MM-dd")
-        as_of_edit.setDate(QDate.currentDate())
+        as_of_edit.setDate(today)
+        self._as_of_label = as_of_label
         self._as_of_edit = as_of_edit
+
+        start_label = QLabel("From:")
+        start_edit = QDateEdit()
+        start_edit.setCalendarPopup(True)
+        start_edit.setDisplayFormat("yyyy-MM-dd")
+        start_edit.setDate(QDate(today.year(), 1, 1))
+        self._start_label = start_label
+        self._start_edit = start_edit
+
+        end_label = QLabel("To:")
+        end_edit = QDateEdit()
+        end_edit.setCalendarPopup(True)
+        end_edit.setDisplayFormat("yyyy-MM-dd")
+        end_edit.setDate(today)
+        self._end_label = end_label
+        self._end_edit = end_edit
+
         exclude_check = QCheckBox("Exclude unbalanced transactions")
         self._exclude_unbalanced_check = exclude_check
         generate_button = QPushButton("Generate...")
         self._generate_button = generate_button
         generate_row = QHBoxLayout()
-        generate_row.addWidget(QLabel("As of:"))
+        generate_row.addWidget(QLabel("Report:"))
+        generate_row.addWidget(report_combo)
+        generate_row.addWidget(as_of_label)
         generate_row.addWidget(as_of_edit)
+        generate_row.addWidget(start_label)
+        generate_row.addWidget(start_edit)
+        generate_row.addWidget(end_label)
+        generate_row.addWidget(end_edit)
         generate_row.addWidget(exclude_check)
         generate_row.addStretch()
         generate_row.addWidget(generate_button)
@@ -117,11 +162,13 @@ class ReportsItem(SourceItem):
         reset_button.clicked.connect(self._reset_selected)
         delete_button.clicked.connect(self._delete_selected)
         generate_button.clicked.connect(self._generate_selected)
-        template_list.currentRowChanged.connect(
-            lambda _row: self._update_actions_enabled()
+        report_combo.currentIndexChanged.connect(
+            lambda _index: self._update_date_controls()
         )
+        template_list.currentRowChanged.connect(self._on_template_selected)
 
         self._reload_templates()
+        self._update_date_controls()
 
         return container
 
@@ -154,6 +201,7 @@ class ReportsItem(SourceItem):
         elif self._list.count() > 0:
             self._list.setCurrentRow(0)
         self._list.blockSignals(False)
+        self._sync_report_type()
         self._update_actions_enabled()
 
     def _selected_template_id(self) -> int | None:
@@ -172,6 +220,42 @@ class ReportsItem(SourceItem):
             return None
         item = self._list.currentItem()
         return item.text() if item is not None else None
+
+    def _on_template_selected(self, _row: int) -> None:
+        """Sync the report type to the selected template and refresh actions."""
+        self._sync_report_type()
+        self._update_actions_enabled()
+
+    def _sync_report_type(self) -> None:
+        """Select the report type inferred from the selected template's name."""
+        if self._report_combo is None:
+            return
+        name = self._selected_template_name()
+        if name is not None:
+            report_type = report_type_for_template_name(name)
+            index = self._report_combo.findData(report_type)
+            if index >= 0:
+                self._report_combo.blockSignals(True)
+                self._report_combo.setCurrentIndex(index)
+                self._report_combo.blockSignals(False)
+        self._update_date_controls()
+
+    def _update_date_controls(self) -> None:
+        """Show the as-of date or the date range for the chosen report type."""
+        if self._report_combo is None:
+            return
+        is_income = self._report_combo.currentData() == INCOME_STATEMENT
+        for widget in (self._as_of_label, self._as_of_edit):
+            if widget is not None:
+                widget.setVisible(not is_income)
+        for widget in (
+            self._start_label,
+            self._start_edit,
+            self._end_label,
+            self._end_edit,
+        ):
+            if widget is not None:
+                widget.setVisible(is_income)
 
     def _update_actions_enabled(self) -> None:
         """Enable template actions only when a template is selected.
@@ -261,29 +345,61 @@ class ReportsItem(SourceItem):
             self._generate_report(template_id)
 
     def _generate_report(self, template_id: int) -> None:
-        """Compile the selected template with trial balance data.
+        """Compile the selected template with the chosen report's data.
 
-        The as-of date and the unbalanced-transaction option come from the
-        detail view's controls. A Typst compile error is reported to the
-        user; a successful PDF is shown in the preview.
+        The report type, date controls, and unbalanced-transaction option
+        come from the detail view. A collection or Typst compile error is
+        reported to the user; a successful PDF is shown in the preview.
         """
         template = fetch_report_template(template_id)
         if template is None:
             return
+        report_type = (
+            self._report_combo.currentData()
+            if self._report_combo is not None
+            else report_type_for_template_name(template.name)
+        )
+        today = QDate.currentDate()
         as_of = (
             qdate_to_date(self._as_of_edit.date())
             if self._as_of_edit is not None
-            else qdate_to_date(QDate.currentDate())
+            else qdate_to_date(today)
+        )
+        start = (
+            qdate_to_date(self._start_edit.date())
+            if self._start_edit is not None
+            else qdate_to_date(QDate(today.year(), 1, 1))
+        )
+        end = (
+            qdate_to_date(self._end_edit.date())
+            if self._end_edit is not None
+            else qdate_to_date(today)
         )
         exclude_unbalanced = (
             self._exclude_unbalanced_check.isChecked()
             if self._exclude_unbalanced_check is not None
             else False
         )
-        with session_scope() as session:
-            data = collect_trial_balance(
-                session, as_of, exclude_unbalanced=exclude_unbalanced
+        if report_type == INCOME_STATEMENT and start > end:
+            QMessageBox.warning(
+                self._list,
+                "Generate Report",
+                "The start date must be on or before the end date.",
             )
+            return
+        try:
+            with session_scope() as session:
+                data = collect_report(
+                    report_type,
+                    session,
+                    as_of=as_of,
+                    start=start,
+                    end=end,
+                    exclude_unbalanced=exclude_unbalanced,
+                )
+        except ValueError as exc:
+            QMessageBox.warning(self._list, "Generate Report", str(exc))
+            return
         try:
             pdf = render_report(template.source, data)
         except RenderError as exc:

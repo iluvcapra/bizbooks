@@ -21,7 +21,9 @@ from app.core.schema import ReportTemplate
 def test_built_in_templates_seeded_on_open(tmp_path):
     initialize(tmp_path / "test.books")
     rows = fetch_report_templates()
-    assert [row.name for row in rows] == [t.name for t in BUILT_IN_TEMPLATES]
+    assert sorted(row.name for row in rows) == sorted(
+        t.name for t in BUILT_IN_TEMPLATES
+    )
     assert all(row.built_in for row in rows)
 
 
@@ -165,27 +167,33 @@ def _stale_trial_balance_source() -> str:
     ).replace("  )).flatten(),", "  ]).flatten(),")
 
 
+def _trial_balance_template(session) -> ReportTemplate:
+    return session.scalars(
+        select(ReportTemplate).where(ReportTemplate.name == "Trial Balance")
+    ).one()
+
+
 def test_open_repairs_stale_built_in_template(tmp_path):
     db = initialize(tmp_path / "test.books")
     with db.session_scope() as session:
-        template = session.scalars(select(ReportTemplate)).one()
+        template = _trial_balance_template(session)
         template.source = _stale_trial_balance_source()
 
     db = initialize(tmp_path / "test.books")
     with db.session_scope() as session:
-        template = session.scalars(select(ReportTemplate)).one()
+        template = _trial_balance_template(session)
         assert template.source == BUILT_IN_TEMPLATES[0].source
 
 
 def test_open_repair_preserves_other_built_in_edits(tmp_path):
     db = initialize(tmp_path / "test.books")
     with db.session_scope() as session:
-        template = session.scalars(select(ReportTemplate)).one()
+        template = _trial_balance_template(session)
         template.source = _stale_trial_balance_source() + "// my edit\n"
 
     db = initialize(tmp_path / "test.books")
     with db.session_scope() as session:
-        template = session.scalars(select(ReportTemplate)).one()
+        template = _trial_balance_template(session)
         assert template.source == BUILT_IN_TEMPLATES[0].source + "// my edit\n"
 
 
@@ -200,3 +208,17 @@ def test_open_leaves_user_template_alone(tmp_path):
         template = session.get(ReportTemplate, template_id)
         assert template is not None
         assert template.source == _stale_trial_balance_source()
+
+
+def test_open_adds_missing_built_in_templates(tmp_path):
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        for template in session.scalars(
+            select(ReportTemplate).where(ReportTemplate.name != "Trial Balance")
+        ):
+            session.delete(template)
+
+    db = initialize(tmp_path / "test.books")
+    with db.session_scope() as session:
+        names = set(session.scalars(select(ReportTemplate.name)))
+    assert names == {t.name for t in BUILT_IN_TEMPLATES}

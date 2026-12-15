@@ -6,8 +6,8 @@ report type identifier and the company profile — plus a report-specific body.
 Amounts are pre-formatted strings and every subtotal and total is computed in
 the application layer, so templates format and lay out without calculating.
 
-Only the trial balance is defined so far; the income statement, balance sheet,
-and general ledger contracts join as those report types are built.
+The trial balance, income statement, and balance sheet contracts are defined
+here; the general ledger contract joins as that report type is built.
 """
 
 from __future__ import annotations
@@ -53,3 +53,83 @@ class TrialBalanceReport(TypedDict):
     as_of: str  # ISO date
     lines: list[TrialBalanceLine]
     totals: TrialBalanceTotals
+
+
+class ReportLine(TypedDict):
+    """One account's row in a statement section.
+
+    ``amount`` is a pre-formatted string. Income statement amounts are
+    credit-positive (revenue positive, expenses negative); balance sheet
+    amounts are positive in the section's natural direction (assets
+    debit-positive, liabilities and equity credit-positive), so contra
+    accounts come out negative.
+    """
+
+    name: str
+    depth: int
+    amount: str
+
+
+class StatementSection(TypedDict):
+    """A statement section: its lines and precomputed total."""
+
+    lines: list[ReportLine]
+    total: str
+
+
+class IncomeStatementReport(TypedDict):
+    """The income statement payload: operating and non-recurring sections."""
+
+    report: str  # "income_statement"
+    company: Company
+    start: str  # ISO date
+    end: str  # ISO date
+    operating: StatementSection
+    non_recurring: StatementSection
+    net_income: str
+
+
+class BalanceSheetAssets(TypedDict):
+    """The balance sheet's asset sections and their total."""
+
+    current: StatementSection
+    non_current: StatementSection
+    total: str
+
+
+class BalanceSheetLiabilities(TypedDict):
+    """The balance sheet's liability sections and their total."""
+
+    current: StatementSection
+    non_current: StatementSection
+    total: str
+
+
+class BalanceSheetEquity(TypedDict):
+    """The balance sheet's equity section, including retained earnings and
+    net income as separate line items."""
+
+    lines: list[ReportLine]
+    total: str
+
+
+class BalanceSheetTotals(TypedDict):
+    """The balance sheet's precomputed totals and balance check."""
+
+    assets: str
+    liabilities: str
+    equity: str
+    liabilities_and_equity: str
+    balanced: bool
+
+
+class BalanceSheetReport(TypedDict):
+    """The balance sheet payload: assets, liabilities, and equity."""
+
+    report: str  # "balance_sheet"
+    company: Company
+    as_of: str  # ISO date
+    assets: BalanceSheetAssets
+    liabilities: BalanceSheetLiabilities
+    equity: BalanceSheetEquity
+    totals: BalanceSheetTotals
