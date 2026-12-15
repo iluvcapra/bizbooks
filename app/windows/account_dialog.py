@@ -6,7 +6,9 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLineEdit,
+    QRadioButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -81,16 +83,24 @@ class AccountDialog(UiStateMixin, QDialog):
         )
 
         self.name_edit = QLineEdit()
-        self.side_combo = QComboBox()
-        self.side_combo.addItem("Debit", AccountSide.DEBIT)
-        self.side_combo.addItem("Credit", AccountSide.CREDIT)
+        # Side is a pair of radio buttons — two mutually exclusive
+        # choices read more clearly than a combo for exactly two options.
+        self.debit_radio = QRadioButton("Debit")
+        self.credit_radio = QRadioButton("Credit")
+        self.debit_radio.setChecked(True)
+        side_widget = QWidget()
+        side_layout = QHBoxLayout(side_widget)
+        side_layout.setContentsMargins(0, 0, 0, 0)
+        side_layout.addWidget(self.debit_radio)
+        side_layout.addWidget(self.credit_radio)
+        side_layout.addStretch()
         self.parent_combo = QComboBox()
         self.locked_check = QCheckBox("Locked — no new transactions")
 
         # Make the fields roomy and let them grow with the dialog: each
         # field has a minimum width and an expanding horizontal policy,
         # so widening the window widens the fields too.
-        for widget in (self.name_edit, self.side_combo, self.parent_combo):
+        for widget in (self.name_edit, side_widget, self.parent_combo):
             widget.setMinimumWidth(_FIELD_MIN_WIDTH)
             policy = widget.sizePolicy()
             policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
@@ -102,7 +112,7 @@ class AccountDialog(UiStateMixin, QDialog):
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
         form.addRow("Name", self.name_edit)
-        form.addRow("Side", self.side_combo)
+        form.addRow("Side", side_widget)
         form.addRow("Parent", self.parent_combo)
         # The Locked option only suits an account that may take
         # transactions; a caller creating one to be balanced against
@@ -205,11 +215,11 @@ class AccountDialog(UiStateMixin, QDialog):
         self.locked_check.setChecked(account.locked)
 
     def _set_side(self, side: AccountSide) -> None:
-        """Select the side combo entry carrying *side*."""
-        for index in range(self.side_combo.count()):
-            if self.side_combo.itemData(index) == side:
-                self.side_combo.setCurrentIndex(index)
-                return
+        """Check the radio button for *side*."""
+        if side is AccountSide.CREDIT:
+            self.credit_radio.setChecked(True)
+        else:
+            self.debit_radio.setChecked(True)
 
     def _set_parent(self, parent_id: int | None) -> None:
         """Select the parent combo entry carrying *parent_id*."""
@@ -227,9 +237,14 @@ class AccountDialog(UiStateMixin, QDialog):
 
     def account_data(self) -> AccountData:
         """The form's contents as plain values."""
+        side = (
+            AccountSide.CREDIT
+            if self.credit_radio.isChecked()
+            else AccountSide.DEBIT
+        )
         return AccountData(
             name=self.name_edit.text().strip(),
-            side=self.side_combo.currentData(),
+            side=side,
             parent_id=self.parent_combo.currentData(),
             locked=self.locked_check.isChecked(),
         )

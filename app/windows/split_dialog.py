@@ -24,6 +24,7 @@ from app.core import database as database_module
 from app.core.database import default_database
 from app.core.fetch import (
     TransactionEntryRow,
+    fetch_account,
     fetch_account_full_names,
     fetch_account_sides,
     fetch_accounts,
@@ -39,7 +40,13 @@ from app.core.mutate import (
     update_transaction_entries,
 )
 from app.core.types import CONFIRMED_STATUSES, AccountSide, Debit, EntryStatus
-from app.util import STATUS_COLUMN_WIDTH, money_cell, money_pair, status_item
+from app.util import (
+    STATUS_COLUMN_WIDTH,
+    create_account_via_dialog,
+    money_cell,
+    money_pair,
+    status_item,
+)
 from app.views.table_state import TableStateMixin
 from app.windows.ui_state import UiStateMixin
 
@@ -428,7 +435,21 @@ class SplitDialog(UiStateMixin, QDialog):
                 lambda checked=False, r=row, aid=account_id,
                        name=display_name: self._assign_account(r, aid, name)
             )
+        # An account that doesn't exist yet can be created here and
+        # assigned to the row straight away.
+        menu.addSeparator()
+        new_action = menu.addAction("New Account...")
+        new_action.triggered.connect(lambda: self._new_account_for_row(row))
         return menu
+
+    def _new_account_for_row(self, row: int) -> None:
+        """Create an account via the dialog and assign it to the row."""
+        account_id = create_account_via_dialog(self)
+        if account_id is None:
+            return
+        account = fetch_account(account_id)
+        if account is not None:
+            self._assign_account(row, account_id, account.name)
 
     def _open_account_menu(self, row: int) -> None:
         menu = self._account_menu(row)

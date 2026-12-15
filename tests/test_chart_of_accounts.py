@@ -40,7 +40,7 @@ def test_account_dialog_account_data(qtbot, initialized_db):
     qtbot.addWidget(dialog)
 
     dialog.name_edit.setText("  Accounts Payable  ")
-    dialog.side_combo.setCurrentIndex(1)  # Credit
+    dialog.credit_radio.setChecked(True)  # Credit
     # Pick the "Liabilities" entry in the parent combo.
     liabilities_id = _account_id("Liabilities")
     for index in range(dialog.parent_combo.count()):
@@ -68,7 +68,7 @@ def test_account_dialog_default_side_preselects(qtbot, initialized_db):
     dialog = AccountDialog(default_side=AccountSide.CREDIT)
     qtbot.addWidget(dialog)
 
-    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+    assert dialog.credit_radio.isChecked()
     assert dialog.account_data().side is AccountSide.CREDIT
 
 
@@ -88,12 +88,13 @@ def test_account_dialog_side_follows_parent(qtbot, initialized_db):
 
     # Liabilities is a credit-side account.
     dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
-    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+    assert dialog.credit_radio.isChecked()
     assert dialog.account_data().side is AccountSide.CREDIT
 
     # Assets is debit-side; re-pointing the parent follows it.
     dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Assets")))
-    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.debit_radio.isChecked()
+    assert dialog.account_data().side is AccountSide.DEBIT
 
 
 def test_account_dialog_top_level_parent_leaves_side(qtbot, initialized_db):
@@ -102,11 +103,11 @@ def test_account_dialog_top_level_parent_leaves_side(qtbot, initialized_db):
     qtbot.addWidget(dialog)
 
     dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
-    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+    assert dialog.credit_radio.isChecked()
 
     # Back to (Top level): the side stays where the parent left it.
     dialog.parent_combo.setCurrentIndex(0)
-    assert dialog.side_combo.currentData() is AccountSide.CREDIT
+    assert dialog.credit_radio.isChecked()
 
 
 def test_account_dialog_editing_keeps_its_own_side(qtbot, initialized_db):
@@ -115,11 +116,11 @@ def test_account_dialog_editing_keeps_its_own_side(qtbot, initialized_db):
     qtbot.addWidget(dialog)
 
     # Cash is a debit-side account.
-    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.debit_radio.isChecked()
 
     # Re-point its parent at a credit-side account: the side stays.
     dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
-    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.debit_radio.isChecked()
 
 
 def test_account_dialog_allow_lock_false_omits_locked(qtbot, initialized_db):
@@ -145,7 +146,7 @@ def test_account_dialog_new_is_top_level_by_default(qtbot, initialized_db):
 
     assert dialog.windowTitle() == "New Account"
     assert dialog.name_edit.text() == ""
-    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.debit_radio.isChecked()
     assert dialog.parent_combo.currentData() is None
     assert dialog.parent_combo.itemText(0) == "(Top level)"
 
@@ -177,7 +178,7 @@ def test_account_dialog_populates_for_editing(qtbot, initialized_db):
 
     assert dialog.windowTitle() == "Edit Account"
     assert dialog.name_edit.text() == "Cash"
-    assert dialog.side_combo.currentData() is AccountSide.DEBIT
+    assert dialog.debit_radio.isChecked()
     assert dialog.parent_combo.currentData() == _account_id("Current Assets")
 
     # The loaded values round-trip back out unchanged.

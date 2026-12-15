@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QDialog, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.mutate import EntryUpdate, SplitLeg
+from app.core.mutate import AccountData, EntryUpdate, SplitLeg, create_account
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
 from app.core.types import AccountSide, Amount, EntryStatus, ImportStatus
@@ -544,12 +544,18 @@ def test_account_menu_lists_chart(qtbot, split_db, monkeypatch):
 
     menu = dialog._account_menu(0)
 
-    assert [action.text() for action in menu.actions()] == [
+    # The account entries, in chart order. The picker also carries a
+    # separator and a "New Account..." action (tested separately); both
+    # carry no account id, so filtering on it isolates the chart.
+    account_actions = [
+        action for action in menu.actions() if action.data() is not None
+    ]
+    assert [action.text() for action in account_actions] == [
         "Assets",
         "  Cash",
         "Expenses",
     ]
-    assert [action.data() for action in menu.actions()] == [1, 2, 3]
+    assert [action.data() for action in account_actions] == [1, 2, 3]
 
 
 def test_account_menu_assigns_account(qtbot, split_db, monkeypatch):
@@ -1004,3 +1010,35 @@ def test_account_menu_disables_locked_accounts(qtbot, split_db):
     by_id = {action.data(): action for action in menu.actions()}
     assert by_id[cash_id].isEnabled()
     assert not by_id[revenue_id].isEnabled()
+
+
+def test_account_menu_new_account_creates_and_assigns(
+    qtbot, split_db, monkeypatch
+):
+    """New Account in the picker creates the account and assigns it."""
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+
+    created: list[int] = []
+
+    def fake_create(parent):
+        account_id = create_account(
+            AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+        )
+        created.append(account_id)
+        return account_id
+
+    monkeypatch.setattr(
+        "app.windows.split_dialog.create_account_via_dialog", fake_create
+    )
+
+    menu = dialog._account_menu(0)
+    new_action = next(
+        action
+        for action in menu.actions()
+        if action.text() == "New Account..."
+    )
+    new_action.trigger()
+
+    # The Cash leg moved onto the newly created account.
+    assert dialog._entries[0].account_id == created[0]
+    assert dialog._entries[0].account_name == "Misc Expense"
