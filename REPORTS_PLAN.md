@@ -28,14 +28,18 @@ reports.
 - No printing directly to a printer; produce PDF and
   let the user print/save from a viewer or the OS.
 - No scheduled/automatic report generation.
+- Migrations. There are no databases in production and no migrations of existing
+  databases need to be performed.
 
 ## Current state
 
 Relevant facts about the existing codebase:
 
+- **Packages**: The `typst` package is installed and added as a dependency to
+  the project.
 - **Stack**: Python 3.12, PySide6, SQLAlchemy 2.x over SQLite. A "book" is a
   `.books` SQLite file. Dependencies today: `pyside6`, `sqlalchemy`,
-  `beautifulsoup4` — no Typst tooling yet.
+  `beautifulsoup4`, and `typst`.
 - **Schema** (`app/core/schema.py`): `accounts` (tree, DEBIT/CREDIT sides,
   locked flag), `entries` (amounts signed relative to the account's natural
   side), `transactions` (dated groups of entries), `contacts`, `attachments`
@@ -67,8 +71,6 @@ Relevant facts about the existing codebase:
 
 ### Typst integration
 
-- Add the `typst` Python package (typst-py) as a dependency: it compiles
-  Typst source to PDF in-process, no external CLI required.
 - A new module (e.g. `app/core/reports/`) owns:
   - **Data collection**: pure functions that turn a `Session` into the
     structured data a report needs (balances, income-statement lines, etc.),
@@ -82,13 +84,14 @@ Relevant facts about the existing codebase:
   access at compile time. All totals and computations are performed, to the
   greatest extent possible, in SQL on the database with necessary pre-formatting
   in the application layer and computations in typst compilation only as a last
-  resort.
+  resort. All money and non-JSON types must be formatted to strings before being
+  passed to typst.
 
 ### Database
 
 - New table `report_templates`:
   - `id`, `name` (unique per document), `source` (Typst text),
-    `built_in` (bool — seeded templates the user can edit or reset),
+    `built_in` (bool — seeded templates the user can edit or reset to factory),
     `created_at` / `updated_at`.
 - Seeded on first open with the built-in templates, mirroring how
   `SAMPLE_ACCOUNTS` seeds new documents.
@@ -121,6 +124,8 @@ each value is a complete category:
 post-EBITDA); the balance-sheet values carry the asset/liability/equity type
 and the current/non-current term.
 
+Classifications are at the discretion of the user and for reporting purposes.
+
 - **Derived groupings**: which statement a root feeds, and its type and term,
   are not stored — a small helper maps a class to them, used for report
   routing and section grouping. Storing them alongside the class would
@@ -149,9 +154,10 @@ and the current/non-current term.
   detail view offering:
   - A list of report templates in this document.
   - **Edit**: an in-app text editor for the Typst source, saved back to the
-    database (with a "reset to built-in" action for built-ins).
+    database. 
   - **Generate**: pick a template, choose parameters (e.g. date range),
     compile, and view the PDF.
+  - **Reset**: reset the template to the factory-provided option.
 - PDF viewing: QtPdf (`QPdfDocument`/`QPdfView`, available in PySide6 ≥ 6.4)
   for an in-app preview, plus "Save as…" to write the PDF to disk and "Open
   in..." to open in the host OS's PDF preview app.
@@ -162,25 +168,33 @@ and the current/non-current term.
 - Income statement (profit & loss): operating and non-recurring roots, split
   into operating (EBITDA) and non-recurring (post-EBITDA) sections
 - Balance sheet: asset, liability, and equity roots, grouped into current and
-  non-current sections
-- General ledger / transaction listing
+  non-current sections. 
+  - The balance sheet will have to necessarily include Net Income and retained
+    earnings from the Income statement, to balance. Retained earnings are
+    computed from all income prior to the last fiscal year-end, and net income
+    is all income after that point. These are reported as separate line-items in
+    Equity.
+- General ledger listing analogous to the Ledger detail view.
 
-All reports must accept a date range.
+Balance sheets and trial balance reports must accept an as-of date; Income statements
+and general ledger must accept a date range.
 
-Reports are identified by a default, or user-given name.
+Reports templates are identified by a default, or user-given name.
 
 ## Implementation steps
 
-- [ ] Add `typst` dependency; verify compile-to-PDF works in this environment.
-- [ ] Establish common elements to all reports, such as company name, etc.
-      using the `settings` mechanism.
+- [ ] Establish common elements to all reports, such as company name and fiscal
+  year-end using the `settings` mechanism. These must have valid values before a
+  database is created, as part of the New Document step.
 - [ ] Define the data contract (JSON shape) for the first report type.
 - [ ] `report_templates` table + seeding of built-in templates.
 - [ ] Add the `account_class` column to the `accounts` schema.
 - [ ] Validate `account_class` in `AccountData`/`create_account`/
       `update_account` (root accounts only; required).
-- [ ] Classify the sample chart's roots (`SAMPLE_ACCOUNTS`) so seeded
-      documents start consistent.
+- [ ] Reorganize the sample chart (`SAMPLE_ACCOUNTS`) so seeded
+      documents start consistent. Present root accounts may need to be
+      reclassified.
+- [ ] Settings dialog: control of company name and FY end.
 - [ ] Account dialog: account class control for root accounts.
 - [ ] Data-collection functions for the first report type.
 - [ ] Render pipeline: template + data → PDF bytes, with error reporting for
