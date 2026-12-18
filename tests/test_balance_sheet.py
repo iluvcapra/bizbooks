@@ -123,7 +123,7 @@ def test_balance_sheet_contra_accounts(initialized_db):
 
     fixed_assets = _lines(data["assets"]["non_current"])
     assert fixed_assets["Equipment"]["amount"] == "1,000.00"
-    assert fixed_assets["Accumulated Depreciation"]["amount"] == "-100.00"
+    assert fixed_assets["Accumulated Depreciation"]["amount"] == "100.00"
     assert data["assets"]["non_current"]["total"] == "900.00"
     assert data["assets"]["total"] == "900.00"
     assert data["equity"]["total"] == "900.00"

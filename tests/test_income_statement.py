@@ -85,11 +85,11 @@ def test_income_statement_sections_and_net_income(initialized_db):
 
     operating = _lines(data["operating"])
     assert operating["Sales Revenue"]["amount"] == "1,000.00"
-    assert operating["Rent Expense"]["amount"] == "-200.00"
+    assert operating["Rent Expense"]["amount"] == "200.00"
     assert data["operating"]["total"] == "800.00"
 
     non_recurring = _lines(data["non_recurring"])
-    assert non_recurring["Interest Expense"]["amount"] == "-50.00"
+    assert non_recurring["Interest Expense"]["amount"] == "50.00"
     assert data["non_recurring"]["total"] == "-50.00"
     assert data["net_income"] == "750.00"
 

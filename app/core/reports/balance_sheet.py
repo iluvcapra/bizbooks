@@ -35,7 +35,7 @@ from app.core.reports.contract import (
 )
 from app.core.reports.profile import get_company_profile
 from app.core.schema import Account
-from app.core.types import AccountClass, AccountSide
+from app.core.types import AccountClass
 
 _INCOME_CLASSES = {AccountClass.OPERATING, AccountClass.NON_RECURRING}
 
@@ -89,35 +89,30 @@ def collect_balance_sheet(
         children_by_parent,
         balances,
         {AccountClass.CURRENT_ASSET},
-        AccountSide.DEBIT,
     )
     non_current_assets_lines, non_current_assets_total = collect_section(
         accounts,
         children_by_parent,
         balances,
         {AccountClass.FIXED_ASSET},
-        AccountSide.DEBIT,
     )
     current_liabilities_lines, current_liabilities_total = collect_section(
         accounts,
         children_by_parent,
         balances,
         {AccountClass.CURRENT_LIABILITY},
-        AccountSide.CREDIT,
     )
     non_current_liabilities_lines, non_current_liabilities_total = collect_section(
         accounts,
         children_by_parent,
         balances,
         {AccountClass.LONG_TERM_LIABILITY},
-        AccountSide.CREDIT,
     )
     equity_lines, equity_accounts_total = collect_section(
         accounts,
         children_by_parent,
         balances,
         {AccountClass.EQUITY},
-        AccountSide.CREDIT,
     )
 
     profile = get_company_profile()
@@ -142,14 +137,12 @@ def collect_balance_sheet(
         children_by_parent,
         retained_balances,
         _INCOME_CLASSES,
-        AccountSide.CREDIT,
     )
     net_income = total_for_classes(
         accounts,
         children_by_parent,
         net_income_balances,
         _INCOME_CLASSES,
-        AccountSide.CREDIT,
     )
 
     equity_lines.append(

@@ -120,8 +120,9 @@ BUILT_IN_TEMPLATES: list[BuiltInTemplate] = [
 //   data.net_income         the period's net income
 //
 // Each line is { name, depth, amount }. Amounts are pre-formatted strings
-// and credit-positive: revenue is positive, expenses are negative. Every
-// section total and net income is computed by the app before it reaches
+// in each account's natural balance sign (positive on its natural side).
+// Section totals and net income are computed by the app in the statement's
+// accounting sign (revenue positive, expenses negative) before they reach
 // this template - templates lay out, they do not calculate.
 
 #set page(margin: 2.5cm)
@@ -181,10 +182,12 @@ BUILT_IN_TEMPLATES: list[BuiltInTemplate] = [
 //                                 liabilities_and_equity, balanced }
 //
 // Each section is { lines, total }, and each line is { name, depth, amount }.
-// Amounts are pre-formatted strings: assets are debit-positive and
-// liabilities and equity credit-positive, so contra accounts are negative.
-// Every total and the balance check is computed by the app before it
-// reaches this template - templates lay out, they do not calculate.
+// Line amounts are pre-formatted strings in each account's natural balance
+// sign (positive on its natural side). Section totals are computed in the
+// section's accounting sign (assets debit-positive, liabilities and equity
+// credit-positive), so contra accounts reduce the total. Every total and
+// the balance check is computed by the app before it reaches this template
+// - templates lay out, they do not calculate.
 
 #set page(margin: 2.5cm)
 #set text(size: 11pt)

@@ -26,7 +26,7 @@ from app.core.reports.contract import (
     StatementSection,
 )
 from app.core.schema import Account
-from app.core.types import AccountClass, AccountSide
+from app.core.types import AccountClass
 
 
 def collect_income_statement(
@@ -54,14 +54,12 @@ def collect_income_statement(
         children_by_parent,
         balances,
         {AccountClass.OPERATING},
-        AccountSide.CREDIT,
     )
     non_recurring_lines, non_recurring_total = collect_section(
         accounts,
         children_by_parent,
         balances,
         {AccountClass.NON_RECURRING},
-        AccountSide.CREDIT,
     )
     net_income = operating_total + non_recurring_total
 

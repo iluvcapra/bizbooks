@@ -91,12 +91,27 @@ def signed_amount(
 ) -> Decimal:
     """Convert a natural-side balance to a positive-side convention.
 
-    A balance is signed relative to the account's natural side. Reports
-    present assets debit-positive and liabilities, equity, and income
-    credit-positive, so a contra account (whose side differs from its
-    section's positive side) comes out negative.
+    A balance is signed relative to the account's natural side. Section
+    totals present assets debit-positive and liabilities, equity, and
+    income credit-positive, so a contra account (whose side differs from
+    its section's positive side) comes out negative.
     """
     return balance if side == positive_side else -balance
+
+
+# The account classes whose section totals are debit-positive; every other
+# class (liabilities, equity, and income) is credit-positive.
+_DEBIT_POSITIVE_CLASSES = {
+    AccountClass.CURRENT_ASSET,
+    AccountClass.FIXED_ASSET,
+}
+
+
+def _positive_side_for(classes: set[AccountClass]) -> AccountSide:
+    """The accounting sign a section's total is presented in."""
+    if classes and classes <= _DEBIT_POSITIVE_CLASSES:
+        return AccountSide.DEBIT
+    return AccountSide.CREDIT
 
 
 def account_children(
@@ -135,14 +150,16 @@ def collect_section(
     children_by_parent: dict[int | None, list[Account]],
     balances: dict[int, Decimal],
     classes: set[AccountClass],
-    positive_side: AccountSide,
 ) -> tuple[list[ReportLine], Decimal]:
     """Collect the lines and total for roots carrying one of *classes*.
 
     Each root's branch is walked depth-first, with the root at depth 0.
-    Amounts are converted to *positive_side*'s convention; roots with no
-    account class are skipped.
+    Line amounts are each account's balance in its natural balance sign
+    (positive on its natural side); the section total is computed in the
+    section's accounting sign (assets debit-positive, liabilities, equity,
+    and income credit-positive). Roots with no account class are skipped.
     """
+    positive_side = _positive_side_for(classes)
     lines: list[ReportLine] = []
     total = Decimal(0)
     for root in roots(accounts):
@@ -150,13 +167,12 @@ def collect_section(
             continue
         for account, depth in walk_account(root, children_by_parent):
             balance = balances.get(account.id, Decimal(0))
-            amount = signed_amount(balance, account.side, positive_side)
-            total += amount
+            total += signed_amount(balance, account.side, positive_side)
             lines.append(
                 ReportLine(
                     name=account.name,
                     depth=depth,
-                    amount=format_amount(amount),
+                    amount=format_amount(balance),
                 )
             )
     return lines, total
@@ -167,9 +183,9 @@ def total_for_classes(
     children_by_parent: dict[int | None, list[Account]],
     balances: dict[int, Decimal],
     classes: set[AccountClass],
-    positive_side: AccountSide,
 ) -> Decimal:
     """The signed total of every account under roots carrying *classes*."""
+    positive_side = _positive_side_for(classes)
     total = Decimal(0)
     for root in roots(accounts):
         if root.account_class not in classes:

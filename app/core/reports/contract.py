@@ -58,11 +58,8 @@ class TrialBalanceReport(TypedDict):
 class ReportLine(TypedDict):
     """One account's row in a statement section.
 
-    ``amount`` is a pre-formatted string. Income statement amounts are
-    credit-positive (revenue positive, expenses negative); balance sheet
-    amounts are positive in the section's natural direction (assets
-    debit-positive, liabilities and equity credit-positive), so contra
-    accounts come out negative.
+    ``amount`` is a pre-formatted string in the account's natural balance
+    sign: positive on its natural side, negative on the opposite side.
     """
 
     name: str
@@ -71,7 +68,12 @@ class ReportLine(TypedDict):
 
 
 class StatementSection(TypedDict):
-    """A statement section: its lines and precomputed total."""
+    """A statement section: its lines and precomputed total.
+
+    The total is computed in the section's accounting sign (assets
+    debit-positive; liabilities, equity, and income credit-positive), so
+    contra accounts reduce it.
+    """
 
     lines: list[ReportLine]
     total: str
