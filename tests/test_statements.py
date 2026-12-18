@@ -26,7 +26,7 @@ from app.core.mutate import AccountData, create_account
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountSide
+from app.core.types import AccountClass, AccountSide
 from app.sections.statements import StatementsSourceItem
 from app.util import STATUS_COLUMN_WIDTH, money_item
 from app.views.transaction_table import TransactionTable
@@ -134,9 +134,9 @@ def test_statements_detail_populates_accounts(qtbot, seeded_db):
     table = container.findChild(TransactionTable)
 
     # One combo entry per account, in chart order; the first is the
-    # "Assets" root, which holds no entries.
+    # "Current Assets" root, which holds no entries.
     assert combo.count() == len(fetch_accounts())
-    assert combo.itemText(0) == "Assets"
+    assert combo.itemText(0) == "Current Assets"
     assert table.rowCount() == 0
 
 
@@ -359,7 +359,11 @@ def test_statements_balance_with_new_account_creates_and_books(
 
     def fake_create(parent):
         return create_account(
-            AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+            AccountData(
+                name="Misc Expense",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.OPERATING,
+            )
         )
 
     monkeypatch.setattr(

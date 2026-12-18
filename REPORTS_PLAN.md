@@ -14,32 +14,36 @@ reports.
 ## Goals
 
 - Generate printable reports (PDF) from the data in the database.
-- Templates are stored in the database and editable in-app, and persist with
-  the database.
+- Templates are stored in the database and editable in-app, and persist
+  with the database.
 - Ship sensible built-in templates that users can edit or replace.
 - Reports render real data: accounts, entries, transactions, dates.
-- Root accounts are identified as position accounts (balance sheet: assets,
-  liabilities, equity) or performance accounts (income statement: revenue,
-  expenses), so reports route them to the right statement.
-- Performance roots can be classified as operating (EBITDA) or non-recurring
-  (post-EBITDA), so the income statement can split them accordingly.
-- Position roots are further classified by term — assets are current or fixed,
-  liabilities are current or long-term — so the balance sheet can present
-  current and non-current sections.
+- Every root account carries a single reporting classification — current
+  asset, fixed asset, current liability, long-term liability, equity,
+  operating, or non-recurring — so reports route it to the right statement
+  and section.
 
 ## Non-goals
 
 - No printing directly to a printer; produce PDF and
   let the user print/save from a viewer or the OS.
 - No scheduled/automatic report generation.
+- No schema migrations or data back-fills. BizBooks only guarantees
+  documents created by the current version of the app. `create_all` on
+  open creates missing *tables* but never alters an existing table, so a
+  document created before a schema change (e.g. one lacking
+  `accounts.account_class`) will error when queried. Such documents are
+  expected to be recreated, not upgraded.
 
 ## Current state
 
 Relevant facts about the existing codebase:
 
+- **Packages**: The `typst` package is installed and added as a dependency to
+  the project.
 - **Stack**: Python 3.12, PySide6, SQLAlchemy 2.x over SQLite. A "book" is a
   `.books` SQLite file. Dependencies today: `pyside6`, `sqlalchemy`,
-  `beautifulsoup4` — no Typst tooling yet.
+  `beautifulsoup4`, and `typst`.
 - **Schema** (`app/core/schema.py`): `accounts` (tree, DEBIT/CREDIT sides,
   locked flag), `entries` (amounts signed relative to the account's natural
   side), `transactions` (dated groups of entries), `contacts`, `attachments`
@@ -71,12 +75,11 @@ Relevant facts about the existing codebase:
 
 ### Typst integration
 
-- Add the `typst` Python package (typst-py) as a dependency: it compiles
-  Typst source to PDF in-process, no external CLI required.
 - A new module (e.g. `app/core/reports/`) owns:
   - **Data collection**: pure functions that turn a `Session` into the
     structured data a report needs (balances, income-statement lines, etc.),
-    reusing `app/core/fetch` where possible.
+    reusing `app/core/fetch` where possible. As-of-date and date-range
+    balances are new queries — the existing `Account.balance` is all-time.
   - **Rendering**: serialize the data to JSON, hand it to the template, and
     compile the result to PDF bytes.
 - **How the template receives data**: the app prepends a generated
@@ -87,64 +90,84 @@ Relevant facts about the existing codebase:
   greatest extent possible, in SQL on the database with necessary pre-formatting
   in the application layer and computations in typst compilation only as a last
   resort.
+- All money and non-JSON types must be formatted to strings before being
+  passed to typst. Because amounts arrive as preformatted strings, templates
+  cannot perform arithmetic on them: every subtotal, total, and percentage must
+  be computed in the application layer and included in the JSON payload.
+  Templates format and lay out; they do not calculate.
+- **Fonts**: the render pipeline must not rely on system fonts — the default
+  compile fails in environments where system-font scanning fails. Use the
+  compiler's embedded fonts (or a bundled font) so reports render consistently
+  across machines.
+- Factory report templates should include introductory comments to help a user
+  create their own reports and guide them as to the shape of the JSON the report
+  will accept.
 
 ### Database
 
 - New table `report_templates`:
   - `id`, `name` (unique per document), `source` (Typst text),
-    `built_in` (bool — seeded templates the user can edit or reset),
+    `built_in` (bool — seeded templates the user can edit or reset to factory),
     `created_at` / `updated_at`.
 - Seeded on first open with the built-in templates, mirroring how
   `SAMPLE_ACCOUNTS` seeds new documents.
-- `create_all` on open means existing `.books` files pick up the table with
-  no migration work.
 
 ### Root account classification
 
-Two properties live on **root** accounts (those with no parent); the hierarchy
-beneath a root suggests subtotals and summations, so a root's classification
-governs its whole branch.
+A single classification lives on **root** accounts (those with no parent); the
+hierarchy beneath a root suggests subtotals and summations, so a root's
+classification governs its whole branch.
 
-Roots must be classified according to necessary reporting categories, and a 
-failure to do this is a database inconsistency.
+Roots must be classified, and a failure to do this is a database inconsistency.
 
-- **Statement role** (`statement_role`): identifies whether a root represents
-  position accounts (balance sheet: assets, liabilities, equity) or
-  performance accounts (income statement: revenue, expenses). Enum `POSITION`
-  / `PERFORMANCE` — named for what each statement shows, financial position
-  vs. financial performance. Every root carries one; reports use it to route
-  a root's subtotal to the right statement. Equity is a 'POSITION' role.
-- **Sub-classification** (`operating_class`): a further classification within
-  the statement role, carried by every root. Performance roots split into
-  `OPERATING` (EBITDA) and `NON_RECURRING` (post-EBITDA) — the
-  non-operating items. Position roots split by term: assets are **current**
-  or **fixed**, liabilities are
-  **current** or **long-term**; equity has no term split. The exact enum shape
-  is an open question below — position roots must also be distinguishable as
-  assets, liabilities, or equity, which `statement_role` alone does not
-  capture.
-- **Schema**: both are enum columns on `accounts`, with the enums defined in
-  `app/core/types.py` alongside `AccountSide`. They are nullable at the DB
-  level only because non-root accounts never carry them; every root carries a
-  `statement_role` and an `operating_class` appropriate to its role. Pre-alpha
-  software: the columns are simply added to the schema; existing documents
-  can be recreated.
-- **Validation** (`app/core/mutate.py`): `AccountData` gains both fields;
-  `create_account`/`update_account` reject values on non-root accounts, reject
-  an `operating_class` value that does not match the root's `statement_role`,
-  and reject a root missing its required `statement_role` or `operating_class`.
-- **UI** (`app/windows/account_dialog.py`): the dialog shows the statement
-  role control while the parent picker is "(Top level)", and an operating
-  class control whose options depend on the chosen role (operating /
-  non-recurring for performance roots, the term classes for position roots);
-  choosing a parent hides and clears both, and switching the role resets the
-  operating class. A top-level account cannot be saved without a statement
-  role and a matching operating class.
-- **Reports**: the balance sheet collects POSITION roots and groups them by
-  operating class into current and non-current sections (assets and
-  liabilities); the income statement collects PERFORMANCE roots and groups
-  them by operating class into an operating (EBITDA) section and a
-  non-recurring (post-EBITDA) section.
+**Account class** (`account_class`) — one enum value per root, naming exactly
+what the account is. There is no separate "role" plus "sub-classification";
+each value is a complete category:
+
+| Value                 | Statement        | Type      | Term        |
+| --------------------- | ---------------- | --------- | ----------- |
+| `CURRENT_ASSET`       | Balance sheet    | Asset     | Current     |
+| `FIXED_ASSET`         | Balance sheet    | Asset     | Non-current |
+| `CURRENT_LIABILITY`   | Balance sheet    | Liability | Current     |
+| `LONG_TERM_LIABILITY` | Balance sheet    | Liability | Non-current |
+| `EQUITY`              | Balance sheet    | Equity    | —           |
+| `OPERATING`           | Income statement | —         | —           |
+| `NON_RECURRING`       | Income statement | —         | —           |
+
+`OPERATING` and `NON_RECURRING` are the income-statement split (EBITDA vs.
+post-EBITDA); the balance-sheet values carry the asset/liability/equity type
+and the current/non-current term.
+
+Classification is purely organizational: the app never inspects account
+names or amounts to judge what belongs where. Each income-account root is either
+`OPERATING` or `NON_RECURRING` — as the user chooses, and reports render the
+buckets as given. The EBITDA vs. post-EBITDA framing describes how the built-in
+income-statement template presents the two buckets; the section headings are
+part of the editable template, so each business can relabel them. A book that
+wants interest, taxes, and depreciation shown below an EBITDA subtotal
+classifies those roots `NON_RECURRING`; a book that doesn't want that
+presentation may leave everything `OPERATING`. Net income for the balance sheet
+is the total of all income-statement roots regardless of bucket; only the
+retained-earnings/net-income boundary depends on the fiscal year-end date.
+
+- **Derived groupings**: which statement a root feeds, and its type and term,
+  are not stored — a small helper maps a class to them, used for report
+  routing and section grouping. Storing them alongside the class would
+  duplicate information and invite mismatches.
+- **Schema**: `account_class` is an enum column on `accounts`, defined in
+  `app/core/types.py` alongside `AccountSide`. It is nullable at the DB level
+  only because non-root accounts never carry it; every root carries one.
+- **Validation** (`app/core/mutate.py`): `AccountData` gains the field;
+  `create_account`/`update_account` reject a value on a non-root account and
+  reject a root missing its `account_class`. With a single field there is no
+  role/class cross-check to perform.
+- **UI** (`app/windows/account_dialog.py`): the dialog shows the account class
+  control while the parent picker is "(Top level)"; choosing a parent hides and
+  clears it. A top-level account cannot be saved without an account class.
+- **Reports**: the balance sheet collects the balance-sheet classes, grouping
+  assets and liabilities into current and non-current sections and equity
+  separately; the income statement collects `OPERATING` and `NON_RECURRING`
+  roots and splits them into an operating section and a non-recurring section.
 
 ### UI
 
@@ -152,9 +175,11 @@ failure to do this is a database inconsistency.
   detail view offering:
   - A list of report templates in this document.
   - **Edit**: an in-app text editor for the Typst source, saved back to the
-    database (with a "reset to built-in" action for built-ins).
+    database.
   - **Generate**: pick a template, choose parameters (e.g. date range),
     compile, and view the PDF.
+  - **Reset**: restore the template's factory source (from the app's built-in
+    templates) while keeping its current name.
 - PDF viewing: QtPdf (`QPdfDocument`/`QPdfView`, available in PySide6 ≥ 6.4)
   for an in-app preview, plus "Save as…" to write the PDF to disk and "Open
   in..." to open in the host OS's PDF preview app.
@@ -162,46 +187,130 @@ failure to do this is a database inconsistency.
 ### Report types
 
 - Trial balance
-- Income statement (profit & loss): performance roots, split into operating
-  (EBITDA) and non-recurring (post-EBITDA) sections by operating class
-- Balance sheet: position roots
-- General ledger / transaction listing
+- Income statement (profit & loss): operating and non-recurring roots, split
+  into operating (EBITDA) and non-recurring (post-EBITDA) sections
+- Balance sheet: asset, liability, and equity roots, grouped into current and
+  non-current sections.
+  - The balance sheet will have to necessarily include Net Income and retained
+    earnings from the Income statement, to balance. Retained earnings are
+    computed from all income prior to the last fiscal year-end, and net income
+    is all income after that point. These are reported as separate line-items in
+    Equity.
+  - The statement reflects the data as-is: if the books contain unbalanced
+    transactions it may not balance (see Open questions).
+- General ledger listing analogous to the Ledger detail view.
 
-All reports must accept a date range.
+Each report type is properly understood as a particular JSON shape which is
+emitted by the reporting engine. A template must accept the JSON and then the
+compiler will render it. User templates of a given report must accept the same
+JSON and format it.
 
-Reports are identified by a default, or user-given name.
+Balance sheets and trial balance reports must accept an as-of date; Income statements
+and general ledger must accept a date range.
+
+Report templates are identified by name — built-in templates carry default
+names; user-created templates are named by the user.
+
+For any report, the user should be given an option to filter-out unbalanced transactions in the report generation UI.
+
+### Data contract
+
+Each report type emits a JSON payload that becomes the `data` binding in the
+Typst template (see Typst integration above). The payload has a common envelope
+shared by every report, plus a report-specific body.
+
+**Common envelope.** Every payload carries:
+
+- `report` — the report type's identifier (e.g. `"trial_balance"`), so the
+  template and the render pipeline know which shape they are receiving.
+- `company` — the company profile the new-document wizard collects: `name`
+  (string) and `fiscal_year_end` (ISO date string). The trial balance uses the
+  name in its header; the fiscal year-end is carried for the balance sheet's
+  retained-earnings split.
+
+**Formatting rules.** Per the Typst integration design, every amount is a
+pre-formatted string — thousands separators and two decimal places, matching
+the Chart of Accounts view — and every subtotal, total, and percentage is
+computed in the application layer and included in the payload. Templates format
+and lay out; they do not calculate. Dates are ISO strings.
+
+**First report type: trial balance.** The trial balance accepts an as-of date
+and lists every account's balance as of that date, split into debit and credit
+columns.
+
+```json
+{
+  "report": "trial_balance",
+  "company": { "name": "Acme Co", "fiscal_year_end": "2025-12-31" },
+  "as_of": "2026-03-31",
+  "lines": [
+    { "name": "Assets", "depth": 0, "side": "DEBIT", "debit": null, "credit": null },
+    { "name": "Cash", "depth": 1, "side": "DEBIT", "debit": "5,000.00", "credit": null },
+    { "name": "Equity", "depth": 0, "side": "CREDIT", "debit": null, "credit": null },
+    { "name": "Contributed Capital", "depth": 1, "side": "CREDIT", "debit": null, "credit": "5,000.00" }
+  ],
+  "totals": { "debits": "5,000.00", "credits": "5,000.00", "balanced": true }
+}
+```
+
+Fields:
+
+- `as_of` — the as-of date (ISO string), echoed so the report header can show it.
+- `lines` — one entry per account, in depth-first chart order:
+  - `name` — the account's own name; the hierarchy is conveyed by `depth`.
+  - `depth` — the account's depth in the tree (0 for a root), so a template can
+    render the chart's indentation or a flat list.
+  - `side` — the account's natural side, `"DEBIT"` or `"CREDIT"`.
+  - `debit` / `credit` — the balance placed in that column as a formatted
+    string, or `null` when the balance is not in that column. Exactly one is
+    non-null for a non-zero balance; both are `null` for a zero balance.
+- `totals` — precomputed column totals: `debits` and `credits` (formatted
+  strings) and `balanced` (true when the two are equal).
+
+**Design decisions.**
+
+- *Balances are as-of-date, not all-time.* The existing `Account.balance` is
+  all-time; the trial balance sums each account's entries whose transaction is
+  dated on or before `as_of`. The query is built with the data collection.
+- *Each account shows its own balance, not a rolled-up subtotal.* This matches
+  the Chart of Accounts view, which deliberately does not roll sub-account
+  balances into parents. Branch accounts therefore usually show a zero balance
+  (entries are booked to leaves); a template may hide zero-balance rows.
+- *The debit/credit column follows the balance's direction, not the account's
+  natural side.* A balance is signed relative to its account's natural side, so
+  a positive balance on a DEBIT-side account is a debit balance, and a negative
+  balance on a CREDIT-side account is also a debit balance. The column shows the
+  absolute amount; `side` records the natural side for context.
+- *The full chart is included, roots first.* The payload mirrors the chart's
+  tree so a template can group by section. The trial balance does not use
+  `account_class` — it lists every account regardless of classification.
+- *Filtering unbalanced transactions is a generation option.* When the user
+  opts to filter them out, the as-of balances exclude those transactions; the
+  payload's shape is unchanged.
+
 
 ## Implementation steps
 
-- [x] Add `typst` dependency; verify compile-to-PDF works in this environment.
-      (typst-py 0.15.2. Two API facts for the render pipeline: source must
-      be passed as `bytes` — a `str` argument is treated as a file path —
-      and JSON object syntax does not parse as Typst, so the generated
-      `#let data = ...` binding must serialize the payload into Typst
-      dictionary syntax `(key: value, ...)`, not JSON.)
-- [x] Establish common elements to all reports, such as company name, etc.
-      using the `settings` mechanism.
-      (`app/core/reports/common.py`: `ReportCommon` + get/set helpers,
-      stored under the `reports.common` settings key.)
+- [x] Establish common elements to all reports, such as company name and fiscal
+      year-end using the `settings` mechanism. A new creation wizard obtains a
+      company name and FY end from the user as part of the New Document step and
+      writes them to the new document's settings.
+- [x] Remove the "Retained Earnings" account from the sample accounts.
 - [x] Define the data contract (JSON shape) for the first report type.
-      (Trial balance, in `app/core/reports/contract.py` as TypedDicts:
-      `report` discriminator, shared `common` section, ISO `date_range`,
-      rows with pre-formatted two-decimal amount strings — empty string
-      for zero — and column totals computed upstream.)
-- [ ] `report_templates` table + seeding of built-in templates.
-- [ ] Add `statement_role` and `operating_class` columns to the `accounts`
-      schema.
-- [ ] Validate both classifications in `AccountData`/`create_account`/
-      `update_account` (root accounts only; operating class must match the
-      statement role).
-- [ ] Classify the sample chart's roots (`SAMPLE_ACCOUNTS`) so seeded
-      documents start consistent.
-- [ ] Account dialog: statement role and operating class controls for root
-      accounts.
-- [ ] Data-collection functions for the first report type.
-- [ ] Render pipeline: template + data → PDF bytes, with error reporting for
+- [x] `report_templates` table + seeding of built-in templates.
+- [x] Add the `account_class` column to the `accounts` schema.
+- [x] Validate `account_class` in `AccountData`/`create_account`/
+      `update_account` (root accounts only; required).
+- [x] Reorganize the sample chart (`SAMPLE_ACCOUNTS`) so seeded
+      documents start consistent. Present root accounts may need to be
+      reclassified, and the seeding and account-prefill paths must carry the
+      new field.
+- [x] Settings dialog: control of company name and FY end.
+- [x] Account dialog: account class control for root accounts.
+- [x] Data-collection functions for the first report type.
+- [x] Render pipeline: template + data → PDF bytes, with error reporting for
       invalid Typst source.
-- [ ] Reports source + detail view (template list, editor, generate).
+- [x] Reports source + detail view (template list, editor, generate).
 - [ ] PDF preview + save-to-file.
 - [ ] Tests: data collection, rendering, template CRUD, UI smoke tests.
 - [ ] README section on reports and template authoring.
@@ -213,9 +322,8 @@ Reports are identified by a default, or user-given name.
 - Render tests: compile a small template and assert PDF output; assert
   compile errors surface as user-facing messages rather than crashes.
 - Template CRUD tests against a temp database.
-- Validation tests: classifications rejected on non-root accounts; operating
-  class rejected when it does not match the statement role; roots rejected
-  when missing a required statement_role or operating_class.
-- Report tests: balance sheet collects position roots; income statement
-  splits performance roots by operating class.
+- Validation tests: account_class rejected on non-root accounts; roots
+  rejected when missing account_class.
+- Report tests: balance sheet collects balance-sheet classes and groups them
+  by term; income statement splits operating vs. non-recurring roots.
 - pytest-qt smoke tests for the Reports view (headless, like the rest).

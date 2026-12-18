@@ -33,6 +33,11 @@ from app.core.fetch.imports import (
     fetch_matched_entry_ids,
     fetch_pending_review_count,
 )
+from app.core.fetch.report_templates import (
+    ReportTemplateRow,
+    fetch_report_template,
+    fetch_report_templates,
+)
 from app.core.fetch.transactions import (
     LedgerEntry,
     LedgerTransaction,
@@ -52,6 +57,7 @@ __all__ = [
     "LedgerEntry",
     "LedgerTransaction",
     "MatchCandidate",
+    "ReportTemplateRow",
     "TransactionEntryRow",
     "fetch_account",
     "fetch_account_by_bank_ids",
@@ -71,6 +77,8 @@ __all__ = [
     "fetch_match_candidates",
     "fetch_matched_entry_ids",
     "fetch_pending_review_count",
+    "fetch_report_template",
+    "fetch_report_templates",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",
     "fetch_unbalanced_transaction_count",

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from app.core import database as database_module
 from app.core.fetch import fetch_account, fetch_account_rows
 from app.core.mutate import AccountData
-from app.core.types import AccountSide
+from app.core.types import AccountClass, AccountSide
 from app.windows.ui_state import UiStateMixin
 
 # Minimum width of the form's fields, so they start out roomy rather
@@ -26,6 +26,20 @@ _FIELD_MIN_WIDTH = 300
 
 # The parent combo's first entry: the account becomes a top-level one.
 _TOP_LEVEL = "(Top level)"
+
+# The class combo's placeholder entry: no class chosen yet.
+_NO_CLASS = "(choose a class)"
+
+# Friendly labels for the account classes, keyed by the enum value.
+_CLASS_LABELS: dict[AccountClass, str] = {
+    AccountClass.CURRENT_ASSET: "Current asset",
+    AccountClass.FIXED_ASSET: "Fixed asset",
+    AccountClass.CURRENT_LIABILITY: "Current liability",
+    AccountClass.LONG_TERM_LIABILITY: "Long-term liability",
+    AccountClass.EQUITY: "Equity",
+    AccountClass.OPERATING: "Operating",
+    AccountClass.NON_RECURRING: "Non-recurring",
+}
 
 
 def _subtree_ids(root_id: int) -> set[int]:
@@ -56,7 +70,11 @@ class AccountDialog(UiStateMixin, QDialog):
     new account; given an account_id it loads that account and edits
     it. The name is the only required field — it may hold no colon,
     since account names double as path segments in the tree — and the
-    OK button stays disabled until a usable one is typed. The parent
+    OK button stays disabled until a usable one is typed. A top-level
+    account must also carry an account class: the Class control shows
+    while the parent picker is "(Top level)" and OK stays disabled
+    until a class is chosen; picking a parent hides and clears it,
+    since only a root carries a classification. The parent
     picker offers every account except the one being edited and its
     sub-accounts. For a new account, ``default_parent_id`` and
     ``default_side`` pre-select its parent and side — the chart passes
@@ -95,18 +113,32 @@ class AccountDialog(UiStateMixin, QDialog):
         side_layout.addWidget(self.credit_radio)
         side_layout.addStretch()
         self.parent_combo = QComboBox()
+        # The account class, chosen only for a top-level account; the
+        # placeholder entry means "no class chosen yet".
+        self.class_combo = QComboBox()
+        self.class_combo.addItem(_NO_CLASS, None)
+        for account_class in AccountClass:
+            self.class_combo.addItem(
+                _CLASS_LABELS[account_class], account_class
+            )
         self.locked_check = QCheckBox("Locked — no new transactions")
 
         # Make the fields roomy and let them grow with the dialog: each
         # field has a minimum width and an expanding horizontal policy,
         # so widening the window widens the fields too.
-        for widget in (self.name_edit, side_widget, self.parent_combo):
+        for widget in (
+            self.name_edit,
+            side_widget,
+            self.parent_combo,
+            self.class_combo,
+        ):
             widget.setMinimumWidth(_FIELD_MIN_WIDTH)
             policy = widget.sizePolicy()
             policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
             widget.setSizePolicy(policy)
 
         form = QFormLayout()
+        self._form = form
         # Let the field column absorb extra width when the dialog grows.
         form.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
@@ -114,6 +146,7 @@ class AccountDialog(UiStateMixin, QDialog):
         form.addRow("Name", self.name_edit)
         form.addRow("Side", side_widget)
         form.addRow("Parent", self.parent_combo)
+        form.addRow("Class", self.class_combo)
         # The Locked option only suits an account that may take
         # transactions; a caller creating one to be balanced against
         # passes allow_lock=False, leaving it out (and unchecked).
@@ -154,9 +187,19 @@ class AccountDialog(UiStateMixin, QDialog):
                 self._on_parent_changed
             )
 
-        # The name is required and must hold no colon: OK stays disabled
-        # until the field carries a usable name.
+        # The class control's visibility follows the parent picker, for
+        # new and editing alike; wired after the defaults so it doesn't
+        # fire during setup, then applied once to set the initial state.
+        self.parent_combo.currentIndexChanged.connect(
+            self._update_class_visibility
+        )
+        self._update_class_visibility()
+
+        # The name is required and must hold no colon, and a top-level
+        # account must also carry a class: OK stays disabled until both
+        # hold.
         self.name_edit.textChanged.connect(self._update_ok_enabled)
+        self.class_combo.currentIndexChanged.connect(self._update_ok_enabled)
         self._update_ok_enabled()
 
         # Lock the height to the content's natural size so the dialog can
@@ -213,6 +256,7 @@ class AccountDialog(UiStateMixin, QDialog):
         self._set_side(account.side)
         self._set_parent(account.parent_id)
         self.locked_check.setChecked(account.locked)
+        self._set_class(account.account_class)
 
     def _set_side(self, side: AccountSide) -> None:
         """Check the radio button for *side*."""
@@ -228,12 +272,54 @@ class AccountDialog(UiStateMixin, QDialog):
                 self.parent_combo.setCurrentIndex(index)
                 return
 
+    def _update_class_visibility(self) -> None:
+        """Show the class control only for a top-level account.
+
+        A root account carries the reporting classification that governs
+        its whole branch; a non-root account never does, so picking a
+        parent hides the control and clears any chosen class.
+        """
+        is_top_level = self.parent_combo.currentData() is None
+        self.class_combo.setVisible(is_top_level)
+        label = self._form.labelForField(self.class_combo)
+        if label is not None:
+            label.setVisible(is_top_level)
+        if not is_top_level:
+            self._set_class(None)
+        # The dialog's height is locked to its content's natural size;
+        # recompute it so showing or hiding the control doesn't leave a
+        # gap or clip the form.
+        self.setFixedHeight(self.sizeHint().height())
+
+    def _set_class(self, account_class: AccountClass | None) -> None:
+        """Select the class combo entry for *account_class*.
+
+        None selects the placeholder, meaning no class is chosen.
+        """
+        if account_class is None:
+            self.class_combo.setCurrentIndex(0)
+            return
+        for index in range(self.class_combo.count()):
+            if self.class_combo.itemData(index) == account_class:
+                self.class_combo.setCurrentIndex(index)
+                return
+
     def _update_ok_enabled(self) -> None:
-        """Enable OK only while the name field holds a usable name."""
+        """Enable OK only while the form holds a usable account.
+
+        The name must be usable; a top-level account must also carry a
+        chosen class. A non-root account has no class control, so the
+        name alone decides.
+        """
         name = self.name_edit.text().strip()
+        name_ok = bool(name) and ":" not in name
+        if self.parent_combo.currentData() is None:
+            class_ok = self.class_combo.currentData() is not None
+        else:
+            class_ok = True
         ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         if ok_button is not None:
-            ok_button.setEnabled(bool(name) and ":" not in name)
+            ok_button.setEnabled(name_ok and class_ok)
 
     def account_data(self) -> AccountData:
         """The form's contents as plain values."""
@@ -242,9 +328,16 @@ class AccountDialog(UiStateMixin, QDialog):
             if self.credit_radio.isChecked()
             else AccountSide.DEBIT
         )
+        parent_id = self.parent_combo.currentData()
+        # A top-level account carries its chosen class; a non-root
+        # account carries none.
+        account_class = (
+            self.class_combo.currentData() if parent_id is None else None
+        )
         return AccountData(
             name=self.name_edit.text().strip(),
             side=side,
-            parent_id=self.parent_combo.currentData(),
+            parent_id=parent_id,
             locked=self.locked_check.isChecked(),
+            account_class=account_class,
         )

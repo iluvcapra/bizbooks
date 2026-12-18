@@ -28,6 +28,7 @@ from sqlalchemy.orm import (
 
 from app.core.types import (
     CONFIRMED_STATUSES,
+    AccountClass,
     AccountSide,
     Amount,
     Cents,
@@ -71,6 +72,14 @@ class Account(Base):
     name: Mapped[str] = mapped_column(String(255))
 
     side: Mapped[AccountSide] = mapped_column(SAEnum(AccountSide, name="account_side"))
+
+    # The reporting classification of a root account. Non-root accounts
+    # never carry it — the root's classification governs its whole branch
+    # — so the column is nullable; validation in app.core.mutate requires
+    # every root to carry one.
+    account_class: Mapped[AccountClass | None] = mapped_column(
+        SAEnum(AccountClass, name="account_class")
+    )
     
     # A locked account refuses new transactions: the booking paths in
     # app.core.mutate and the importers reject anything landing on it,
@@ -407,3 +416,30 @@ class Settings(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict[str, Any]] = mapped_column(Json())
+
+
+class ReportTemplate(Base):
+    """A printable report's Typst template, stored with the document.
+
+    Templates travel with the ``.books`` file. Built-in templates are seeded
+    on first open (``built_in`` is True); the user can edit their source or
+    reset it to the factory version. Templates are identified by name, which
+    is unique within a document.
+    """
+
+    __tablename__ = "report_templates"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), unique=True)
+    source: Mapped[str] = mapped_column(Text)
+    # Built-in templates are seeded from the app's factory set; the user can
+    # edit them or reset them to factory. User-created templates are not
+    # built-in.
+    built_in: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )

@@ -1,85 +1,137 @@
-"""The JSON data contract handed to Typst templates.
+"""The data contract: the JSON shape each report type emits.
 
-Before compiling, the render pipeline serializes a report's payload to
-JSON and prepends it to the template source as a ``#let data = ...``
-binding, so templates read everything through ``data`` and never touch
-the filesystem. This module defines the shape of that payload for each
-report type; the TypedDicts are the contract data-collection functions
-must produce and templates may rely on.
+Every report payload becomes the ``data`` binding in the Typst template (see
+REPORTS_PLAN.md, "Data contract"). The payload has a common envelope — the
+report type identifier and the company profile — plus a report-specific body.
+Amounts are pre-formatted strings and every subtotal and total is computed in
+the application layer, so templates format and lay out without calculating.
 
-Conventions every payload follows:
-
-- ``report`` names the report type, so one template family can tell
-  what it was handed.
-- ``common`` carries the elements shared by all reports (see
-  app.core.reports.common), serialized as plain values.
-- Amounts are decimal strings with exactly two decimal places
-  (e.g. ``"5000.00"``), pre-formatted in the application layer from
-  the database's integer cents. Zero amounts serialize as the empty
-  string, so templates print blanks where a report shows none.
-  Templates never compute money: totals and column placement are done
-  in SQL or in the application layer, and Typst arithmetic is a last
-  resort.
-- Dates are ISO-8601 strings (``YYYY-MM-DD``).
-
-Note for the render pipeline: JSON object syntax does not parse as
-Typst, so the generated binding must convert the payload into Typst
-dictionary syntax ``(key: value, ...)`` rather than embedding the JSON
-text itself.
+The trial balance, income statement, and balance sheet contracts are defined
+here; the general ledger contract joins as that report type is built.
 """
 
 from __future__ import annotations
 
-from typing import Literal, TypedDict
+from typing import TypedDict
 
 
-class CommonSection(TypedDict):
-    """The elements every report shares (app.core.reports.common)."""
+class Company(TypedDict):
+    """The company profile every report header draws on."""
 
-    company_name: str
-
-
-class DateRangeSection(TypedDict):
-    """The inclusive date range the report covers, ISO-8601 dates."""
-
-    start: str
-    end: str
+    name: str
+    fiscal_year_end: str  # ISO date
 
 
-class TrialBalanceRow(TypedDict):
-    """One account's line on the trial balance.
+class TrialBalanceLine(TypedDict):
+    """One account's row in the trial balance.
 
-    ``name`` is the account's own name (not its full path); ``level``
-    is its depth in the chart (roots are 0) and ``parent_id`` its
-    place in the tree, so templates can indent or group. ``side`` is
-    the account's natural side. Exactly one of ``debit`` and
-    ``credit`` holds the account's balance for the period, placed by
-    the application layer from the balance's sign; both are empty for
-    an account with no movement.
+    ``debit`` and ``credit`` hold the balance placed in that column as a
+    formatted string, or None when the balance is not in that column. Exactly
+    one is non-null for a non-zero balance; both are None for a zero balance.
     """
 
-    account_id: int
     name: str
-    side: Literal["DEBIT", "CREDIT"]
-    parent_id: int | None
-    level: int
-    debit: str
-    credit: str
+    depth: int
+    side: str  # "DEBIT" or "CREDIT" — the account's natural side
+    debit: str | None
+    credit: str | None
 
 
 class TrialBalanceTotals(TypedDict):
-    """Column totals; equal on balanced books."""
+    """The trial balance's precomputed column totals."""
 
-    debit: str
-    credit: str
+    debits: str
+    credits: str
+    balanced: bool
 
 
-class TrialBalancePayload(TypedDict):
-    """The trial balance payload: every account's period movement,
-    split into debit and credit columns, with column totals."""
+class TrialBalanceReport(TypedDict):
+    """The trial balance payload: the first report type's data contract."""
 
-    report: Literal["trial_balance"]
-    common: CommonSection
-    date_range: DateRangeSection
-    rows: list[TrialBalanceRow]
+    report: str  # "trial_balance"
+    company: Company
+    as_of: str  # ISO date
+    lines: list[TrialBalanceLine]
     totals: TrialBalanceTotals
+
+
+class ReportLine(TypedDict):
+    """One account's row in a statement section.
+
+    ``amount`` is a pre-formatted string in the account's natural balance
+    sign: positive on its natural side, negative on the opposite side.
+    """
+
+    name: str
+    depth: int
+    amount: str
+
+
+class StatementSection(TypedDict):
+    """A statement section: its lines and precomputed total.
+
+    The total is computed in the section's accounting sign (assets
+    debit-positive; liabilities, equity, and income credit-positive), so
+    contra accounts reduce it.
+    """
+
+    lines: list[ReportLine]
+    total: str
+
+
+class IncomeStatementReport(TypedDict):
+    """The income statement payload: operating and non-recurring sections."""
+
+    report: str  # "income_statement"
+    company: Company
+    start: str  # ISO date
+    end: str  # ISO date
+    operating: StatementSection
+    non_recurring: StatementSection
+    net_income: str
+
+
+class BalanceSheetAssets(TypedDict):
+    """The balance sheet's asset sections and their total."""
+
+    current: StatementSection
+    non_current: StatementSection
+    total: str
+
+
+class BalanceSheetLiabilities(TypedDict):
+    """The balance sheet's liability sections and their total."""
+
+    current: StatementSection
+    non_current: StatementSection
+    total: str
+
+
+class BalanceSheetEquity(TypedDict):
+    """The balance sheet's equity section, including retained earnings and
+    net income as separate line items."""
+
+    lines: list[ReportLine]
+    total: str
+
+
+class BalanceSheetTotals(TypedDict):
+    """The balance sheet's precomputed totals and balance check."""
+
+    assets: str
+    liabilities: str
+    equity: str
+    liabilities_and_equity: str
+    balanced: bool
+
+
+class BalanceSheetReport(TypedDict):
+    """The balance sheet payload: assets, liabilities, and equity."""
+
+    report: str  # "balance_sheet"
+    company: Company
+    as_of: str  # ISO date
+    assets: BalanceSheetAssets
+    liabilities: BalanceSheetLiabilities
+    equity: BalanceSheetEquity
+    totals: BalanceSheetTotals

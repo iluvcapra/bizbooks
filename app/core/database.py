@@ -8,7 +8,8 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.schema import Account, Base, Entry, Transaction
+from app.core.reports.templates import BUILT_IN_TEMPLATES, repair_stale_source
+from app.core.schema import Account, Base, Entry, ReportTemplate, Transaction
 
 
 def has_accounts(session: Session) -> bool:
@@ -23,7 +24,10 @@ def seed_accounts(session: Session, roots: Sequence[Account]) -> None:
         # A transient source account carries None for locked until it is
         # flushed, so bool() normalizes it to False.
         row = Account(
-            name=source.name, side=source.side, locked=bool(source.locked)
+            name=source.name,
+            side=source.side,
+            locked=bool(source.locked),
+            account_class=source.account_class,
         )
         if parent is not None:
             row.parent = parent
@@ -50,6 +54,52 @@ def seed_entries(
         for entry_date, entry in dated_entries:
             entry.transaction = Transaction(date=entry_date)
             account.entries.append(entry)
+
+
+def has_report_templates(session: Session) -> bool:
+    """True if the report_templates table holds at least one row."""
+    return bool(
+        session.scalar(select(func.count()).select_from(ReportTemplate))
+    )
+
+
+def seed_report_templates(session: Session) -> None:
+    """Persist the app's built-in report templates into the document."""
+    for template in BUILT_IN_TEMPLATES:
+        session.add(
+            ReportTemplate(
+                name=template.name, source=template.source, built_in=True
+            )
+        )
+
+
+def refresh_report_templates(session: Session) -> None:
+    """Repair built-in templates still carrying a known broken snippet.
+
+    Only the broken snippet is replaced, so edits elsewhere in a built-in
+    template are preserved. User-created templates are left alone.
+    """
+    for template in session.scalars(
+        select(ReportTemplate).where(ReportTemplate.built_in.is_(True))
+    ):
+        template.source = repair_stale_source(template.source)
+
+
+def ensure_report_templates(session: Session) -> None:
+    """Add any missing built-in templates and repair stale factory snippets.
+
+    Documents created before a report type existed gain its built-in
+    template on open; existing templates keep their edits.
+    """
+    existing_names = set(session.scalars(select(ReportTemplate.name)))
+    for template in BUILT_IN_TEMPLATES:
+        if template.name not in existing_names:
+            session.add(
+                ReportTemplate(
+                    name=template.name, source=template.source, built_in=True
+                )
+            )
+    refresh_report_templates(session)
 
 
 class Database:
@@ -80,13 +130,22 @@ class Database:
         Base.metadata.create_all(engine)
         session_factory = sessionmaker(bind=engine, expire_on_commit=False)
         db = cls(engine, session_factory)
-        if seed_roots is not None or entries is not None:
-            with db.session_scope() as session:
-                if not has_accounts(session):
-                    if seed_roots is not None:
-                        seed_accounts(session, seed_roots)
-                    if entries is not None:
-                        seed_entries(session, entries)
+        with db.session_scope() as session:
+            if (
+                (seed_roots is not None or entries is not None)
+                and not has_accounts(session)
+            ):
+                if seed_roots is not None:
+                    seed_accounts(session, seed_roots)
+                if entries is not None:
+                    seed_entries(session, entries)
+            # Built-in report templates are seeded into every document on
+            # first open, mirroring how the sample chart seeds new ones.
+            if not has_report_templates(session):
+                seed_report_templates(session)
+            # Existing documents gain newly introduced built-in templates
+            # and pick up factory fixes without losing user edits.
+            ensure_report_templates(session)
         return db
 
     @contextmanager

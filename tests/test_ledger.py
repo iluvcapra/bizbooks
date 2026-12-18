@@ -29,7 +29,7 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.settings import get_setting
-from app.core.types import AccountSide, EntryStatus, ImportStatus
+from app.core.types import AccountClass, AccountSide, EntryStatus, ImportStatus
 from app.sections import ledger as ledger_mod
 from app.sections.ledger import LedgerItem
 from app.util import STATUS_COLUMN_WIDTH
@@ -575,7 +575,11 @@ def test_ledger_balance_with_new_account_creates_and_books(
 
     def fake_create(parent):
         return create_account(
-            AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+            AccountData(
+                name="Misc Expense",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.OPERATING,
+            )
         )
 
     monkeypatch.setattr(

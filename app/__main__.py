@@ -10,7 +10,6 @@ from app.core.config import last_document
 from app.windows.main_window import (
     MainWindow,
     prompt_for_database,
-    prompt_for_new_database,
 )
 from app.windows.startup import prompt_for_startup_choice
 
@@ -38,18 +37,23 @@ def _remembered_document() -> str | None:
     return last
 
 
-def _prompt_for_document(window: MainWindow) -> str | None:
-    """Ask which document to start with; None if the user cancelled."""
+def _prompt_for_document(window: MainWindow) -> bool:
+    """Ask which document to start with; True if one was activated."""
     choice = prompt_for_startup_choice(
         window, last_document=_remembered_document()
     )
     if choice == "open":
-        return prompt_for_database(window)
+        path = prompt_for_database(window)
+        if path is not None:
+            return window.open_document(path)
+        return False
     if choice == "new":
-        return prompt_for_new_database(window)
+        return window.create_new_document()
     if choice == "last":
-        return last_document()
-    return None
+        path = last_document()
+        if path is not None:
+            return window.open_document(path)
+    return False
 
 
 def main() -> None:
@@ -70,9 +74,7 @@ def main() -> None:
         opened = window.open_document(path)
 
     if not opened:
-        path = _prompt_for_document(window)
-        if path is not None:
-            opened = window.open_document(path)
+        opened = _prompt_for_document(window)
 
     if not opened:
         # Cancelled at the prompt, or the document could not be opened:

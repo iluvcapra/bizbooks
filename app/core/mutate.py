@@ -8,15 +8,18 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
+from app.core.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import (
     Account,
     Contact,
     Entry,
     ImportedTransaction,
     ImportRun,
+    ReportTemplate,
     Transaction,
 )
 from app.core.types import (
+    AccountClass,
     AccountSide,
     Amount,
     ContactKind,
@@ -32,13 +35,16 @@ class AccountData(NamedTuple):
     ``parent_id`` is None for a top-level account. The name doubles as a
     colon-delimited path segment in the tree's sort key, so it may hold
     no colon (the schema rejects one). ``locked`` marks the account as
-    closed to new transactions.
+    closed to new transactions. ``account_class`` is the reporting
+    classification of a top-level account; it is None for every other
+    account (see ``_validate_account_class``).
     """
 
     name: str
     side: AccountSide
     parent_id: int | None = None
     locked: bool = False
+    account_class: AccountClass | None = None
 
 
 # The refusal the booking paths raise for a locked account: new
@@ -58,6 +64,23 @@ def _clean_account_name(name: str) -> str:
     return cleaned
 
 
+def _validate_account_class(
+    parent_id: int | None, account_class: AccountClass | None
+) -> None:
+    """Reject an account_class that doesn't match the account's position.
+
+    A top-level account (no parent) must carry a classification: it
+    governs its whole branch, so reports route the branch by it. A
+    non-root account must not carry one — the root's classification
+    already governs it.
+    """
+    if parent_id is None:
+        if account_class is None:
+            raise ValueError("A top-level account must have an account class")
+    elif account_class is not None:
+        raise ValueError("Only top-level accounts can have an account class")
+
+
 def create_account(data: AccountData) -> int:
     """Persist a new account and return its id.
 
@@ -65,6 +88,7 @@ def create_account(data: AccountData) -> int:
     *data.parent_id* names an unknown account.
     """
     name = _clean_account_name(data.name)
+    _validate_account_class(data.parent_id, data.account_class)
     with session_scope() as session:
         parent = None
         if data.parent_id is not None:
@@ -72,7 +96,11 @@ def create_account(data: AccountData) -> int:
             if parent is None:
                 raise ValueError(f"Account {data.parent_id!r} was not found")
         account = Account(
-            name=name, side=data.side, parent=parent, locked=data.locked
+            name=name,
+            side=data.side,
+            parent=parent,
+            locked=data.locked,
+            account_class=data.account_class,
         )
         session.add(account)
         # Assign the id before the scope commits, so it can be returned.
@@ -108,6 +136,7 @@ def update_account(account_id: int, data: AccountData) -> None:
     subtree).
     """
     name = _clean_account_name(data.name)
+    _validate_account_class(data.parent_id, data.account_class)
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
@@ -127,6 +156,7 @@ def update_account(account_id: int, data: AccountData) -> None:
         account.side = data.side
         account.parent = parent
         account.locked = data.locked
+        account.account_class = data.account_class
 
 
 def delete_account(account_id: int) -> None:
@@ -717,3 +747,102 @@ def update_contact(contact_id: int, data: ContactData) -> None:
         contact.postal_code = data.postal_code
         contact.country = data.country
         contact.notes = data.notes
+
+
+class ReportTemplateData(NamedTuple):
+    """A report template's fields as plain values, for creation or update."""
+
+    name: str
+    source: str = ""
+
+
+def _clean_template_name(name: str) -> str:
+    """Validate and normalize a report template name."""
+    cleaned = name.strip()
+    if not cleaned:
+        raise ValueError("A report template needs a name")
+    return cleaned
+
+
+def _ensure_unique_template_name(
+    session, name: str, exclude_id: int | None = None
+) -> None:
+    """Raise ValueError if another template already carries *name*."""
+    stmt = select(ReportTemplate.id).where(ReportTemplate.name == name)
+    if exclude_id is not None:
+        stmt = stmt.where(ReportTemplate.id != exclude_id)
+    if session.scalars(stmt).first() is not None:
+        raise ValueError(f"A report template named {name!r} already exists")
+
+
+def create_report_template(data: ReportTemplateData) -> int:
+    """Persist a new user report template and return its id.
+
+    Raises ValueError if the name is blank or already used by another
+    template in the document.
+    """
+    name = _clean_template_name(data.name)
+    with session_scope() as session:
+        _ensure_unique_template_name(session, name)
+        template = ReportTemplate(
+            name=name, source=data.source, built_in=False
+        )
+        session.add(template)
+        session.flush()
+        return template.id
+
+
+def update_report_template(
+    template_id: int, data: ReportTemplateData
+) -> None:
+    """Rewrite an existing report template's name and source from *data*.
+
+    Raises ValueError if the template id is unknown, the name is blank,
+    or another template already carries the name.
+    """
+    name = _clean_template_name(data.name)
+    with session_scope() as session:
+        template = session.get(ReportTemplate, template_id)
+        if template is None:
+            raise ValueError(f"Report template {template_id!r} was not found")
+        _ensure_unique_template_name(session, name, exclude_id=template_id)
+        template.name = name
+        template.source = data.source
+
+
+def delete_report_template(template_id: int) -> None:
+    """Delete a user report template.
+
+    Built-in templates cannot be deleted — they can be edited or reset
+    to their factory source instead. Raises ValueError if the id is
+    unknown or the template is built-in.
+    """
+    with session_scope() as session:
+        template = session.get(ReportTemplate, template_id)
+        if template is None:
+            raise ValueError(f"Report template {template_id!r} was not found")
+        if template.built_in:
+            raise ValueError("Built-in report templates cannot be deleted")
+        session.delete(template)
+
+
+def reset_report_template(template_id: int) -> None:
+    """Restore a built-in template's factory source, keeping its name.
+
+    Raises ValueError if the id is unknown, the template is not
+    built-in, or no factory template matches its current name.
+    """
+    with session_scope() as session:
+        template = session.get(ReportTemplate, template_id)
+        if template is None:
+            raise ValueError(f"Report template {template_id!r} was not found")
+        if not template.built_in:
+            raise ValueError("Only built-in report templates can be reset")
+        factory = next(
+            (t for t in BUILT_IN_TEMPLATES if t.name == template.name), None
+        )
+        if factory is None:
+            raise ValueError(
+                f"No factory template named {template.name!r}"
+            )
+        template.source = factory.source

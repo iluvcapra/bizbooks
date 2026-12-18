@@ -7,11 +7,16 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
-from PySide6.QtWidgets import QComboBox, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QListWidget, QMessageBox
 from sqlalchemy import select
 
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
+from app.core.reports.profile import (
+    CompanyProfile,
+    get_company_profile,
+    set_company_profile,
+)
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
@@ -20,6 +25,7 @@ from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
+from app.sections.reports import ReportsItem
 from app.sections.statements import StatementsSourceItem
 from app.windows.main_window import (
     MainWindow,
@@ -35,7 +41,7 @@ def test_main_window_builds_with_all_sources(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     assert window.windowTitle() == "BizBooks"
-    assert window.sources_list.count() == 5
+    assert window.sources_list.count() == 6
 
 
 def test_main_window_title_includes_document_name(qtbot, initialized_db, tmp_path):
@@ -199,7 +205,11 @@ def test_menu_structure(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     menubar = window.menuBar()
-    assert [action.text() for action in menubar.actions()] == ["&File", "&Help"]
+    assert [action.text() for action in menubar.actions()] == [
+        "&File",
+        "&Settings",
+        "&Help",
+    ]
 
     file_texts = [
         action.text()
@@ -208,9 +218,16 @@ def test_menu_structure(qtbot, initialized_db):
     ]
     assert file_texts == ["&New...", "&Open...", "E&xit"]
 
-    help_texts = [
+    settings_texts = [
         action.text()
         for action in menubar.actions()[1].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
+        if action.text()
+    ]
+    assert settings_texts == ["&Company..."]
+
+    help_texts = [
+        action.text()
+        for action in menubar.actions()[2].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
         if action.text()
     ]
     assert help_texts == ["&About"]
@@ -227,6 +244,36 @@ def test_exit_action_closes_window(qtbot, initialized_db):
     assert not window.isVisible()
 
 
+def test_edit_company_profile_saves(qtbot, initialized_db, monkeypatch):
+    """The Settings action edits the document's company profile."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    set_company_profile("Old Co", date(2024, 1, 1))
+    old = CompanyProfile(name="Old Co", fiscal_year_end=date(2024, 1, 1))
+    new = CompanyProfile(name="New Co", fiscal_year_end=date(2025, 12, 31))
+
+    prefilled: list = []
+
+    class _FakeDialog:
+        def __init__(self, parent=None, profile=None):
+            prefilled.append(profile)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def company_profile(self):
+            return new
+
+    monkeypatch.setattr("app.windows.main_window.CompanyDialog", _FakeDialog)
+    window._on_edit_company_profile()
+
+    # The dialog opened pre-filled with the document's current profile...
+    assert prefilled == [old]
+    # ...and accepting wrote the edited profile back to its settings.
+    assert get_company_profile() == new
+
+
 # --- Creating and opening documents ---
 
 
@@ -240,10 +287,21 @@ def test_on_new_database_activates_document(
     monkeypatch.setattr(
         "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
     )
+    monkeypatch.setattr(
+        "app.windows.main_window.prompt_for_company_profile",
+        lambda parent=None: CompanyProfile(
+            name="Acme Co", fiscal_year_end=date(2025, 12, 31)
+        ),
+    )
     window._on_new_database()
 
     assert path.exists()
     assert window.windowTitle() == "ledger.books — BizBooks"
+    # The wizard's answers land in the new document's settings.
+    profile = get_company_profile()
+    assert profile is not None
+    assert profile.name == "Acme Co"
+    assert profile.fiscal_year_end == date(2025, 12, 31)
 
 
 def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
@@ -253,6 +311,26 @@ def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
         "app.windows.main_window.prompt_for_new_database", lambda parent=None: None
     )
     window._on_new_database()
+    assert window.windowTitle() == "BizBooks"
+
+
+def test_on_new_database_wizard_cancelled(
+    qtbot, initialized_db, tmp_path, monkeypatch
+):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    path = tmp_path / "ledger.books"
+    monkeypatch.setattr(
+        "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
+    )
+    monkeypatch.setattr(
+        "app.windows.main_window.prompt_for_company_profile", lambda parent=None: None
+    )
+    window._on_new_database()
+
+    # Cancelling the wizard abandons the whole flow: no document is created.
+    assert not path.exists()
     assert window.windowTitle() == "BizBooks"
 
 
@@ -448,6 +526,19 @@ def test_contacts_source_shows_its_detail(qtbot, initialized_db):
     assert window.detail_pane._content_layout.count() == 1
     # The contacts detail view is showing: it carries a search box.
     assert window.detail_pane.findChild(QLineEdit) is not None
+
+
+def test_reports_source_shows_its_detail(qtbot, initialized_db):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, source = _source_row(window, ReportsItem)
+    assert source.name == "Reports"
+
+    window.sources_list.setCurrentRow(row)
+    assert window.detail_pane._content_layout.count() == 1
+    # The reports detail view is showing: it carries a template list.
+    assert window.detail_pane.findChild(QListWidget) is not None
 
 
 # --- UI state persistence ---

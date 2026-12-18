@@ -26,6 +26,29 @@ class AccountSide(Enum):
     CREDIT = auto()
 
 
+class AccountClass(Enum):
+    """The reporting classification of a root account.
+
+    A single classification lives on each root account (one with no
+    parent); the hierarchy beneath a root suggests subtotals and
+    summations, so the root's classification governs its whole branch.
+    Each value names exactly what the account is — there is no separate
+    role plus sub-classification. The balance-sheet values carry the
+    asset/liability/equity type and the current/non-current term;
+    OPERATING and NON_RECURRING are the income-statement split. Which
+    statement a root feeds, and its type and term, are derived from the
+    class rather than stored alongside it.
+    """
+
+    CURRENT_ASSET = auto()
+    FIXED_ASSET = auto()
+    CURRENT_LIABILITY = auto()
+    LONG_TERM_LIABILITY = auto()
+    EQUITY = auto()
+    OPERATING = auto()
+    NON_RECURRING = auto()
+
+
 class ContactKind(Enum):
     """The role a contact plays in the business.
 

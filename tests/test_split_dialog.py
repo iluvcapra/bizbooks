@@ -14,7 +14,7 @@ from app.core.database import initialize
 from app.core.mutate import AccountData, EntryUpdate, SplitLeg, create_account
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountSide, Amount, EntryStatus, ImportStatus
+from app.core.types import AccountClass, AccountSide, Amount, EntryStatus, ImportStatus
 from app.windows.split_dialog import SplitDialog
 
 
@@ -1022,7 +1022,11 @@ def test_account_menu_new_account_creates_and_assigns(
 
     def fake_create(parent):
         account_id = create_account(
-            AccountData(name="Misc Expense", side=AccountSide.DEBIT)
+            AccountData(
+                name="Misc Expense",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.OPERATING,
+            )
         )
         created.append(account_id)
         return account_id

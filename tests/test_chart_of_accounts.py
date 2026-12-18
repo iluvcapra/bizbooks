@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -13,7 +15,9 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import fetch_account_rows
 from app.core.mutate import AccountData, create_account
-from app.core.types import AccountSide
+from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.core.schema import Account
+from app.core.types import AccountClass, AccountSide
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.windows.account_dialog import AccountDialog
 
@@ -32,6 +36,11 @@ def _ok_button(dialog: AccountDialog) -> QPushButton:
     return button
 
 
+def _count_tree(accounts: Sequence[Account]) -> int:
+    """Count *accounts* and every account beneath them."""
+    return sum(1 + _count_tree(account.children) for account in accounts)
+
+
 # --- The dialog ---
 
 
@@ -41,8 +50,8 @@ def test_account_dialog_account_data(qtbot, initialized_db):
 
     dialog.name_edit.setText("  Accounts Payable  ")
     dialog.credit_radio.setChecked(True)  # Credit
-    # Pick the "Liabilities" entry in the parent combo.
-    liabilities_id = _account_id("Liabilities")
+    # Pick the "Current Liabilities" entry in the parent combo.
+    liabilities_id = _account_id("Current Liabilities")
     for index in range(dialog.parent_combo.count()):
         if dialog.parent_combo.itemData(index) == liabilities_id:
             dialog.parent_combo.setCurrentIndex(index)
@@ -55,7 +64,7 @@ def test_account_dialog_account_data(qtbot, initialized_db):
 
 def test_account_dialog_default_parent_preselects(qtbot, initialized_db):
     """A default_parent_id pre-selects that account as the new parent."""
-    assets_id = _account_id("Assets")
+    assets_id = _account_id("Current Assets")
     dialog = AccountDialog(default_parent_id=assets_id)
     qtbot.addWidget(dialog)
 
@@ -86,13 +95,13 @@ def test_account_dialog_side_follows_parent(qtbot, initialized_db):
     dialog = AccountDialog()
     qtbot.addWidget(dialog)
 
-    # Liabilities is a credit-side account.
-    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
+    # Current Liabilities is a credit-side account.
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Current Liabilities")))
     assert dialog.credit_radio.isChecked()
     assert dialog.account_data().side is AccountSide.CREDIT
 
-    # Assets is debit-side; re-pointing the parent follows it.
-    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Assets")))
+    # Current Assets is debit-side; re-pointing the parent follows it.
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Current Assets")))
     assert dialog.debit_radio.isChecked()
     assert dialog.account_data().side is AccountSide.DEBIT
 
@@ -102,7 +111,7 @@ def test_account_dialog_top_level_parent_leaves_side(qtbot, initialized_db):
     dialog = AccountDialog()
     qtbot.addWidget(dialog)
 
-    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Current Liabilities")))
     assert dialog.credit_radio.isChecked()
 
     # Back to (Top level): the side stays where the parent left it.
@@ -119,7 +128,7 @@ def test_account_dialog_editing_keeps_its_own_side(qtbot, initialized_db):
     assert dialog.debit_radio.isChecked()
 
     # Re-point its parent at a credit-side account: the side stays.
-    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Liabilities")))
+    dialog.parent_combo.setCurrentIndex(_parent_index(dialog, _account_id("Current Liabilities")))
     assert dialog.debit_radio.isChecked()
 
 
@@ -158,6 +167,10 @@ def test_account_dialog_ok_disabled_until_usable_name(qtbot, initialized_db):
     ok_button = _ok_button(dialog)
     assert not ok_button.isEnabled()
 
+    # A top-level account also needs a class; choose one so the name is
+    # the only thing standing between the form and an enabled OK.
+    dialog.class_combo.setCurrentIndex(1)
+
     dialog.name_edit.setText("Cash")
     assert ok_button.isEnabled()
 
@@ -190,33 +203,29 @@ def test_account_dialog_populates_for_editing(qtbot, initialized_db):
 
 def test_account_dialog_parent_list_excludes_own_subtree(qtbot, initialized_db):
     """Editing an account keeps it and its sub-accounts out of the picker."""
-    assets_id = _account_id("Assets")
-    dialog = AccountDialog(account_id=assets_id)
+    current_assets_id = _account_id("Current Assets")
+    dialog = AccountDialog(account_id=current_assets_id)
     qtbot.addWidget(dialog)
 
     offered = {
         dialog.parent_combo.itemData(index)
         for index in range(dialog.parent_combo.count())
     }
-    # None for "(Top level)", plus every account outside Assets' subtree.
+    # None for "(Top level)", plus every account outside Current Assets'
+    # subtree.
     assert None in offered
     subtree = {
         _account_id(name)
         for name in (
-            "Assets",
             "Current Assets",
-            "Fixed Assets",
             "Cash",
             "Accounts Receivable",
             "Inventory",
-            "Equipment",
-            "Buildings",
-            "Accumulated Depreciation",
         )
     }
     assert offered.isdisjoint(subtree)
     # Accounts elsewhere in the chart stay offered.
-    assert _account_id("Liabilities") in offered
+    assert _account_id("Fixed Assets") in offered
 
 
 def test_account_dialog_locked_round_trips(qtbot, initialized_db):
@@ -231,7 +240,10 @@ def test_account_dialog_locked_round_trips(qtbot, initialized_db):
     # An account stored locked comes back checked.
     account_id = create_account(
         AccountData(
-            name="Closed Account", side=AccountSide.DEBIT, locked=True
+            name="Closed Account",
+            side=AccountSide.DEBIT,
+            locked=True,
+            account_class=AccountClass.CURRENT_ASSET,
         )
     )
     editor = AccountDialog(account_id=account_id)
@@ -242,11 +254,65 @@ def test_account_dialog_locked_round_trips(qtbot, initialized_db):
 
     # Unlocked accounts come back unchecked.
     open_id = create_account(
-        AccountData(name="Open Account", side=AccountSide.DEBIT)
+        AccountData(
+            name="Open Account",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
     plain = AccountDialog(account_id=open_id)
     qtbot.addWidget(plain)
     assert not plain.locked_check.isChecked()
+
+
+def test_account_dialog_class_for_top_level(qtbot, initialized_db):
+    """A top-level account carries its chosen class."""
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    # The class combo offers the placeholder plus every account class.
+    assert dialog.class_combo.count() == len(AccountClass) + 1
+    assert dialog.class_combo.itemData(0) is None
+
+    dialog.name_edit.setText("Cash")
+    dialog.class_combo.setCurrentIndex(1)
+
+    data = dialog.account_data()
+    assert data.parent_id is None
+    assert data.account_class is AccountClass.CURRENT_ASSET
+
+
+def test_account_dialog_picking_parent_clears_class(qtbot, initialized_db):
+    """Choosing a parent clears the class; only a root carries one."""
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    dialog.name_edit.setText("Cash")
+    dialog.class_combo.setCurrentIndex(1)
+    assert dialog.class_combo.currentData() is not None
+
+    dialog.parent_combo.setCurrentIndex(
+        _parent_index(dialog, _account_id("Current Assets"))
+    )
+
+    assert dialog.class_combo.currentData() is None
+    assert dialog.account_data().account_class is None
+
+
+def test_account_dialog_editing_root_shows_class(qtbot, initialized_db):
+    """Editing a top-level account loads its class."""
+    account_id = create_account(
+        AccountData(
+            name="Misc Root",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.OPERATING,
+        )
+    )
+    dialog = AccountDialog(account_id=account_id)
+    qtbot.addWidget(dialog)
+
+    assert dialog.class_combo.currentData() is AccountClass.OPERATING
+    assert dialog.account_data().account_class is AccountClass.OPERATING
 
 
 # --- The section's detail view ---
@@ -297,7 +363,11 @@ def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
             return QDialog.DialogCode.Accepted
 
         def account_data(self):
-            return AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+            return AccountData(
+                name="Petty Cash",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.CURRENT_ASSET,
+            )
 
     monkeypatch.setattr(
         "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
@@ -341,7 +411,7 @@ def test_new_account_button_cancel_creates_nothing(
     _button(detail, "New Account...").click()
 
     assert "Petty Cash" not in _names(tree)
-    assert len(fetch_account_rows()) == 28  # the sample chart, untouched
+    assert len(fetch_account_rows()) == _count_tree(SAMPLE_ACCOUNTS)
 
 
 def test_new_account_prefills_selected_tree_account(
@@ -372,18 +442,18 @@ def test_new_account_prefills_selected_tree_account(
 
     chart = ChartOfAccountsItem()
     detail, tree = _detail(chart)
-    assets_id = _account_id("Assets")
-    assets_item = next(
+    current_assets_id = _account_id("Current Assets")
+    current_assets_item = next(
         tree.topLevelItem(i)
         for i in range(tree.topLevelItemCount())
-        if tree.topLevelItem(i).text(0) == "Assets"
+        if tree.topLevelItem(i).text(0) == "Current Assets"
     )
-    tree.setCurrentItem(assets_item)
+    tree.setCurrentItem(current_assets_item)
 
     _button(detail, "New Account...").click()
 
-    # Assets is a debit-side account, so the dialog inherits both.
-    assert opened == [(assets_id, AccountSide.DEBIT)]
+    # Current Assets is a debit-side account, so the dialog inherits both.
+    assert opened == [(current_assets_id, AccountSide.DEBIT)]
 
 
 def test_new_account_without_selection_has_no_default_parent(
@@ -425,12 +495,24 @@ def test_edit_account_updates_and_reloads(qtbot, initialized_db, monkeypatch):
     class _FakeDialog:
         def __init__(self, parent=None, account_id=None):
             opened.append(account_id)
+            self._account_id = account_id
 
         def exec(self):
             return QDialog.DialogCode.Accepted
 
         def account_data(self):
-            return AccountData(name="Cash on Hand", side=AccountSide.DEBIT)
+            # Preserve the account's current parent so the edit stays a
+            # valid non-root account.
+            parent_id = next(
+                row.parent_id
+                for row in fetch_account_rows()
+                if row.id == self._account_id
+            )
+            return AccountData(
+                name="Cash on Hand",
+                side=AccountSide.DEBIT,
+                parent_id=parent_id,
+            )
 
     monkeypatch.setattr(
         "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
@@ -481,11 +563,11 @@ def _action(menu: QMenu, text: str):
 def test_context_menu_delete_disabled_for_used_account(
     qtbot, initialized_db
 ):
-    """Assets still branches, so its Delete action is disabled."""
+    """Current Assets still branches, so its Delete action is disabled."""
     chart = ChartOfAccountsItem()
     _, tree = _detail(chart)
 
-    menu = chart._build_context_menu(tree, _item(tree, "Assets"))  # pyright: ignore[reportArgumentType]
+    menu = chart._build_context_menu(tree, _item(tree, "Current Assets"))  # pyright: ignore[reportArgumentType]
 
     assert not _action(menu, "Delete...").isEnabled()
     # The other actions stay available.
@@ -496,7 +578,13 @@ def test_context_menu_delete_disabled_for_used_account(
 def test_context_menu_delete_enabled_for_unused_account(
     qtbot, initialized_db
 ):
-    create_account(AccountData(name="Petty Cash", side=AccountSide.DEBIT))
+    create_account(
+        AccountData(
+            name="Petty Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
     chart = ChartOfAccountsItem()
     _, tree = _detail(chart)
 
@@ -507,7 +595,11 @@ def test_context_menu_delete_enabled_for_unused_account(
 
 def test_delete_account_removes_unused(qtbot, initialized_db, monkeypatch):
     petty_id = create_account(
-        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Petty Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
 
     class _FakeMessageBox:
@@ -552,19 +644,23 @@ def test_delete_account_refuses_used_account(qtbot, initialized_db, monkeypatch)
         "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
     )
 
-    # Assets still holds sub-accounts, so deleting it is refused.
-    assets_id = _account_id("Assets")
+    # Current Assets still holds sub-accounts, so deleting it is refused.
+    current_assets_id = _account_id("Current Assets")
     chart = ChartOfAccountsItem()
     _, tree = _detail(chart)
-    chart._delete_account(assets_id, "Assets")
+    chart._delete_account(current_assets_id, "Current Assets")
 
     assert shown, "the refusal should be reported"
-    assert "Assets" in _names(tree)
+    assert "Current Assets" in _names(tree)
 
 
 def test_delete_account_cancel_keeps_account(qtbot, initialized_db, monkeypatch):
     petty_id = create_account(
-        AccountData(name="Petty Cash", side=AccountSide.DEBIT)
+        AccountData(
+            name="Petty Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
     )
 
     class _FakeMessageBox:
