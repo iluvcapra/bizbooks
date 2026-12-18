@@ -8,7 +8,7 @@ which accounts belong to which section and how their signs are presented.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import date
 from decimal import Decimal
 
@@ -58,10 +58,7 @@ def balances_between(
         ).all()
         if unbalanced_ids:
             stmt = stmt.where(Transaction.id.not_in(unbalanced_ids))
-    return {
-        account_id: balance
-        for account_id, balance in session.execute(stmt).all()
-    }
+    return {account_id: balance for account_id, balance in session.execute(stmt).all()}
 
 
 def as_of_balances(
@@ -115,7 +112,7 @@ def _positive_side_for(classes: set[AccountClass]) -> AccountSide:
 
 
 def account_children(
-    accounts: list[Account],
+    accounts: Sequence[Account],
 ) -> dict[int | None, list[Account]]:
     """Group accounts by parent id, with siblings sorted by name."""
     children: dict[int | None, list[Account]] = {}
@@ -126,7 +123,7 @@ def account_children(
     return children
 
 
-def roots(accounts: list[Account]) -> list[Account]:
+def roots(accounts: Sequence[Account]) -> list[Account]:
     """The root accounts, sorted by name."""
     return sorted(
         (account for account in accounts if account.parent_id is None),
@@ -146,7 +143,7 @@ def walk_account(
 
 
 def collect_section(
-    accounts: list[Account],
+    accounts: Sequence[Account],
     children_by_parent: dict[int | None, list[Account]],
     balances: dict[int, Decimal],
     classes: set[AccountClass],
@@ -179,7 +176,7 @@ def collect_section(
 
 
 def total_for_classes(
-    accounts: list[Account],
+    accounts: Sequence[Account],
     children_by_parent: dict[int | None, list[Account]],
     balances: dict[int, Decimal],
     classes: set[AccountClass],
