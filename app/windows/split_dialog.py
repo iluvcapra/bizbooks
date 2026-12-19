@@ -439,13 +439,13 @@ class SplitDialog(UiStateMixin, QDialog):
         """Build the chart-of-accounts picker for one table row."""
         menu = QMenu(self._table)
         for account in fetch_accounts():
-            action = menu.addAction(account.display_name)
+            action = menu.addAction(account.indented_display_name)
             action.setData(account.id)
             # A locked account refuses new transactions, and moving a
             # leg onto one is refused too, so both are disabled.
             action.setEnabled(not account.locked)
             action.triggered.connect(
-                lambda checked=False, r=row, aid=account.id, name=account.display_name: (
+                lambda checked=False, r=row, aid=account.id, name=account.indented_display_name: (
                     self._assign_account(r, aid, name)
                 )
             )

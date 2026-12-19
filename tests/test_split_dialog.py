@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QDialog, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.fetch import AccountOption
+from app.core.fetch import AccountMenuItem
 from app.core.mutate import AccountData, EntryUpdate, SplitLeg, create_account
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
@@ -542,7 +542,7 @@ def _patch_accounts(monkeypatch, accounts):
     monkeypatch.setattr(
         "app.windows.split_dialog.fetch_accounts",
         lambda: [
-            AccountOption(account_id, display_name, False)
+            AccountMenuItem(account_id, display_name, False)
             for account_id, display_name in accounts
         ],
     )

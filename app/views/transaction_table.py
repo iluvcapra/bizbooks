@@ -226,7 +226,7 @@ class TransactionTable(
             all(can_counter(transaction_id) for transaction_id in txn_ids)
         )
         for account in fetch_accounts():
-            action = balance_menu.addAction(account.display_name)
+            action = balance_menu.addAction(account.indented_display_name)
             action.setData(account.id)
             # A locked account refuses new transactions, so booking a
             # counterpart onto one is disabled.

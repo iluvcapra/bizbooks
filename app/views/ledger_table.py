@@ -275,7 +275,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         balance_menu = menu.addMenu("Balance With")
         balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
         for account in fetch_accounts():
-            action = balance_menu.addAction(account.display_name)
+            action = balance_menu.addAction(account.indented_display_name)
             action.setData(account.id)
             # A locked account refuses new transactions, so booking a
             # counterpart onto one is disabled.

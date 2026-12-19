@@ -25,15 +25,15 @@ class AccountRow(NamedTuple):
     balance: Amount | None = None
 
 
-class AccountOption(NamedTuple):
+class AccountMenuItem(NamedTuple):
     """One account as a picker entry: its display name and lock state."""
 
     id: int
-    display_name: str
+    indented_display_name: str
     locked: bool
 
 
-def fetch_accounts() -> list[AccountOption]:
+def fetch_accounts() -> list[AccountMenuItem]:
     """All accounts in chart order (depth-first), indented by depth.
 
     Rides the same recursive CTE as fetch_account_rows, so the combo and
@@ -53,7 +53,7 @@ def fetch_accounts() -> list[AccountOption]:
     with session_scope() as session:
         rows = session.execute(stmt).all()
     return [
-        AccountOption(account_id, "  " * full_name.count(":") + name, locked)
+        AccountMenuItem(account_id, "  " * full_name.count(":") + name, locked)
         for account_id, name, full_name, locked in rows
     ]
 

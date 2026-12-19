@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.core.fetch.accounts import (
-    AccountOption,
+    AccountMenuItem,
     AccountRow,
     fetch_account,
     fetch_account_by_bank_ids,
@@ -49,7 +49,7 @@ from app.core.fetch.transactions import (
 )
 
 __all__ = [
-    "AccountOption",
+    "AccountMenuItem",
     "AccountRow",
     "ContactRow",
     "EntryRow",
