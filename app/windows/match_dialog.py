@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from app.core import database as database_module
 from app.core.fetch import fetch_imported_record, fetch_match_candidates
 from app.core.types import EntryStatus
+from app.i18n import format_placeholders
 from app.util import money_item
 from app.windows.ui_state import UiStateMixin
 
@@ -29,12 +30,13 @@ _COL_MEMO = 3
 _COL_STATUS = 4
 _COLUMN_COUNT = 5
 
-# How an entry's status flag is spelled in the picker.
-_STATUS_LABELS = {
-    EntryStatus.UNSET: "Unset",
-    EntryStatus.CLEARED: "Cleared",
-    EntryStatus.RECONCILED: "Reconciled",
-}
+def _status_label(status: EntryStatus) -> str:
+    """How an entry's status flag is spelled in the picker."""
+    if status is EntryStatus.UNSET:
+        return QCoreApplication.translate("MatchDialog", "Unset")
+    if status is EntryStatus.CLEARED:
+        return QCoreApplication.translate("MatchDialog", "Cleared")
+    return QCoreApplication.translate("MatchDialog", "Reconciled")
 
 
 class MatchDialog(UiStateMixin, QDialog):
@@ -53,17 +55,22 @@ class MatchDialog(UiStateMixin, QDialog):
     settings, like the other dialogs'.
     """
 
-    # Shown on the rows that cannot be picked, and why.
+    # Shown on the rows that cannot be picked, and why. Kept as the
+    # English source string for callers/tests; the runtime text is
+    # translated at the point of use.
     _CLAIMED_TOOLTIP = "Already matched to an imported line"
 
     def __init__(self, parent: QWidget | None = None, *, import_id: int) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Match Imported Transaction")
+        self.setWindowTitle(self.tr("Match Imported Transaction"))
 
         record = fetch_imported_record(import_id)
         if record is None:
             raise ValueError(
-                f"Imported transaction {import_id!r} was not found"
+                format_placeholders(
+                    self.tr("Imported transaction %1 was not found"),
+                    repr(import_id),
+                )
             )
 
         summary = QLabel(
@@ -71,12 +78,18 @@ class MatchDialog(UiStateMixin, QDialog):
             f"  {record.name or ''}".rstrip()
         )
         self._search = QLineEdit()
-        self._search.setPlaceholderText("Search entries...")
+        self._search.setPlaceholderText(self.tr("Search entries..."))
         self._search.setClearButtonEnabled(True)
 
         self._table = QTableWidget(0, _COLUMN_COUNT)
         self._table.setHorizontalHeaderLabels(
-            ["Date", "Amount", "Name", "Memo", "Status"]
+            [
+                self.tr("Date"),
+                self.tr("Amount"),
+                self.tr("Name"),
+                self.tr("Memo"),
+                self.tr("Status"),
+            ]
         )
         self._table.setEditTriggers(
             QAbstractItemView.EditTrigger.NoEditTriggers
@@ -150,7 +163,7 @@ class MatchDialog(UiStateMixin, QDialog):
                 None,  # the amount cell is a money item
                 candidate.name or "",
                 candidate.memo or "",
-                _STATUS_LABELS[candidate.status],
+                _status_label(candidate.status),
             ]
             for column, value in enumerate(values):
                 item = (
@@ -172,7 +185,9 @@ class MatchDialog(UiStateMixin, QDialog):
                     item = self._table.item(row, column)
                     if item is not None:
                         item.setFlags(Qt.ItemFlag.NoItemFlags)
-                        item.setToolTip(self._CLAIMED_TOOLTIP)
+                        item.setToolTip(
+                            self.tr("Already matched to an imported line")
+                        )
         self._update_ok_enabled()
 
     def _on_double_clicked(self) -> None:
@@ -194,10 +209,12 @@ class MatchDialog(UiStateMixin, QDialog):
         """The entry the picker currently holds."""
         row = self._table.currentRow()
         if row < 0:
-            raise ValueError("No entry is selected")
+            raise ValueError(self.tr("No entry is selected"))
         if self._claimed_rows[row]:
-            raise ValueError(self._CLAIMED_TOOLTIP)
+            raise ValueError(
+                self.tr("Already matched to an imported line")
+            )
         item = self._table.item(row, _COL_DATE)
         if item is None:
-            raise ValueError("No entry is selected")
+            raise ValueError(self.tr("No entry is selected"))
         return int(item.data(Qt.ItemDataRole.UserRole))

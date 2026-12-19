@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QCoreApplication, QSize, Qt
 from PySide6.QtGui import QAction, QCloseEvent, QFont
 from PySide6.QtWidgets import (
     QDialog,
@@ -26,6 +26,7 @@ from app.core.fetch import (
 )
 from app.core.reports.profile import get_company_profile, set_company_profile
 from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.i18n import format_placeholders
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
@@ -42,7 +43,16 @@ from app.windows.ui_state import UiStateMixin
 
 # Documents are SQLite databases stored with this extension.
 
-DOCUMENT_FILTER = f"{APP_NAME} documents (*{DOCUMENT_EXTENSION});;All files (*)"
+
+def _document_filter() -> str:
+    """The file-dialog filter for BizBooks documents."""
+    return format_placeholders(
+        QCoreApplication.translate(
+            "MainWindow", "%1 documents (*%2);;All files (*)"
+        ),
+        APP_NAME,
+        DOCUMENT_EXTENSION,
+    )
 
 
 def _ensure_document_extension(path: str) -> str:
@@ -56,7 +66,10 @@ def _ensure_document_extension(path: str) -> str:
 def prompt_for_new_database(parent: QWidget | None = None) -> str | None:
     """Show the save dialog for creating a new document; None if cancelled."""
     path, _ = QFileDialog.getSaveFileName(
-        parent, "New database file", "", DOCUMENT_FILTER
+        parent,
+        QCoreApplication.translate("MainWindow", "New database file"),
+        "",
+        _document_filter(),
     )
     if not path:
         return None
@@ -66,7 +79,10 @@ def prompt_for_new_database(parent: QWidget | None = None) -> str | None:
 def prompt_for_database(parent: QWidget | None = None) -> str | None:
     """Show the platform's native open dialog; None if cancelled."""
     path, _ = QFileDialog.getOpenFileName(
-        parent, "Open database file", "", DOCUMENT_FILTER
+        parent,
+        QCoreApplication.translate("MainWindow", "Open database file"),
+        "",
+        _document_filter(),
     )
     return path or None
 
@@ -100,35 +116,35 @@ class MainWindow(UiStateMixin, QMainWindow):
     def _build_menu(self) -> None:
         menubar = self.menuBar()
 
-        file_menu = menubar.addMenu("&File")
+        file_menu = menubar.addMenu(self.tr("&File"))
 
-        new_action = QAction("&New...", self)
+        new_action = QAction(self.tr("&New..."), self)
         new_action.triggered.connect(self._on_new_database)
         file_menu.addAction(new_action)
 
-        open_action = QAction("&Open...", self)
+        open_action = QAction(self.tr("&Open..."), self)
         open_action.triggered.connect(self._on_open_database)
         file_menu.addAction(open_action)
 
         file_menu.addSeparator()
 
-        exit_action = QAction("E&xit", self)
+        exit_action = QAction(self.tr("E&xit"), self)
         exit_action.setShortcut("Ctrl+Q")
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
 
-        settings_menu = menubar.addMenu("&Settings")
+        settings_menu = menubar.addMenu(self.tr("&Settings"))
 
-        company_action = QAction("&Company...", self)
+        company_action = QAction(self.tr("&Company..."), self)
         company_action.triggered.connect(self._on_edit_company_profile)
         settings_menu.addAction(company_action)
         # The profile lives in the document's settings, so the action is
         # only enabled while a document is open (see _set_document).
         self._company_action = company_action
 
-        help_menu = menubar.addMenu("&Help")
+        help_menu = menubar.addMenu(self.tr("&Help"))
 
-        about_action = QAction("&About", self)
+        about_action = QAction(self.tr("&About"), self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
 
@@ -184,7 +200,13 @@ class MainWindow(UiStateMixin, QMainWindow):
         except (OSError, SQLAlchemyError) as exc:
             # Database failures arrive as SQLAlchemy errors (the driver
             # wraps the rest); OSError covers file-level surprises.
-            QMessageBox.critical(self, APP_NAME, f"Could not open {path}.\n\n{exc}")
+            QMessageBox.critical(
+                self,
+                APP_NAME,
+                format_placeholders(
+                    self.tr("Could not open %1.\n\n%2"), path, exc
+                ),
+            )
             return False
         return True
 
@@ -225,7 +247,11 @@ class MainWindow(UiStateMixin, QMainWindow):
         if path is None:
             self.setWindowTitle(APP_NAME)
         else:
-            self.setWindowTitle(f"{Path(path).name} — {APP_NAME}")
+            self.setWindowTitle(
+                format_placeholders(
+                    self.tr("%1 — %2"), Path(path).name, APP_NAME
+                )
+            )
         # The company profile lives in the document's settings, so the
         # Settings action is only available while a document is open.
         self._company_action.setEnabled(path is not None)
@@ -313,7 +339,13 @@ class MainWindow(UiStateMixin, QMainWindow):
             item = self.sources_list.item(row)
             source = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, ImportReviewItem):
-                item.setText(source.name if count == 0 else f"{source.name} ({count})")
+                item.setText(
+                    source.name
+                    if count == 0
+                    else format_placeholders(
+                        self.tr("%1 (%2)"), source.name, count
+                    )
+                )
 
     def _refresh_ledger_badge(self) -> None:
         """Show how many transactions on the books are unbalanced on the
@@ -330,7 +362,11 @@ class MainWindow(UiStateMixin, QMainWindow):
             source = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, LedgerItem):
                 item.setText(
-                    source.name if count == 0 else f"{source.name} ({count})"
+                    source.name
+                    if count == 0
+                    else format_placeholders(
+                        self.tr("%1 (%2)"), source.name, count
+                    )
                 )
 
     def _show_statement_for(

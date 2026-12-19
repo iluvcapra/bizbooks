@@ -68,11 +68,11 @@ class DateFilter(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        self.range_button = QPushButton("Range")
+        self.range_button = QPushButton(self.tr("Range"))
         range_menu = QMenu(self.range_button)
         self.range_button.setMenu(range_menu)
         layout.addWidget(self.range_button)
-        layout.addWidget(QLabel("From:"))
+        layout.addWidget(QLabel(self.tr("From:")))
         self.start_edit = QDateEdit()
         self.start_edit.setCalendarPopup(True)
         self.start_edit.setDisplayFormat("yyyy-MM-dd")
@@ -80,7 +80,7 @@ class DateFilter(QWidget):
         self.start_check = QCheckBox()
         layout.addWidget(self.start_check)
         layout.addStretch(1)
-        layout.addWidget(QLabel("To:"))
+        layout.addWidget(QLabel(self.tr("To:")))
         self.end_edit = QDateEdit()
         self.end_edit.setCalendarPopup(True)
         self.end_edit.setDisplayFormat("yyyy-MM-dd")
@@ -91,23 +91,30 @@ class DateFilter(QWidget):
         today = QDate.currentDate()
         first_of_month = QDate(today.year(), today.month(), 1)
         last_of_month = first_of_month.addMonths(1).addDays(-1)
-        range_menu.addAction("All Entries", lambda: self.apply_range(None, None))
         range_menu.addAction(
-            "This Month", lambda: self.apply_range(first_of_month, last_of_month)
+            self.tr("All Entries"), lambda: self.apply_range(None, None)
         )
         range_menu.addAction(
-            "This Month to Date", lambda: self.apply_range(first_of_month, today)
+            self.tr("This Month"),
+            lambda: self.apply_range(first_of_month, last_of_month),
         )
         range_menu.addAction(
-            "This Year",
+            self.tr("This Month to Date"),
+            lambda: self.apply_range(first_of_month, today),
+        )
+        range_menu.addAction(
+            self.tr("This Year"),
             lambda: self.apply_range(
                 QDate(today.year(), 1, 1), QDate(today.year(), 12, 31)
             ),
         )
         range_menu.addAction(
-            "This Year to Date", lambda: self.apply_range(QDate(today.year(), 1, 1), today)
+            self.tr("This Year to Date"),
+            lambda: self.apply_range(QDate(today.year(), 1, 1), today),
         )
-        range_menu.addAction("Custom", lambda: self.apply_range(None, None))
+        range_menu.addAction(
+            self.tr("Custom"), lambda: self.apply_range(None, None)
+        )
 
         self.start_edit.dateChanged.connect(self._on_control_changed)
         self.end_edit.dateChanged.connect(self._on_control_changed)

@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
+from PySide6.QtCore import QCoreApplication
 from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
@@ -37,6 +38,7 @@ from app.core.types import (
     ImportStatus,
     Json,
 )
+from app.i18n import format_placeholders
 
 
 class Base(DeclarativeBase):
@@ -167,7 +169,13 @@ def _block_deletion_of_confirmed_entries(mapper, connection, target):
     """
     if target.status in CONFIRMED_STATUSES:
         raise ValueError(
-            f"Entry {target.id!r} is {target.status} and may not be deleted"
+            format_placeholders(
+                QCoreApplication.translate(
+                    "entries", "Entry %1 is %2 and may not be deleted"
+                ),
+                repr(target.id),
+                target.status,
+            )
         )
 
 

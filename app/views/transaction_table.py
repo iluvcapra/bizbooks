@@ -80,14 +80,14 @@ class TransactionTable(
         self._state_identifier = identifier
         self.setColumnCount(8)
         labels = [
-            "Date",
-            "Ref",
-            "Name",
-            "Memo",
+            self.tr("Date"),
+            self.tr("Ref"),
+            self.tr("Name"),
+            self.tr("Memo"),
             PAPERCLIP_SYMBOL,
             CLEARED_SYMBOL,
-            "Amount",
-            "Balance",
+            self.tr("Amount"),
+            self.tr("Balance"),
         ]
         self.setHorizontalHeaderLabels(labels)
         self.setSortingEnabled(False)
@@ -220,7 +220,7 @@ class TransactionTable(
         # that entry alone.
         selected = self.selected_entries()
         targets = selected if any(e is entry for e in selected) else [entry]
-        balance_menu = menu.addMenu("Balance With")
+        balance_menu = menu.addMenu(self.tr("Balance With"))
         # Booking would fail on a transaction that does not hold exactly
         # one non-zero entry, so the submenu stays disabled until every
         # selected transaction passes can_counter.
@@ -242,7 +242,7 @@ class TransactionTable(
         # An account that doesn't exist yet can be created here and
         # balanced against straight away, for the whole selection.
         balance_menu.addSeparator()
-        new_action = balance_menu.addAction("New Account...")
+        new_action = balance_menu.addAction(self.tr("New Account..."))
         new_action.triggered.connect(
             lambda checked=False, ents=targets: self._balance_with_new_accounts(ents)
         )

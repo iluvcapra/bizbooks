@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QCoreApplication, QPoint, Qt
 from PySide6.QtGui import QColor, QResizeEvent
 from PySide6.QtWidgets import (
     QDialog,
@@ -29,6 +29,7 @@ from app.core.modify.accounts import (
     update_account,
 )
 from app.core.types import AccountSide
+from app.i18n import format_placeholders
 from app.views.source_item import SourceItem
 from app.windows.account_dialog import AccountDialog
 
@@ -95,12 +96,16 @@ class ChartOfAccountsItem(SourceItem):
     """
 
     def __init__(self) -> None:
-        super().__init__("Chart of Accounts", QStyle.StandardPixmap.SP_FileIcon)
+        super().__init__(QStyle.StandardPixmap.SP_FileIcon)
         # Set by the host window to route "View statement" requests.
         self.on_view_statement: Callable[[int], None] | None = None
         # The tree built by the last detail() call; the create, edit, and
         # delete handlers reload it in place after a database change.
         self._tree: ChartOfAccountsTree
+
+    @property
+    def name(self) -> str:
+        return QCoreApplication.translate("sources", "Chart of Accounts")
 
     def detail(self) -> QWidget:
         """Build the Chart of Accounts detail view.
@@ -112,7 +117,13 @@ class ChartOfAccountsItem(SourceItem):
         tree = ChartOfAccountsTree()
         # Set the labels for the columns in the tree view.
         # The second column is for the debit/credit marker and has no header text.
-        tree.setHeaderLabels(["Account", "", "Balance"])
+        tree.setHeaderLabels(
+            [
+                QCoreApplication.translate("ChartOfAccountsItem", "Account"),
+                "",
+                QCoreApplication.translate("ChartOfAccountsItem", "Balance"),
+            ]
+        )
         self._tree = tree
 
         # Populate the tree from the database.
@@ -138,7 +149,9 @@ class ChartOfAccountsItem(SourceItem):
         layout.addWidget(tree)
 
         # Create a button for adding new accounts.
-        new_account_button = QPushButton("New Account...")
+        new_account_button = QPushButton(
+            QCoreApplication.translate("ChartOfAccountsItem", "New Account...")
+        )
         # Connect the button's click signal to the create handler.
         new_account_button.clicked.connect(self._new_account)
 
@@ -184,7 +197,11 @@ class ChartOfAccountsItem(SourceItem):
         try:
             create_account(dialog.account_data())
         except ValueError as exc:
-            QMessageBox.warning(self._tree, "New Account", str(exc))
+            QMessageBox.warning(
+                self._tree,
+                QCoreApplication.translate("ChartOfAccountsItem", "New Account"),
+                str(exc),
+            )
             return
         self._reload()
 
@@ -204,7 +221,11 @@ class ChartOfAccountsItem(SourceItem):
         try:
             update_account(account_id, dialog.account_data())
         except ValueError as exc:
-            QMessageBox.warning(self._tree, "Properties", str(exc))
+            QMessageBox.warning(
+                self._tree,
+                QCoreApplication.translate("ChartOfAccountsItem", "Properties"),
+                str(exc),
+            )
             return
         self._reload()
 
@@ -216,16 +237,26 @@ class ChartOfAccountsItem(SourceItem):
         """
         answer = QMessageBox.question(
             self._tree,
-            "Delete Account",
-            f"Delete account {name!r}?\n\n"
-            "Accounts holding entries or sub-accounts cannot be deleted.",
+            QCoreApplication.translate("ChartOfAccountsItem", "Delete Account"),
+            format_placeholders(
+                QCoreApplication.translate(
+                    "ChartOfAccountsItem",
+                    "Delete account %1?\n\n"
+                    "Accounts holding entries or sub-accounts cannot be deleted.",
+                ),
+                repr(name),
+            ),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
             delete_account(account_id)
         except ValueError as exc:
-            QMessageBox.warning(self._tree, "Delete Account", str(exc))
+            QMessageBox.warning(
+                self._tree,
+                QCoreApplication.translate("ChartOfAccountsItem", "Delete Account"),
+                str(exc),
+            )
             return
         self._reload()
 
@@ -258,10 +289,16 @@ class ChartOfAccountsItem(SourceItem):
         name = item.text(0)
 
         menu = QMenu(tree)
-        properties_action = menu.addAction("Properties...")
-        statement_action = menu.addAction("View statement")
+        properties_action = menu.addAction(
+            QCoreApplication.translate("ChartOfAccountsItem", "Properties...")
+        )
+        statement_action = menu.addAction(
+            QCoreApplication.translate("ChartOfAccountsItem", "View statement")
+        )
         menu.addSeparator()
-        delete_action = menu.addAction("Delete...")
+        delete_action = menu.addAction(
+            QCoreApplication.translate("ChartOfAccountsItem", "Delete...")
+        )
         delete_action.setEnabled(account_id in fetch_deletable_account_ids())
         properties_action.triggered.connect(
             lambda: self._edit_account(account_id)

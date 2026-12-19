@@ -40,14 +40,16 @@ class ContactDialog(UiStateMixin, QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(
-            "Edit Contact" if contact_id is not None else "New Contact"
+            self.tr("Edit Contact")
+            if contact_id is not None
+            else self.tr("New Contact")
         )
 
         self.name_edit = QLineEdit()
         self.kind_combo = QComboBox()
-        self.kind_combo.addItem("Client", ContactKind.CLIENT)
-        self.kind_combo.addItem("Vendor", ContactKind.VENDOR)
-        self.kind_combo.addItem("Both", ContactKind.BOTH)
+        self.kind_combo.addItem(self.tr("Client"), ContactKind.CLIENT)
+        self.kind_combo.addItem(self.tr("Vendor"), ContactKind.VENDOR)
+        self.kind_combo.addItem(self.tr("Both"), ContactKind.BOTH)
         self.email_edit = QLineEdit()
         self.website_edit = QLineEdit()
         self.main_phone_edit = QLineEdit()
@@ -91,19 +93,19 @@ class ContactDialog(UiStateMixin, QDialog):
         form.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
-        form.addRow("Name", self.name_edit)
-        form.addRow("Kind", self.kind_combo)
-        form.addRow("Email", self.email_edit)
-        form.addRow("Website", self.website_edit)
-        form.addRow("Main phone", self.main_phone_edit)
-        form.addRow("Mobile phone", self.mobile_phone_edit)
-        form.addRow("Address", self.address_line_1_edit)
+        form.addRow(self.tr("Name"), self.name_edit)
+        form.addRow(self.tr("Kind"), self.kind_combo)
+        form.addRow(self.tr("Email"), self.email_edit)
+        form.addRow(self.tr("Website"), self.website_edit)
+        form.addRow(self.tr("Main phone"), self.main_phone_edit)
+        form.addRow(self.tr("Mobile phone"), self.mobile_phone_edit)
+        form.addRow(self.tr("Address"), self.address_line_1_edit)
         form.addRow("", self.address_line_2_edit)
-        form.addRow("City", self.city_edit)
-        form.addRow("Region", self.region_edit)
-        form.addRow("Postal code", self.postal_code_edit)
-        form.addRow("Country", self.country_edit)
-        form.addRow("Notes", self.notes_edit)
+        form.addRow(self.tr("City"), self.city_edit)
+        form.addRow(self.tr("Region"), self.region_edit)
+        form.addRow(self.tr("Postal code"), self.postal_code_edit)
+        form.addRow(self.tr("Country"), self.country_edit)
+        form.addRow(self.tr("Notes"), self.notes_edit)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok

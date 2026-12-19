@@ -6,11 +6,13 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
+from PySide6.QtCore import QCoreApplication
 from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, ImportRun, Transaction
 from app.core.types import Amount
+from app.i18n import format_placeholders
 from app.ingest.matching import (
     StatementLine,
     resolve_line,
@@ -45,7 +47,12 @@ def _parse_date(value: str) -> date:
     us = _US_DATE_RE.match(value)
     if us:
         return date(int(us.group(3)), int(us.group(1)), int(us.group(2)))
-    raise ValueError(f"Unrecognized QIF date: {value!r}")
+    raise ValueError(
+        format_placeholders(
+            QCoreApplication.translate("ingest", "Unrecognized QIF date: %1"),
+            repr(value),
+        )
+    )
 
 
 def parse_qif(path: str | Path) -> list[QifTransaction]:
@@ -102,12 +109,22 @@ def import_qif(
         )
         if target is None:
             raise ValueError(
-                f"Account {account.id!r} was not found in the database"
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "ingest", "Account %1 was not found in the database"
+                    ),
+                    repr(account.id),
+                )
             )
         if target.locked:
             raise ValueError(
-                f"Account {target.name!r} is locked and cannot take "
-                "new transactions"
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "ingest",
+                        "Account %1 is locked and cannot take new transactions",
+                    ),
+                    repr(target.name),
+                )
             )
         # One import run groups every record this call writes, so the
         # whole import can be undone; it is dropped again if nothing was

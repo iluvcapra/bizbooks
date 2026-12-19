@@ -123,14 +123,14 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         self.setColumnCount(8)
         self.setHorizontalHeaderLabels(
             [
-                "Date",
-                "Name",
-                "Memo",
-                "Account",
+                self.tr("Date"),
+                self.tr("Name"),
+                self.tr("Memo"),
+                self.tr("Account"),
                 PAPERCLIP_SYMBOL,
                 CLEARED_SYMBOL,
-                "Debit",
-                "Credit",
+                self.tr("Debit"),
+                self.tr("Credit"),
             ]
         )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -284,7 +284,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         # add_counterpart_entry; the submenu stays disabled unless the
         # transaction passes can_counter, since booking would fail on
         # a balanced, split, or empty one.
-        balance_menu = menu.addMenu("Balance With")
+        balance_menu = menu.addMenu(self.tr("Balance With"))
         balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
         for account in fetch_accounts():
             action = balance_menu.addAction(account.label)
@@ -300,7 +300,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         # An account that doesn't exist yet can be created here and
         # balanced against straight away.
         balance_menu.addSeparator()
-        new_action = balance_menu.addAction("New Account...")
+        new_action = balance_menu.addAction(self.tr("New Account..."))
         new_action.triggered.connect(
             lambda: self._balance_with_new_account(txn.transaction_id)
         )
@@ -334,7 +334,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         """
         name_item = QTableWidgetItem("")
         if not txn.is_balanced:
-            name_item.setData(BADGE_ROLE, "Unbalanced")
+            name_item.setData(BADGE_ROLE, self.tr("Unbalanced"))
         main_items = (
             QTableWidgetItem(txn.date.isoformat()),
             name_item,

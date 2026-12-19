@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -25,6 +25,7 @@ from app.core.modify.contacts import (
     update_contact,
 )
 from app.core.types import ContactKind
+from app.i18n import format_placeholders
 from app.ingest.vcf import import_vcf
 from app.views.source_item import SourceItem
 from app.windows.contact_dialog import ContactDialog
@@ -44,21 +45,33 @@ _COLUMN_COUNT = 7
 # the leftover width, so the wider phones keep it from dominating.
 _PHONE_COLUMN_WIDTH = 140
 
-# The kind filter combo's entries: a label and the kind it selects.
-# The first entry clears the filter.
-_KIND_FILTERS: list[tuple[str, ContactKind | None]] = [
-    ("All kinds", None),
-    ("Clients", ContactKind.CLIENT),
-    ("Vendors", ContactKind.VENDOR),
-    ("Both", ContactKind.BOTH),
-]
+def _kind_filters() -> list[tuple[str, ContactKind | None]]:
+    """The kind filter combo's entries: a label and the kind it selects.
 
-# How each kind is spelled in the table's Kind column.
-_KIND_LABELS = {
-    ContactKind.CLIENT: "Client",
-    ContactKind.VENDOR: "Vendor",
-    ContactKind.BOTH: "Both",
-}
+    The first entry clears the filter. Built on each call so the labels
+    follow the active translation.
+    """
+    return [
+        (QCoreApplication.translate("ContactsItem", "All kinds"), None),
+        (
+            QCoreApplication.translate("ContactsItem", "Clients"),
+            ContactKind.CLIENT,
+        ),
+        (
+            QCoreApplication.translate("ContactsItem", "Vendors"),
+            ContactKind.VENDOR,
+        ),
+        (QCoreApplication.translate("ContactsItem", "Both"), ContactKind.BOTH),
+    ]
+
+
+def _kind_label(kind: ContactKind) -> str:
+    """How *kind* is spelled in the table's Kind column."""
+    if kind is ContactKind.CLIENT:
+        return QCoreApplication.translate("ContactsItem", "Client")
+    if kind is ContactKind.VENDOR:
+        return QCoreApplication.translate("ContactsItem", "Vendor")
+    return QCoreApplication.translate("ContactsItem", "Both")
 
 
 class ContactsItem(SourceItem):
@@ -72,18 +85,24 @@ class ContactsItem(SourceItem):
     """
 
     def __init__(self) -> None:
-        super().__init__("Contacts", QStyle.StandardPixmap.SP_FileDialogListView)
+        super().__init__(QStyle.StandardPixmap.SP_FileDialogListView)
+
+    @property
+    def name(self) -> str:
+        return QCoreApplication.translate("sources", "Contacts")
 
     def detail(self) -> QWidget:
         container = QWidget()
         layout = QVBoxLayout(container)
 
         search_edit = QLineEdit()
-        search_edit.setPlaceholderText("Search contacts...")
+        search_edit.setPlaceholderText(
+            QCoreApplication.translate("ContactsItem", "Search contacts...")
+        )
         search_edit.setClearButtonEnabled(True)
 
         kind_combo = QComboBox()
-        for label, kind in _KIND_FILTERS:
+        for label, kind in _kind_filters():
             kind_combo.addItem(label, kind)
 
         filter_row = QHBoxLayout()
@@ -93,7 +112,15 @@ class ContactsItem(SourceItem):
 
         table = QTableWidget(0, _COLUMN_COUNT)
         table.setHorizontalHeaderLabels(
-            ["Name", "Kind", "Email", "Main phone", "Mobile phone", "City", "Region"]
+            [
+                QCoreApplication.translate("ContactsItem", "Name"),
+                QCoreApplication.translate("ContactsItem", "Kind"),
+                QCoreApplication.translate("ContactsItem", "Email"),
+                QCoreApplication.translate("ContactsItem", "Main phone"),
+                QCoreApplication.translate("ContactsItem", "Mobile phone"),
+                QCoreApplication.translate("ContactsItem", "City"),
+                QCoreApplication.translate("ContactsItem", "Region"),
+            ]
         )
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -140,36 +167,75 @@ class ContactsItem(SourceItem):
             """Import contacts from a vCard file."""
             path, _ = QFileDialog.getOpenFileName(
                 container,
-                "Import contacts",
+                QCoreApplication.translate("ContactsItem", "Import contacts"),
                 "",
-                "vCard files (*.vcf);;All files (*)",
+                QCoreApplication.translate(
+                    "ContactsItem", "vCard files (*.vcf);;All files (*)"
+                ),
             )
             if not path:
                 return
             db = default_database()
             if db is None:
-                QMessageBox.warning(container, "Import", "No database is open.")
+                QMessageBox.warning(
+                    container,
+                    QCoreApplication.translate("ContactsItem", "Import"),
+                    QCoreApplication.translate(
+                        "ContactsItem", "No database is open."
+                    ),
+                )
                 return
             try:
                 result = import_vcf(path, db)
             except (OSError, ValueError) as exc:
-                QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
+                QMessageBox.critical(
+                    container,
+                    QCoreApplication.translate("ContactsItem", "Import"),
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "ContactsItem", "Import failed:\n%1"
+                        ),
+                        exc,
+                    ),
+                )
                 return
             reload_contacts()
-            message = (
-                f"Imported {result.imported}"
-                f" contact{'' if result.imported == 1 else 's'}"
-            )
-            if result.matched:
-                message += (
-                    f", matched {result.matched}"
-                    f" duplicate{'' if result.matched == 1 else 's'}"
+            if result.imported == 1:
+                message = QCoreApplication.translate(
+                    "ContactsItem", "Imported 1 contact"
                 )
-            QMessageBox.information(container, "Import", message + ".")
+            else:
+                message = format_placeholders(
+                    QCoreApplication.translate(
+                        "ContactsItem", "Imported %1 contacts"
+                    ),
+                    result.imported,
+                )
+            if result.matched:
+                if result.matched == 1:
+                    message += QCoreApplication.translate(
+                        "ContactsItem", ", matched 1 duplicate"
+                    )
+                else:
+                    message += format_placeholders(
+                        QCoreApplication.translate(
+                            "ContactsItem", ", matched %1 duplicates"
+                        ),
+                        result.matched,
+                    )
+            QMessageBox.information(
+                container,
+                QCoreApplication.translate("ContactsItem", "Import"),
+                message + ".",
+            )
 
-        new_button = QPushButton("New Contact...")
+        new_button = QPushButton(
+            QCoreApplication.translate("ContactsItem", "New Contact...")
+        )
         new_button.clicked.connect(new_contact)
-        import_button = QPushButton("Import...")
+        import_button = QPushButton(
+            QCoreApplication.translate("ContactsItem", "Import...")
+        )
         import_button.clicked.connect(run_import)
         button_row = QHBoxLayout()
         button_row.addStretch()
@@ -189,7 +255,7 @@ class ContactsItem(SourceItem):
         """Write one contact into the table's *row*."""
         values = [
             contact.name,
-            _KIND_LABELS[contact.kind],
+            _kind_label(contact.kind),
             contact.email or "",
             contact.main_phone or "",
             contact.mobile_phone or "",

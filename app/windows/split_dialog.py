@@ -48,6 +48,7 @@ from app.core.types import (
     Debit,
     EntryStatus,
 )
+from app.i18n import format_placeholders
 from app.util import (
     STATUS_COLUMN_WIDTH,
     create_account_via_dialog,
@@ -148,7 +149,9 @@ class SplitDialog(UiStateMixin, QDialog):
         # A None transaction_id means the dialog is creating a new
         # transaction rather than editing an existing one.
         self.setWindowTitle(
-            "New Transaction" if transaction_id is None else "Split Transaction"
+            self.tr("New Transaction")
+            if transaction_id is None
+            else self.tr("Split Transaction")
         )
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
@@ -189,7 +192,7 @@ class SplitDialog(UiStateMixin, QDialog):
         # One calendar picker stands for every row's date: the date is
         # the transaction's, shown once above the table.
         date_row = QHBoxLayout()
-        date_row.addWidget(QLabel("Date:"))
+        date_row.addWidget(QLabel(self.tr("Date:")))
         self._date_edit = QDateEdit()
         self._date_edit.setCalendarPopup(True)
         self._date_edit.setDisplayFormat("yyyy-MM-dd")
@@ -206,7 +209,15 @@ class SplitDialog(UiStateMixin, QDialog):
 
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
-            ["Ref", "Account", "Name", "Memo", CLEARED_SYMBOL, "Debit", "Credit"]
+            [
+                self.tr("Ref"),
+                self.tr("Account"),
+                self.tr("Name"),
+                self.tr("Memo"),
+                CLEARED_SYMBOL,
+                self.tr("Debit"),
+                self.tr("Credit"),
+            ]
         )
         # Editing is allowed at the view level; individual items decide
         # whether they accept it (account and status cells opt out in
@@ -246,14 +257,14 @@ class SplitDialog(UiStateMixin, QDialog):
         totals_row.addWidget(self._credits_label)
         layout.addLayout(totals_row)
 
-        add_split_button = QPushButton("Add Split...")
+        add_split_button = QPushButton(self.tr("Add Split..."))
         add_split_button.clicked.connect(self._add_split_row)
 
-        remove_button = QPushButton("Remove")
+        remove_button = QPushButton(self.tr("Remove"))
         remove_button.setEnabled(False)
         remove_button.clicked.connect(self._remove_selected)
 
-        post_transaction_button = QPushButton("Save Transaction")
+        post_transaction_button = QPushButton(self.tr("Save Transaction"))
         post_transaction_button.clicked.connect(self._post_split)
         self._post_button = post_transaction_button
 
@@ -339,7 +350,9 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
                 # Accounts come from the chart popup, not free typing.
                 account_item = _lock(QTableWidgetItem(leg.account_name))
-                account_item.setToolTip("Double-click to choose an account")
+                account_item.setToolTip(
+                    self.tr("Double-click to choose an account")
+                )
                 table.setItem(i, _ACCOUNT_COLUMN, account_item)
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
@@ -395,10 +408,18 @@ class SplitDialog(UiStateMixin, QDialog):
         balanced = total_debits == total_credits
         color = "green" if balanced else "red"
         self._debits_label.setText(
-            f"Debits: <b><span style='color: {color}'>{total_debits:,.2f}</span></b>"
+            format_placeholders(
+                self.tr("Debits: <b><span style='color: %1'>%2</span></b>"),
+                color,
+                f"{total_debits:,.2f}",
+            )
         )
         self._credits_label.setText(
-            f"Credits: <b><span style='color: {color}'>{total_credits:,.2f}</span></b>"
+            format_placeholders(
+                self.tr("Credits: <b><span style='color: %1'>%2</span></b>"),
+                color,
+                f"{total_credits:,.2f}",
+            )
         )
         # Saving is unconditional: the save button stays live whatever
         # the totals say; the labels only inform.
@@ -458,7 +479,7 @@ class SplitDialog(UiStateMixin, QDialog):
         # An account that doesn't exist yet can be created here and
         # assigned to the row straight away.
         menu.addSeparator()
-        new_action = menu.addAction("New Account...")
+        new_action = menu.addAction(self.tr("New Account..."))
         new_action.triggered.connect(lambda: self._new_account_for_row(row))
         return menu
 
@@ -516,8 +537,10 @@ class SplitDialog(UiStateMixin, QDialog):
             if leg.account_id is None:
                 QMessageBox.warning(
                     self,
-                    "Post Split",
-                    "Assign an account to every added row before posting.",
+                    self.tr("Post Split"),
+                    self.tr(
+                        "Assign an account to every added row before posting."
+                    ),
                 )
                 return None
             legs.append(
@@ -540,7 +563,9 @@ class SplitDialog(UiStateMixin, QDialog):
         from the added legs instead of updating an existing one.
         """
         if default_database() is None:
-            QMessageBox.warning(self, "Post Split", "No database is open.")
+            QMessageBox.warning(
+                self, self.tr("Post Split"), self.tr("No database is open.")
+            )
             return
         legs = self._build_legs()
         if legs is None:
@@ -554,14 +579,18 @@ class SplitDialog(UiStateMixin, QDialog):
             if not legs:
                 QMessageBox.warning(
                     self,
-                    "New Transaction",
-                    "Add at least one row before posting.",
+                    self.tr("New Transaction"),
+                    self.tr("Add at least one row before posting."),
                 )
                 return
             try:
                 create_transaction(new_date, legs)
             except ValueError as exc:
-                QMessageBox.critical(self, "New Transaction", f"Post failed:\n{exc}")
+                QMessageBox.critical(
+                    self,
+                    self.tr("New Transaction"),
+                    format_placeholders(self.tr("Post failed:\n%1"), exc),
+                )
                 return
             self.accept()
             return
@@ -593,7 +622,11 @@ class SplitDialog(UiStateMixin, QDialog):
                 # The transaction survives: save a moved date with it.
                 update_transaction_date(transaction_id, new_date)
         except ValueError as exc:
-            QMessageBox.critical(self, "Post Split", f"Post failed:\n{exc}")
+            QMessageBox.critical(
+                self,
+                self.tr("Post Split"),
+                format_placeholders(self.tr("Post failed:\n%1"), exc),
+            )
             return
         self.accept()
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import NamedTuple
 
+from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
@@ -174,9 +175,9 @@ def _counterparty_for_leg(
 ) -> tuple[str, str | None]:
     """The counterparty (display, tooltip) for one leg of a transaction."""
     if len(legs) == 1:
-        return "(None)", None
+        return QCoreApplication.translate("entries", "(None)"), None
     if len(legs) == 2:
         other = next(o for o in legs if o.entry_id != leg.entry_id)
         info = lookup.get(other.account_id)
         return other.account_name, info.full_name if info is not None else None
-    return "(Split)", None
+    return QCoreApplication.translate("entries", "(Split)"), None

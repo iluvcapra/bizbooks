@@ -8,11 +8,13 @@ from typing import NamedTuple
 
 from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
 from bs4.element import NavigableString
+from PySide6.QtCore import QCoreApplication
 from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.schema import Account, Entry, ImportRun
 from app.core.types import Amount
+from app.i18n import format_placeholders
 from app.ingest.matching import (
     StatementLine,
     resolve_line,
@@ -95,7 +97,12 @@ def parse_qfx_account_ids(path: str | Path) -> QfxAccountIds:
 def _parse_date(value: str) -> date:
     """Parse an OFX DTPOSTED value (YYYYMMDD or YYYYMMDDHHMMSS)."""
     if len(value) < 8 or not value[:8].isdigit():
-        raise ValueError(f"Unrecognized OFX date: {value!r}")
+        raise ValueError(
+            format_placeholders(
+                QCoreApplication.translate("ingest", "Unrecognized OFX date: %1"),
+                repr(value),
+            )
+        )
     return date(int(value[0:4]), int(value[4:6]), int(value[6:8]))
 
 
@@ -150,12 +157,22 @@ def import_qfx(
         )
         if target is None:
             raise ValueError(
-                f"Account {account.id!r} was not found in the database"
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "ingest", "Account %1 was not found in the database"
+                    ),
+                    repr(account.id),
+                )
             )
         if target.locked:
             raise ValueError(
-                f"Account {target.name!r} is locked and cannot take "
-                "new transactions"
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "ingest",
+                        "Account %1 is locked and cannot take new transactions",
+                    ),
+                    repr(target.name),
+                )
             )
         # One import run groups every record this call writes, so the
         # whole import can be undone; it is dropped again if nothing was

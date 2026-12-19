@@ -8,7 +8,7 @@ factory source; user-created templates can be renamed, edited, or deleted.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QCoreApplication, QDate, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -60,7 +60,7 @@ class ReportsItem(SourceItem):
     """
 
     def __init__(self) -> None:
-        super().__init__("Reports", QStyle.StandardPixmap.SP_FileDialogDetailedView)
+        super().__init__(QStyle.StandardPixmap.SP_FileDialogDetailedView)
         # Widgets built by the last detail() call; the action handlers
         # read and reload them in place.
         self._list: QListWidget | None = None
@@ -81,6 +81,10 @@ class ReportsItem(SourceItem):
         self._built_in_ids: set[int] = set()
         # The most recently generated PDF, kept for callers and tests.
         self._last_pdf: bytes | None = None
+
+    @property
+    def name(self) -> str:
+        return QCoreApplication.translate("sources", "Reports")
 
     def detail(self) -> QWidget:
         container = QWidget()

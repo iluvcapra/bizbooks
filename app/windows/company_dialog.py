@@ -51,7 +51,7 @@ class CompanyDialog(QDialog):
         profile: CompanyProfile | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Company Information")
+        self.setWindowTitle(self.tr("Company Information"))
 
         self.name_edit = QLineEdit()
         self.fy_end_edit = QDateEdit()
@@ -81,8 +81,8 @@ class CompanyDialog(QDialog):
         form.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
-        form.addRow("Company name", self.name_edit)
-        form.addRow("Fiscal year-end", self.fy_end_edit)
+        form.addRow(self.tr("Company name"), self.name_edit)
+        form.addRow(self.tr("Fiscal year-end"), self.fy_end_edit)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok

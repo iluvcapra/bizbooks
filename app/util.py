@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
-from PySide6.QtCore import QDate, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QDate, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
@@ -36,6 +36,7 @@ from app.core.types import (
     Debit,
     EntryStatus,
 )
+from app.i18n import format_placeholders
 from app.windows.account_dialog import AccountDialog
 
 # Light gray for the tables' vertical column separators.
@@ -119,9 +120,17 @@ def status_item(
     item.setData(Qt.ItemDataRole.TextAlignmentRole, int(Qt.AlignmentFlag.AlignCenter))
     tips: list[str] = []
     if matched:
-        tips.append("Matched to an imported transaction")
+        tips.append(
+            QCoreApplication.translate(
+                "util", "Matched to an imported transaction"
+            )
+        )
     if fitid:
-        tips.append(f"FITID: {fitid}")
+        tips.append(
+            format_placeholders(
+                QCoreApplication.translate("util", "FITID: %1"), fitid
+            )
+        )
     if tips:
         item.setToolTip("\n".join(tips))
     return item
@@ -219,7 +228,10 @@ class AttachmentMixin:
         # runtime; the cast lets the type checker see that here.
         parent = cast(QWidget, self)
         path, _ = QFileDialog.getOpenFileName(
-            parent, "Add attachment", "", "All files (*)"
+            parent,
+            QCoreApplication.translate("AttachmentMixin", "Add attachment"),
+            "",
+            QCoreApplication.translate("AttachmentMixin", "All files (*)"),
         )
         if not path:
             return
@@ -227,12 +239,25 @@ class AttachmentMixin:
             content = Path(path).read_bytes()
         except OSError as exc:
             QMessageBox.warning(
-                parent, "Add attachment", f"Could not read file:\n{exc}"
+                parent,
+                QCoreApplication.translate("AttachmentMixin", "Add attachment"),
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "AttachmentMixin", "Could not read file:\n%1"
+                    ),
+                    exc,
+                ),
             )
             return
         mime_type, _ = mimetypes.guess_type(path)
         if default_database() is None:
-            QMessageBox.warning(parent, "Add attachment", "No database is open.")
+            QMessageBox.warning(
+                parent,
+                QCoreApplication.translate("AttachmentMixin", "Add attachment"),
+                QCoreApplication.translate(
+                    "AttachmentMixin", "No database is open."
+                ),
+            )
             return
         with session_scope() as session:
             session.add(
@@ -247,7 +272,9 @@ class AttachmentMixin:
 
     def _add_attachment_action(self, menu: QMenu, transaction_id: int) -> None:
         """Add the 'Add attachment...' action to *menu* for a transaction."""
-        action = menu.addAction("Add attachment...")
+        action = menu.addAction(
+            QCoreApplication.translate("AttachmentMixin", "Add attachment...")
+        )
         action.triggered.connect(
             lambda checked=False, tid=transaction_id: self._attach_document(tid)
         )
@@ -309,7 +336,13 @@ def show_wip_dialog(parent: QWidget, title: str) -> None:
     dialog = QDialog(parent)
     dialog.setWindowTitle(title)
     layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel("This feature is a work in progress."))
+    layout.addWidget(
+        QLabel(
+            QCoreApplication.translate(
+                "util", "This feature is a work in progress."
+            )
+        )
+    )
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
     buttons.accepted.connect(dialog.accept)
     layout.addWidget(buttons)
@@ -330,5 +363,7 @@ def create_account_via_dialog(parent: QWidget) -> int | None:
     try:
         return create_account(dialog.account_data())
     except ValueError as exc:
-        QMessageBox.warning(parent, "New Account", str(exc))
+        QMessageBox.warning(
+            parent, QCoreApplication.translate("util", "New Account"), str(exc)
+        )
         return None

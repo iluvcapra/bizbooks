@@ -11,3 +11,6 @@ wheels/
 uv.lock
 *.books
 .coverage
+
+# Compiled Qt translation catalogs (generated from translations/*.ts)
+app/translations/*.qm

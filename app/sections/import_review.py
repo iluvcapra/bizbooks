@@ -4,7 +4,7 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QCoreApplication, QPoint, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -50,6 +50,7 @@ from app.core.types import (
     Amount,
     ImportStatus,
 )
+from app.i18n import format_placeholders
 from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
 from app.ingest.qif import import_qif
 from app.ingest.result import ImportResult
@@ -70,28 +71,43 @@ _COL_REFERENCE = 6
 _COL_SOURCE = 7
 _COLUMN_COUNT = 8
 
-# The status filter's entries: a label and the statuses it selects. The
-# view opens on the lines awaiting a decision — the parked ones and the
-# tentative matches the user has not approved yet.
-_STATUS_FILTERS: list[tuple[str, list[ImportStatus] | None]] = [
-    (
-        "Awaiting review",
-        [ImportStatus.UNMATCHED, ImportStatus.TENTATIVE_MATCH],
-    ),
-    ("Tentative match", [ImportStatus.TENTATIVE_MATCH]),
-    ("Matched", [ImportStatus.MATCHED]),
-    ("Excluded", [ImportStatus.EXCLUDED]),
-    ("All", None),
-]
+def _status_filters() -> list[tuple[str, list[ImportStatus] | None]]:
+    """The status filter's entries: a label and the statuses it selects.
 
-# How each status is spelled in the table's Status column tooltip and
-# used to sort that column.
-_STATUS_LABELS = {
-    ImportStatus.UNMATCHED: "Awaiting review",
-    ImportStatus.TENTATIVE_MATCH: "Tentative match",
-    ImportStatus.MATCHED: "Matched",
-    ImportStatus.EXCLUDED: "Excluded",
-}
+    The view opens on the lines awaiting a decision — the parked ones and
+    the tentative matches the user has not approved yet. Built on each
+    call so the labels follow the active translation.
+    """
+    return [
+        (
+            QCoreApplication.translate("ImportReviewItem", "Awaiting review"),
+            [ImportStatus.UNMATCHED, ImportStatus.TENTATIVE_MATCH],
+        ),
+        (
+            QCoreApplication.translate("ImportReviewItem", "Tentative match"),
+            [ImportStatus.TENTATIVE_MATCH],
+        ),
+        (
+            QCoreApplication.translate("ImportReviewItem", "Matched"),
+            [ImportStatus.MATCHED],
+        ),
+        (
+            QCoreApplication.translate("ImportReviewItem", "Excluded"),
+            [ImportStatus.EXCLUDED],
+        ),
+        (QCoreApplication.translate("ImportReviewItem", "All"), None),
+    ]
+
+
+def _status_label(status: ImportStatus) -> str:
+    """How *status* is spelled in the table's Status column tooltip."""
+    if status is ImportStatus.UNMATCHED:
+        return QCoreApplication.translate("ImportReviewItem", "Awaiting review")
+    if status is ImportStatus.TENTATIVE_MATCH:
+        return QCoreApplication.translate("ImportReviewItem", "Tentative match")
+    if status is ImportStatus.MATCHED:
+        return QCoreApplication.translate("ImportReviewItem", "Matched")
+    return QCoreApplication.translate("ImportReviewItem", "Excluded")
 
 # The icon drawn in the table's Status column for each status.
 _STATUS_ICONS = {
@@ -117,9 +133,11 @@ def _pick_import_file(parent: QWidget) -> str | None:
     """Prompt for a QIF/QFX file to import; None if the user cancelled."""
     path, _ = QFileDialog.getOpenFileName(
         parent,
-        "Import transactions",
+        QCoreApplication.translate("ImportReviewItem", "Import transactions"),
         "",
-        "Quicken files (*.qif *.qfx);;All files (*)",
+        QCoreApplication.translate(
+            "ImportReviewItem", "Quicken files (*.qif *.qfx);;All files (*)"
+        ),
     )
     return path or None
 
@@ -148,15 +166,29 @@ def _import_message(result: ImportResult) -> str:
     tentative match or parked for a decision — so the message reports
     only how many were imported and how many duplicates were skipped.
     """
-    message = (
-        f"Imported {result.imported}"
-        f" transaction{'' if result.imported == 1 else 's'}"
-    )
-    if result.matched:
-        message += (
-            f", matched {result.matched}"
-            f" duplicate{'' if result.matched == 1 else 's'}"
+    if result.imported == 1:
+        message = QCoreApplication.translate(
+            "ImportReviewItem", "Imported 1 transaction"
         )
+    else:
+        message = format_placeholders(
+            QCoreApplication.translate(
+                "ImportReviewItem", "Imported %1 transactions"
+            ),
+            result.imported,
+        )
+    if result.matched:
+        if result.matched == 1:
+            message += QCoreApplication.translate(
+                "ImportReviewItem", ", matched 1 duplicate"
+            )
+        else:
+            message += format_placeholders(
+                QCoreApplication.translate(
+                    "ImportReviewItem", ", matched %1 duplicates"
+                ),
+                result.matched,
+            )
     return message + "."
 
 
@@ -180,7 +212,7 @@ class ImportReviewItem(SourceItem):
     """
 
     def __init__(self) -> None:
-        super().__init__("Import", QStyle.StandardPixmap.SP_FileDialogDetailedView)
+        super().__init__(QStyle.StandardPixmap.SP_FileDialogDetailedView)
         # Set by the last detail() call: the table the rows live in, and
         # the reload the action handlers run after a database change.
         self._table: QTableWidget
@@ -195,16 +227,24 @@ class ImportReviewItem(SourceItem):
         self._sort_column = _COL_DATE
         self._sort_ascending = True
 
+    @property
+    def name(self) -> str:
+        return QCoreApplication.translate("sources", "Import")
+
     def detail(self) -> QWidget:
         container = QWidget()
         layout = QVBoxLayout(container)
 
         search_edit = QLineEdit()
-        search_edit.setPlaceholderText("Search imported transactions...")
+        search_edit.setPlaceholderText(
+            QCoreApplication.translate(
+                "ImportReviewItem", "Search imported transactions..."
+            )
+        )
         search_edit.setClearButtonEnabled(True)
 
         status_combo = QComboBox()
-        for label, status in _STATUS_FILTERS:
+        for label, status in _status_filters():
             status_combo.addItem(label, status)
 
         filter_row = QHBoxLayout()
@@ -215,14 +255,14 @@ class ImportReviewItem(SourceItem):
         table = QTableWidget(0, _COLUMN_COUNT)
         table.setHorizontalHeaderLabels(
             [
-                "Date",
-                "Status",
-                "Amount",
-                "Name",
-                "Account",
-                "Memo",
-                "Reference",
-                "Source",
+                QCoreApplication.translate("ImportReviewItem", "Date"),
+                QCoreApplication.translate("ImportReviewItem", "Status"),
+                QCoreApplication.translate("ImportReviewItem", "Amount"),
+                QCoreApplication.translate("ImportReviewItem", "Name"),
+                QCoreApplication.translate("ImportReviewItem", "Account"),
+                QCoreApplication.translate("ImportReviewItem", "Memo"),
+                QCoreApplication.translate("ImportReviewItem", "Reference"),
+                QCoreApplication.translate("ImportReviewItem", "Source"),
             ]
         )
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -282,8 +322,12 @@ class ImportReviewItem(SourceItem):
 
         reload_imports()
 
-        undo_button = QPushButton("Undo last import...")
-        import_button = QPushButton("Import...")
+        undo_button = QPushButton(
+            QCoreApplication.translate("ImportReviewItem", "Undo last import...")
+        )
+        import_button = QPushButton(
+            QCoreApplication.translate("ImportReviewItem", "Import...")
+        )
         button_row = QHBoxLayout()
         button_row.addStretch()
         button_row.addWidget(undo_button)
@@ -298,12 +342,25 @@ class ImportReviewItem(SourceItem):
             suffix = Path(path).suffix.lower()
             if suffix not in (".qfx", ".qif"):
                 QMessageBox.warning(
-                    container, "Import", f"Unsupported file type: {path}"
+                    container,
+                    QCoreApplication.translate("ImportReviewItem", "Import"),
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "ImportReviewItem", "Unsupported file type: %1"
+                        ),
+                        path,
+                    ),
                 )
                 return
             db = default_database()
             if db is None:
-                QMessageBox.warning(container, "Import", "No database is open.")
+                QMessageBox.warning(
+                    container,
+                    QCoreApplication.translate("ImportReviewItem", "Import"),
+                    QCoreApplication.translate(
+                        "ImportReviewItem", "No database is open."
+                    ),
+                )
                 return
 
             # A QFX carries the bank identifiers of its source account;
@@ -315,7 +372,14 @@ class ImportReviewItem(SourceItem):
                     bank_ids = parse_qfx_account_ids(path)
                 except OSError as exc:
                     QMessageBox.critical(
-                        container, "Import", f"Could not read file:\n{exc}"
+                        container,
+                        QCoreApplication.translate("ImportReviewItem", "Import"),
+                        format_placeholders(
+                            QCoreApplication.translate(
+                                "ImportReviewItem", "Could not read file:\n%1"
+                            ),
+                            exc,
+                        ),
                     )
                     return
 
@@ -334,14 +398,28 @@ class ImportReviewItem(SourceItem):
                 account = session.get(Account, account_id)
             if account is None:
                 QMessageBox.warning(
-                    container, "Import", "The selected account no longer exists."
+                    container,
+                    QCoreApplication.translate("ImportReviewItem", "Import"),
+                    QCoreApplication.translate(
+                        "ImportReviewItem",
+                        "The selected account no longer exists.",
+                    ),
                 )
                 return
             importer = import_qfx if suffix == ".qfx" else import_qif
             try:
                 result = importer(path, account, db)
             except (OSError, ValueError, ArithmeticError) as exc:
-                QMessageBox.critical(container, "Import", f"Import failed:\n{exc}")
+                QMessageBox.critical(
+                    container,
+                    QCoreApplication.translate("ImportReviewItem", "Import"),
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "ImportReviewItem", "Import failed:\n%1"
+                        ),
+                        exc,
+                    ),
+                )
                 return
             if bank_ids is not None and (bank_ids.bank_id or bank_ids.acct_id):
                 set_account_bank_ids(
@@ -350,7 +428,11 @@ class ImportReviewItem(SourceItem):
             # The review table reflects what the import just recorded.
             reload_imports()
             self._notify_counts()
-            QMessageBox.information(container, "Import", _import_message(result))
+            QMessageBox.information(
+                container,
+                QCoreApplication.translate("ImportReviewItem", "Import"),
+                _import_message(result),
+            )
 
         import_button.clicked.connect(run_import)
         undo_button.clicked.connect(self._undo_last_import)
@@ -379,7 +461,7 @@ class ImportReviewItem(SourceItem):
             )
             if column == _COL_STATUS:
                 item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                item.setToolTip(_STATUS_LABELS[imported.status])
+                item.setToolTip(_status_label(imported.status))
             table.setItem(row, column, item)
         # Carry the whole line on the date cell so the context menu knows
         # the row's identity and status.
@@ -418,7 +500,7 @@ class ImportReviewItem(SourceItem):
             return (imported.reference or "").casefold()
         if self._sort_column == _COL_SOURCE:
             return imported.source.casefold()
-        return _STATUS_LABELS[imported.status]
+        return _status_label(imported.status)
 
     def _on_header_clicked(self, column: int) -> None:
         """Sort by the clicked column, toggling direction on a repeat click."""
@@ -470,7 +552,9 @@ class ImportReviewItem(SourceItem):
             ImportStatus.TENTATIVE_MATCH,
         )
         if imported.status is ImportStatus.TENTATIVE_MATCH:
-            approve_action = menu.addAction("Approve")
+            approve_action = menu.addAction(
+                QCoreApplication.translate("ImportReviewItem", "Approve")
+            )
             approve_action.triggered.connect(
                 lambda: self._approve(imported.id)
             )
@@ -478,29 +562,43 @@ class ImportReviewItem(SourceItem):
             # A tentative-match line already has a suggested counterpart,
             # so matching picks a different one; a parked line has none.
             match_title = (
-                "Select different match..."
+                QCoreApplication.translate(
+                    "ImportReviewItem", "Select different match..."
+                )
                 if imported.status is ImportStatus.TENTATIVE_MATCH
-                else "Select Match..."
+                else QCoreApplication.translate(
+                    "ImportReviewItem", "Select Match..."
+                )
             )
             match_action = menu.addAction(match_title)
-            book_action = menu.addAction("Book")
-            exclude_action = menu.addAction("Exclude")
+            book_action = menu.addAction(
+                QCoreApplication.translate("ImportReviewItem", "Book")
+            )
+            exclude_action = menu.addAction(
+                QCoreApplication.translate("ImportReviewItem", "Exclude")
+            )
             match_action.triggered.connect(
                 lambda: self._match(imported.id)
             )
             book_action.triggered.connect(lambda: self._book(imported.id))
             exclude_action.triggered.connect(lambda: self._exclude(imported.id))
         elif imported.status is ImportStatus.MATCHED:
-            view_action = menu.addAction("View transaction")
+            view_action = menu.addAction(
+                QCoreApplication.translate("ImportReviewItem", "View transaction")
+            )
             view_action.triggered.connect(
                 lambda: self._view_transaction(imported)
             )
-            unmatch_action = menu.addAction("Unmatch")
+            unmatch_action = menu.addAction(
+                QCoreApplication.translate("ImportReviewItem", "Unmatch")
+            )
             unmatch_action.triggered.connect(
                 lambda: self._unmatch(imported.id)
             )
         elif imported.status is ImportStatus.EXCLUDED:
-            restore_action = menu.addAction("Restore")
+            restore_action = menu.addAction(
+                QCoreApplication.translate("ImportReviewItem", "Restore")
+            )
             restore_action.triggered.connect(
                 lambda: self._restore(imported.id)
             )
@@ -527,33 +625,65 @@ class ImportReviewItem(SourceItem):
         run = fetch_last_import_run()
         if run is None:
             QMessageBox.information(
-                self._table, "Undo Import", "There are no imports to undo."
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Undo Import"),
+                QCoreApplication.translate(
+                    "ImportReviewItem", "There are no imports to undo."
+                ),
             )
             return
+        if run.record_count == 1:
+            record_phrase = QCoreApplication.translate(
+                "ImportReviewItem", "1 record"
+            )
+        else:
+            record_phrase = format_placeholders(
+                QCoreApplication.translate("ImportReviewItem", "%1 records"),
+                run.record_count,
+            )
         answer = QMessageBox.question(
             self._table,
-            "Undo Import",
-            f"Undo the import of {run.file_name!r} into "
-            f"{run.account_name}?\n\n"
-            f"This removes {run.record_count} record"
-            f"{'' if run.record_count == 1 else 's'}. Entries are not "
-            "modified: any entries the lines were matched or booked to "
-            "are left in place.",
+            QCoreApplication.translate("ImportReviewItem", "Undo Import"),
+            format_placeholders(
+                QCoreApplication.translate(
+                    "ImportReviewItem",
+                    "Undo the import of %1 into %2?\n\n"
+                    "This removes %3. Entries are not modified: any entries "
+                    "the lines were matched or booked to are left in place.",
+                ),
+                repr(run.file_name),
+                run.account_name,
+                record_phrase,
+            ),
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
             removed = undo_import(run.id)
         except ValueError as exc:
-            QMessageBox.warning(self._table, "Undo Import", str(exc))
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Undo Import"),
+                str(exc),
+            )
             return
         self._reload_imports()
         self._notify_counts()
+        if removed == 1:
+            message = QCoreApplication.translate(
+                "ImportReviewItem", "Undid the import; 1 record removed."
+            )
+        else:
+            message = format_placeholders(
+                QCoreApplication.translate(
+                    "ImportReviewItem", "Undid the import; %1 records removed."
+                ),
+                removed,
+            )
         QMessageBox.information(
             self._table,
-            "Undo Import",
-            f"Undid the import; {removed} record"
-            f"{'' if removed == 1 else 's'} removed.",
+            QCoreApplication.translate("ImportReviewItem", "Undo Import"),
+            message,
         )
 
     def _approve(self, import_id: int) -> None:
@@ -562,7 +692,9 @@ class ImportReviewItem(SourceItem):
             approve_tentative_match(import_id)
         except ValueError as exc:
             QMessageBox.warning(
-                self._table, "Approve Match", str(exc)
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Approve Match"),
+                str(exc),
             )
             return
         self._reload_imports()
@@ -577,7 +709,9 @@ class ImportReviewItem(SourceItem):
             match_import(import_id, dialog.selected_entry_id())
         except ValueError as exc:
             QMessageBox.warning(
-                self._table, "Match Transaction", str(exc)
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Match Transaction"),
+                str(exc),
             )
             return
         self._reload_imports()
@@ -588,7 +722,11 @@ class ImportReviewItem(SourceItem):
         try:
             transaction_id = book_import(import_id)
         except ValueError as exc:
-            QMessageBox.warning(self._table, "Book Transaction", str(exc))
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Book Transaction"),
+                str(exc),
+            )
             return
         # The split dialog lets the booked line become a multi-leg
         # transaction; cancelling it keeps the single booked leg.
@@ -602,7 +740,11 @@ class ImportReviewItem(SourceItem):
         try:
             exclude_import(import_id)
         except ValueError as exc:
-            QMessageBox.warning(self._table, "Exclude Transaction", str(exc))
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Exclude Transaction"),
+                str(exc),
+            )
             return
         self._reload_imports()
         self._notify_counts()
@@ -613,7 +755,11 @@ class ImportReviewItem(SourceItem):
         try:
             unmatch_import(import_id)
         except ValueError as exc:
-            QMessageBox.warning(self._table, "Unmatch Transaction", str(exc))
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Unmatch Transaction"),
+                str(exc),
+            )
             return
         self._reload_imports()
         self._notify_counts()
@@ -624,7 +770,9 @@ class ImportReviewItem(SourceItem):
             restore_import(import_id)
         except ValueError as exc:
             QMessageBox.warning(
-                self._table, "Restore Transaction", str(exc)
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Restore Transaction"),
+                str(exc),
             )
             return
         self._reload_imports()

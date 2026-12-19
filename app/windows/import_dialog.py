@@ -46,7 +46,7 @@ class ImportDialog(UiStateMixin, QDialog):
         default_account_id: int | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Import Transactions")
+        self.setWindowTitle(self.tr("Import Transactions"))
 
         self.account_combo = QComboBox()
         accounts = fetch_accounts()
@@ -79,8 +79,10 @@ class ImportDialog(UiStateMixin, QDialog):
 
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        form.addRow("File", QLabel(Path(file_path).name if file_path else ""))
-        form.addRow("Account", self.account_combo)
+        form.addRow(
+            self.tr("File"), QLabel(Path(file_path).name if file_path else "")
+        )
+        form.addRow(self.tr("Account"), self.account_combo)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -120,5 +122,5 @@ class ImportDialog(UiStateMixin, QDialog):
         """The account the picker currently holds."""
         account_id = self.account_combo.currentData()
         if account_id is None:
-            raise ValueError("No account is selected")
+            raise ValueError(self.tr("No account is selected"))
         return int(account_id)

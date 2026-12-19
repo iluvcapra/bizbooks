@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -64,13 +65,17 @@ class LedgerItem(SourceItem):
     """
 
     def __init__(self) -> None:
-        super().__init__("Ledger", QStyle.StandardPixmap.SP_FileIcon)
+        super().__init__(QStyle.StandardPixmap.SP_FileIcon)
         # Settings from the last visit, restored when the detail view is
         # rebuilt (e.g. after switching to another source and back).
         self._saved_settings: _ViewSettings | None = None
         # Set by the host window to refresh the source's unbalanced-
         # transaction badge after the ledger reloads.
         self.on_counts_changed: Callable[[], None] | None = None
+
+    @property
+    def name(self) -> str:
+        return QCoreApplication.translate("sources", "Ledger")
 
     def detail(self) -> QWidget:
         container = QWidget()
@@ -79,7 +84,11 @@ class LedgerItem(SourceItem):
         date_filter = DateFilter()
         layout.addWidget(date_filter)
 
-        unbalanced_check = QCheckBox("Show only unbalanced transactions")
+        unbalanced_check = QCheckBox(
+            QCoreApplication.translate(
+                "LedgerItem", "Show only unbalanced transactions"
+            )
+        )
         layout.addWidget(unbalanced_check)
 
         table = LedgerTable()
@@ -87,7 +96,9 @@ class LedgerItem(SourceItem):
 
         # The action sits below the table, right-aligned like the split
         # dialog's own button row.
-        new_transaction_button = QPushButton("New Transaction...")
+        new_transaction_button = QPushButton(
+            QCoreApplication.translate("LedgerItem", "New Transaction...")
+        )
         button_row = QHBoxLayout()
         button_row.addStretch()
         button_row.addWidget(new_transaction_button)

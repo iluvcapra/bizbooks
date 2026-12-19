@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -24,22 +25,21 @@ from app.windows.ui_state import UiStateMixin
 # than hugging their (short) content.
 _FIELD_MIN_WIDTH = 300
 
-# The parent combo's first entry: the account becomes a top-level one.
-_TOP_LEVEL = "(Top level)"
-
-# The class combo's placeholder entry: no class chosen yet.
-_NO_CLASS = "(choose a class)"
-
-# Friendly labels for the account classes, keyed by the enum value.
-_CLASS_LABELS: dict[AccountClass, str] = {
-    AccountClass.CURRENT_ASSET: "Current asset",
-    AccountClass.FIXED_ASSET: "Fixed asset",
-    AccountClass.CURRENT_LIABILITY: "Current liability",
-    AccountClass.LONG_TERM_LIABILITY: "Long-term liability",
-    AccountClass.EQUITY: "Equity",
-    AccountClass.OPERATING: "Operating",
-    AccountClass.NON_RECURRING: "Non-recurring",
-}
+def _class_label(account_class: AccountClass) -> str:
+    """The friendly label for an account class."""
+    if account_class is AccountClass.CURRENT_ASSET:
+        return QCoreApplication.translate("AccountDialog", "Current asset")
+    if account_class is AccountClass.FIXED_ASSET:
+        return QCoreApplication.translate("AccountDialog", "Fixed asset")
+    if account_class is AccountClass.CURRENT_LIABILITY:
+        return QCoreApplication.translate("AccountDialog", "Current liability")
+    if account_class is AccountClass.LONG_TERM_LIABILITY:
+        return QCoreApplication.translate("AccountDialog", "Long-term liability")
+    if account_class is AccountClass.EQUITY:
+        return QCoreApplication.translate("AccountDialog", "Equity")
+    if account_class is AccountClass.OPERATING:
+        return QCoreApplication.translate("AccountDialog", "Operating")
+    return QCoreApplication.translate("AccountDialog", "Non-recurring")
 
 
 def _subtree_ids(root_id: int) -> set[int]:
@@ -97,14 +97,16 @@ class AccountDialog(UiStateMixin, QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(
-            "Edit Account" if account_id is not None else "New Account"
+            self.tr("Edit Account")
+            if account_id is not None
+            else self.tr("New Account")
         )
 
         self.name_edit = QLineEdit()
         # Side is a pair of radio buttons — two mutually exclusive
         # choices read more clearly than a combo for exactly two options.
-        self.debit_radio = QRadioButton("Debit")
-        self.credit_radio = QRadioButton("Credit")
+        self.debit_radio = QRadioButton(self.tr("Debit"))
+        self.credit_radio = QRadioButton(self.tr("Credit"))
         self.debit_radio.setChecked(True)
         side_widget = QWidget()
         side_layout = QHBoxLayout(side_widget)
@@ -116,12 +118,14 @@ class AccountDialog(UiStateMixin, QDialog):
         # The account class, chosen only for a top-level account; the
         # placeholder entry means "no class chosen yet".
         self.class_combo = QComboBox()
-        self.class_combo.addItem(_NO_CLASS, None)
+        self.class_combo.addItem(self.tr("(choose a class)"), None)
         for account_class in AccountClass:
             self.class_combo.addItem(
-                _CLASS_LABELS[account_class], account_class
+                _class_label(account_class), account_class
             )
-        self.locked_check = QCheckBox("Locked — no new transactions")
+        self.locked_check = QCheckBox(
+            self.tr("Locked — no new transactions")
+        )
 
         # Make the fields roomy and let them grow with the dialog: each
         # field has a minimum width and an expanding horizontal policy,
@@ -143,10 +147,10 @@ class AccountDialog(UiStateMixin, QDialog):
         form.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
-        form.addRow("Name", self.name_edit)
-        form.addRow("Side", side_widget)
-        form.addRow("Parent", self.parent_combo)
-        form.addRow("Class", self.class_combo)
+        form.addRow(self.tr("Name"), self.name_edit)
+        form.addRow(self.tr("Side"), side_widget)
+        form.addRow(self.tr("Parent"), self.parent_combo)
+        form.addRow(self.tr("Class"), self.class_combo)
         # The Locked option only suits an account that may take
         # transactions; a caller creating one to be balanced against
         # passes allow_lock=False, leaving it out (and unchecked).
@@ -225,7 +229,7 @@ class AccountDialog(UiStateMixin, QDialog):
         """Populate the parent picker; editing keeps the account's own
         subtree out of it."""
         self.parent_combo.clear()
-        self.parent_combo.addItem(_TOP_LEVEL, None)
+        self.parent_combo.addItem(self.tr("(Top level)"), None)
         self._parent_sides: dict[int, AccountSide] = {}
         excluded = _subtree_ids(exclude_id) if exclude_id is not None else set()
         for row in fetch_account_rows():

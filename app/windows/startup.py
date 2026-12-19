@@ -27,10 +27,7 @@ from app.windows import APP_NAME
 # The static rows of the choice table: (option key, title, description).
 # The keys are what choice() returns and what the launch flow dispatches
 # on; a "last" row is appended when a remembered document is offered.
-_CHOICES: tuple[tuple[str, str, str], ...] = (
-    ("open", "Open an existing document…", "Choose a .books file to open"),
-    ("new", "Create a new document…", "Choose where to save a new .books file"),
-)
+# The labels are translated when the dialog is built, not at import time.
 
 
 class StartupDialog(QDialog):
@@ -60,17 +57,32 @@ class StartupDialog(QDialog):
     def _build(self, last_document: str | None) -> None:
         layout = QVBoxLayout(self)
 
-        layout.addWidget(QLabel("How would you like to start?"))
+        layout.addWidget(QLabel(self.tr("How would you like to start?")))
         hint = QLabel(
-            "Double-click a choice, or select it and press Enter. "
-            "Escape cancels."
+            self.tr(
+                "Double-click a choice, or select it and press Enter. "
+                "Escape cancels."
+            )
         )
         hint.setWordWrap(True)
         layout.addWidget(hint)
 
-        rows = list(_CHOICES)
+        rows = [
+            (
+                "open",
+                self.tr("Open an existing document…"),
+                self.tr("Choose a .books file to open"),
+            ),
+            (
+                "new",
+                self.tr("Create a new document…"),
+                self.tr("Choose where to save a new .books file"),
+            ),
+        ]
         if last_document is not None:
-            rows.append(("last", "Open the last document…", str(last_document)))
+            rows.append(
+                ("last", self.tr("Open the last document…"), str(last_document))
+            )
         self._rows = rows
 
         table = QTableWidget(len(rows), 2)

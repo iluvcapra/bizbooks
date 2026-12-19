@@ -6,10 +6,13 @@ from collections.abc import Sequence
 from datetime import date
 from typing import NamedTuple
 
+from PySide6.QtCore import QCoreApplication
+
 from app.core.database import session_scope
-from app.core.modify.accounts import LOCKED_MESSAGE
+from app.core.modify.accounts import locked_message
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountSide, Amount, Debit, EntryStatus
+from app.i18n import format_placeholders
 
 
 class SplitLeg(NamedTuple):
@@ -61,20 +64,40 @@ def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
     """
     if not can_counter(transaction_id):
         raise ValueError(
-            f"Transaction {transaction_id!r} cannot be countered: it must "
-            "hold exactly one non-zero entry"
+            format_placeholders(
+                QCoreApplication.translate(
+                    "transactions",
+                    "Transaction %1 cannot be countered: it must hold exactly "
+                    "one non-zero entry",
+                ),
+                repr(transaction_id),
+            )
         )
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(f"Account {account_id!r} was not found")
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Account %1 was not found"
+                    ),
+                    repr(account_id),
+                )
+            )
         if account.locked:
-            raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+            raise ValueError(locked_message(account.name))
         txn = session.get(Transaction, transaction_id)
         if txn is None:
             # can_counter passed a moment ago in its own session; only a
             # concurrent deletion between the two could trip this.
-            raise ValueError(f"Transaction {transaction_id!r} was not found")
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Transaction %1 was not found"
+                    ),
+                    repr(transaction_id),
+                )
+            )
         entry = txn.entries[0]
         # The single entry's signed amount on the debit-positive scale.
         imbalance: Debit = (
@@ -111,13 +134,27 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
         if txn is None:
-            raise ValueError(f"Transaction {transaction_id!r} was not found")
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Transaction %1 was not found"
+                    ),
+                    repr(transaction_id),
+                )
+            )
         for leg in legs:
             account = session.get(Account, leg.account_id)
             if account is None:
-                raise ValueError(f"Account {leg.account_id!r} was not found")
+                raise ValueError(
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "transactions", "Account %1 was not found"
+                        ),
+                        repr(leg.account_id),
+                    )
+                )
             if account.locked:
-                raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+                raise ValueError(locked_message(account.name))
             # The stored amount must contribute leg.amount on the
             # debit-positive scale; credit-side accounts store the
             # opposite sign.
@@ -153,9 +190,16 @@ def create_transaction(date: date, legs: Sequence[SplitLeg]) -> int:
         for leg in legs:
             account = session.get(Account, leg.account_id)
             if account is None:
-                raise ValueError(f"Account {leg.account_id!r} was not found")
+                raise ValueError(
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "transactions", "Account %1 was not found"
+                        ),
+                        repr(leg.account_id),
+                    )
+                )
             if account.locked:
-                raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+                raise ValueError(locked_message(account.name))
             # The stored amount must contribute leg.amount on the
             # debit-positive scale; credit-side accounts store the
             # opposite sign.
@@ -205,16 +249,28 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
         for update in updates:
             entry = session.get(Entry, update.entry_id)
             if entry is None:
-                raise ValueError(f"Entry {update.entry_id!r} was not found")
+                raise ValueError(
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "transactions", "Entry %1 was not found"
+                        ),
+                        repr(update.entry_id),
+                    )
+                )
             account = session.get(Account, update.account_id)
             if account is None:
                 raise ValueError(
-                    f"Account {update.account_id!r} was not found"
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "transactions", "Account %1 was not found"
+                        ),
+                        repr(update.account_id),
+                    )
                 )
             # Moving an entry onto a locked account books it there; an
             # entry already on the locked account is merely rewritten.
             if entry.account_id != update.account_id and account.locked:
-                raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+                raise ValueError(locked_message(account.name))
             entry.account = account
             entry.name = update.name
             entry.memo = update.memo
@@ -233,7 +289,14 @@ def delete_entries(entry_ids: Sequence[int]) -> None:
         for entry_id in entry_ids:
             entry = session.get(Entry, entry_id)
             if entry is None:
-                raise ValueError(f"Entry {entry_id!r} was not found")
+                raise ValueError(
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "transactions", "Entry %1 was not found"
+                        ),
+                        repr(entry_id),
+                    )
+                )
             session.delete(entry)
 
 
@@ -248,7 +311,14 @@ def delete_transaction(transaction_id: int) -> None:
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
         if txn is None:
-            raise ValueError(f"Transaction {transaction_id!r} was not found")
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Transaction %1 was not found"
+                    ),
+                    repr(transaction_id),
+                )
+            )
         session.delete(txn)
 
 
@@ -262,7 +332,14 @@ def update_transaction_date(transaction_id: int, new_date: date) -> None:
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
         if txn is None:
-            raise ValueError(f"Transaction {transaction_id!r} was not found")
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Transaction %1 was not found"
+                    ),
+                    repr(transaction_id),
+                )
+            )
         txn.date = new_date
 
 
@@ -275,5 +352,12 @@ def set_entry_status(entry_id: int, status: EntryStatus) -> None:
     with session_scope() as session:
         entry = session.get(Entry, entry_id)
         if entry is None:
-            raise ValueError(f"Entry {entry_id!r} was not found")
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Entry %1 was not found"
+                    ),
+                    repr(entry_id),
+                )
+            )
         entry.status = status

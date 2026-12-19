@@ -7,6 +7,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from app.core.config import last_document
+from app.i18n import install_translators
 from app.windows.main_window import (
     MainWindow,
     prompt_for_database,
@@ -58,6 +59,9 @@ def _prompt_for_document(window: MainWindow) -> bool:
 
 def main() -> None:
     app = QApplication(sys.argv)
+    # Install translators before any widget is built so every tr() call
+    # sees the active catalog.
+    install_translators(app)
 
     # Build the window hidden: the startup dialogs still parent to it —
     # proper window grouping and activation, macOS included — without an

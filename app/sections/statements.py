@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -50,12 +51,16 @@ def _view_settings_from_json(value: dict[str, Any]) -> _ViewSettings:
 
 class StatementsSourceItem(SourceItem):
     def __init__(self) -> None:
-        super().__init__("Statements", QStyle.StandardPixmap.SP_FileIcon)
+        super().__init__(QStyle.StandardPixmap.SP_FileIcon)
         # Account to preselect in the next detail view, if requested.
         self._pending_account_id: int | None = None
         # Settings from the last visit, restored when the detail view is
         # rebuilt (e.g. after switching to another source and back).
         self._saved_settings: _ViewSettings | None = None
+
+    @property
+    def name(self) -> str:
+        return QCoreApplication.translate("sources", "Statements")
 
     def request_account(self, account_id: int) -> None:
         """Ask the next detail view to preselect this account."""
@@ -66,7 +71,9 @@ class StatementsSourceItem(SourceItem):
         layout = QVBoxLayout(container)
 
         selector_row = QHBoxLayout()
-        selector_row.addWidget(QLabel("Account:"))
+        selector_row.addWidget(
+            QLabel(QCoreApplication.translate("StatementsSourceItem", "Account:"))
+        )
         account_combo = QComboBox()
         selector_row.addWidget(account_combo, 1)
         layout.addLayout(selector_row)
