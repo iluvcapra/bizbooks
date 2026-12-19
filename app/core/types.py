@@ -32,6 +32,12 @@ PAPERCLIP_SYMBOL = "📎"
 CLEARED_SYMBOL = "C"
 RECONCILED_SYMBOL = "R"
 
+# Icons for the import review table's Status column.
+IMPORT_UNMATCHED_SYMBOL = "❓"
+IMPORT_TENTATIVE_MATCH_SYMBOL = "🔍"
+IMPORT_MATCHED_SYMBOL = "✅"
+IMPORT_IGNORED_SYMBOL = "🚫"
+
 
 class AccountSide(Enum):
     """Which side of the ledger an account's natural balance sits on."""

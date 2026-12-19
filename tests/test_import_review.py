@@ -22,7 +22,15 @@ from app.core.database import initialize
 from app.core.fetch import fetch_imported_rows
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountSide, EntryStatus, ImportStatus
+from app.core.types import (
+    IMPORT_IGNORED_SYMBOL,
+    IMPORT_MATCHED_SYMBOL,
+    IMPORT_TENTATIVE_MATCH_SYMBOL,
+    IMPORT_UNMATCHED_SYMBOL,
+    AccountSide,
+    EntryStatus,
+    ImportStatus,
+)
 from app.ingest.qfx import import_qfx
 from app.sections.import_review import ImportReviewItem
 
@@ -468,7 +476,7 @@ def _all_rows_detail(qtbot, initialized_db) -> QTableWidget:
     item = ImportReviewItem()
     detail, table = _detail(item)
     qtbot.addWidget(detail)
-    _status_combo(detail).setCurrentIndex(3)  # All
+    _status_combo(detail).setCurrentIndex(4)  # All
     return table
 
 
@@ -478,12 +486,12 @@ def test_sort_by_amount_is_numeric(qtbot, initialized_db):
     # The amount column sorts by value, not by its formatted text — the
     # sample file carries negative amounts, where text order would
     # misplace them.
-    _sort_by(table, 1)
+    _sort_by(table, 2)
     amounts = _amounts_in_order(table)
     assert amounts == sorted(amounts)
 
     # Clicking the same header again flips the direction.
-    _sort_by(table, 1)
+    _sort_by(table, 2)
     assert _amounts_in_order(table) == sorted(amounts, reverse=True)
 
 
@@ -502,9 +510,9 @@ def test_sort_by_date(qtbot, initialized_db):
 
 def test_sort_persists_into_the_next_view(qtbot, initialized_db):
     table = _all_rows_detail(qtbot, initialized_db)
-    _sort_by(table, 1)  # amount ascending
-    assert get_setting("import_review.sort") == {
-        "column": 1,
+    _sort_by(table, 2)  # amount ascending
+    assert get_setting("import_review.sort.v2") == {
+        "column": 2,
         "ascending": True,
     }
 
@@ -512,9 +520,46 @@ def test_sort_persists_into_the_next_view(qtbot, initialized_db):
     other = ImportReviewItem()
     detail2, table2 = _detail(other)
     qtbot.addWidget(detail2)
-    _status_combo(detail2).setCurrentIndex(3)
-    assert table2.horizontalHeader().sortIndicatorSection() == 1
+    _status_combo(detail2).setCurrentIndex(4)  # All
+    assert table2.horizontalHeader().sortIndicatorSection() == 2
     assert _amounts_in_order(table2) == sorted(_amounts_in_order(table))
+
+
+def test_status_column_shows_icons(qtbot, review_db):
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    assert table.horizontalHeaderItem(1).text() == "Status"
+
+    _status_combo(detail).setCurrentIndex(4)  # All
+    item._ignore(review_db.parked_id)
+
+    expected = {
+        ImportStatus.UNMATCHED: (IMPORT_UNMATCHED_SYMBOL, "Awaiting review"),
+        ImportStatus.TENTATIVE_MATCH: (
+            IMPORT_TENTATIVE_MATCH_SYMBOL,
+            "Tentative match",
+        ),
+        ImportStatus.MATCHED: (IMPORT_MATCHED_SYMBOL, "Matched"),
+        ImportStatus.IGNORED: (IMPORT_IGNORED_SYMBOL, "Ignored"),
+    }
+    seen: dict[ImportStatus, tuple[str, str]] = {}
+    for row in range(table.rowCount()):
+        imported = table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        status_cell = table.item(row, 1)
+        seen[imported.status] = (status_cell.text(), status_cell.toolTip())
+    assert seen == expected
+
+
+def test_sort_by_status_uses_labels(qtbot, review_db):
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    _status_combo(detail).setCurrentIndex(4)  # All
+
+    _sort_by(table, 1)
+    labels = [table.item(row, 1).toolTip() for row in range(table.rowCount())]
+    assert labels == sorted(labels)
 
 
 # --- The Import button ---

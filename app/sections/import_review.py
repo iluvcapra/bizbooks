@@ -42,7 +42,14 @@ from app.core.mutate import (
 )
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
-from app.core.types import Amount, ImportStatus
+from app.core.types import (
+    IMPORT_IGNORED_SYMBOL,
+    IMPORT_MATCHED_SYMBOL,
+    IMPORT_TENTATIVE_MATCH_SYMBOL,
+    IMPORT_UNMATCHED_SYMBOL,
+    Amount,
+    ImportStatus,
+)
 from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
 from app.ingest.qif import import_qif
 from app.ingest.result import ImportResult
@@ -54,13 +61,13 @@ from app.windows.split_dialog import SplitDialog
 
 # Table columns.
 _COL_DATE = 0
-_COL_AMOUNT = 1
-_COL_NAME = 2
-_COL_ACCOUNT = 3
-_COL_MEMO = 4
-_COL_REFERENCE = 5
-_COL_SOURCE = 6
-_COL_STATUS = 7
+_COL_STATUS = 1
+_COL_AMOUNT = 2
+_COL_NAME = 3
+_COL_ACCOUNT = 4
+_COL_MEMO = 5
+_COL_REFERENCE = 6
+_COL_SOURCE = 7
 _COLUMN_COUNT = 8
 
 # The status filter's entries: a label and the statuses it selects. The
@@ -77,12 +84,21 @@ _STATUS_FILTERS: list[tuple[str, list[ImportStatus] | None]] = [
     ("All", None),
 ]
 
-# How each status is spelled in the table's Status column.
+# How each status is spelled in the table's Status column tooltip and
+# used to sort that column.
 _STATUS_LABELS = {
     ImportStatus.UNMATCHED: "Awaiting review",
     ImportStatus.TENTATIVE_MATCH: "Tentative match",
     ImportStatus.MATCHED: "Matched",
     ImportStatus.IGNORED: "Ignored",
+}
+
+# The icon drawn in the table's Status column for each status.
+_STATUS_ICONS = {
+    ImportStatus.UNMATCHED: IMPORT_UNMATCHED_SYMBOL,
+    ImportStatus.TENTATIVE_MATCH: IMPORT_TENTATIVE_MATCH_SYMBOL,
+    ImportStatus.MATCHED: IMPORT_MATCHED_SYMBOL,
+    ImportStatus.IGNORED: IMPORT_IGNORED_SYMBOL,
 }
 
 # Settings key under which the import dialog stores the account the
@@ -92,8 +108,9 @@ _STATUS_LABELS = {
 _KEY_IMPORT = "statements.import"
 
 # Settings key under which the review table stores its active sort
-# (column and direction), so it survives into the next session.
-_KEY_SORT = "import_review.sort"
+# (column and direction), so it survives into the next session. The
+# version suffix retires sorts saved before the Status column moved.
+_KEY_SORT = "import_review.sort.v2"
 
 
 def _pick_import_file(parent: QWidget) -> str | None:
@@ -199,13 +216,13 @@ class ImportReviewItem(SourceItem):
         table.setHorizontalHeaderLabels(
             [
                 "Date",
+                "Status",
                 "Amount",
                 "Name",
                 "Account",
                 "Memo",
                 "Reference",
                 "Source",
-                "Status",
             ]
         )
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -214,6 +231,11 @@ class ImportReviewItem(SourceItem):
         )
         table.verticalHeader().setVisible(False)
         header = table.horizontalHeader()
+        # The Status column holds a single icon, so let it shrink to fit
+        # the icon and header rather than taking a full text column.
+        header.setSectionResizeMode(
+            _COL_STATUS, QHeaderView.ResizeMode.ResizeToContents
+        )
         header.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.Stretch)
         # Sorting is manual: the Amount column holds formatted currency,
         # which Qt would sort as text. Clicking a header sorts by that
@@ -341,13 +363,13 @@ class ImportReviewItem(SourceItem):
         """Write one imported line into the table's *row*."""
         values = [
             imported.date.isoformat(),
+            _STATUS_ICONS[imported.status],
             None,  # the amount cell is a money item
             imported.name or "",
             imported.account_name,
             imported.memo or "",
             imported.reference or "",
             imported.source,
-            _STATUS_LABELS[imported.status],
         ]
         for column, value in enumerate(values):
             item = (
@@ -355,6 +377,9 @@ class ImportReviewItem(SourceItem):
                 if column == _COL_AMOUNT
                 else QTableWidgetItem(value)
             )
+            if column == _COL_STATUS:
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                item.setToolTip(_STATUS_LABELS[imported.status])
             table.setItem(row, column, item)
         # Carry the whole line on the date cell so the context menu knows
         # the row's identity and status.
