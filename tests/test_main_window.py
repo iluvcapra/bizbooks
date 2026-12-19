@@ -649,15 +649,15 @@ def test_import_badge_counts_pending_review(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    # Two identical manual entries park the first imported line, so
-    # exactly one line awaits review.
+    # A manual entry the first imported line matches makes it a
+    # tentative match; the rest park. Both await review, so all 20
+    # lines count.
     cash_id = _account_id("Cash")
     with session_scope() as session:
         cash = session.get(Account, cash_id)
-        for name in ("First", "Second"):
-            entry = Entry(amount=Decimal("3850.00"), name=name)
-            entry.transaction = Transaction(date=date(2025, 1, 2))
-            cash.entries.append(entry)
+        entry = Entry(amount=Decimal("3850.00"), name="My deposit")
+        entry.transaction = Transaction(date=date(2025, 1, 2))
+        cash.entries.append(entry)
     qfx_path = (
         Path(__file__).parent / "test_files" / "sample-bank-statement.qfx"
     )
@@ -667,7 +667,7 @@ def test_import_badge_counts_pending_review(qtbot, initialized_db):
 
     row, _source = _source_row(window, ImportReviewItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Import (1)"
+    assert item.text() == "Import (20)"
 
 
 def test_import_badge_is_plain_when_nothing_is_parked(qtbot, initialized_db):

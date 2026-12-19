@@ -8,15 +8,12 @@ class ImportResult(NamedTuple):
 
     ``imported`` counts the records added to the database; ``matched``
     counts those left out because they matched an existing record, such
-    as duplicates by FITID or by email. ``linked`` counts statement lines
-    that matched a pre-existing entry — typically one entered by hand —
-    instead of booking a new one, and ``review`` counts lines left
-    parked because several entries could have been their counterpart.
-    Both default to zero for importers that don't resolve lines against
-    entries, such as the vCard import.
+    as duplicates by FITID or by email. Every imported statement line
+    starts life awaiting the user's review — as a tentative match or
+    parked for a decision — so there is no separate linked or parked
+    count. ``matched`` defaults to zero for importers that don't resolve
+    lines against entries, such as the vCard import.
     """
 
     imported: int
-    matched: int
-    linked: int = 0
-    review: int = 0
+    matched: int = 0

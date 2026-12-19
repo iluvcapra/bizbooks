@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import NamedTuple
 
@@ -42,8 +43,8 @@ class ImportedRow(NamedTuple):
 class ImportRunRow(NamedTuple):
     """One import run as fetched for the undo confirmation.
 
-    ``booked_count`` is the records whose booked entry an undo would
-    delete; the rest are matched to pre-existing entries or parked.
+    ``record_count`` is the number of records an undo would remove; an
+    undo never touches entries, so there is no booked count.
     """
 
     id: int
@@ -52,7 +53,6 @@ class ImportRunRow(NamedTuple):
     account_name: str
     imported_at: datetime
     record_count: int
-    booked_count: int
 
 
 class MatchCandidate(NamedTuple):
@@ -97,14 +97,15 @@ def _to_row(
 
 
 def fetch_imported_rows(
-    status: ImportStatus | None = None,
+    status: ImportStatus | Sequence[ImportStatus] | None = None,
     search: str | None = None,
 ) -> list[ImportedRow]:
     """Imported statement lines, in date order, each with its account.
 
-    *status* narrows to one lifecycle stage; *search* is a
-    case-insensitive substring matched against the line's name, memo,
-    reference, and FITID.
+    *status* narrows to one lifecycle stage, or to a set of stages (the
+    review view's "Awaiting review" filter spans UNMATCHED and
+    TENTATIVE_MATCH); *search* is a case-insensitive substring matched
+    against the line's name, memo, reference, and FITID.
     """
     stmt = (
         select(ImportedTransaction, Account.name, Entry.transaction_id)
@@ -112,7 +113,10 @@ def fetch_imported_rows(
         .outerjoin(Entry, ImportedTransaction.entry_id == Entry.id)
     )
     if status is not None:
-        stmt = stmt.where(ImportedTransaction.status == status)
+        stages = (
+            [status] if isinstance(status, ImportStatus) else list(status)
+        )
+        stmt = stmt.where(ImportedTransaction.status.in_(stages))
     if search:
         pattern = f"%{search}%"
         stmt = stmt.where(
@@ -151,16 +155,18 @@ def fetch_matched_entry_ids() -> set[int]:
     """Ids of entries that stand for an imported bank line.
 
     An entry is matched when an imported record links to it as its
-    counterpart — booked from it or matched to it. Only MATCHED records
-    carry an entry id, so this is the set of entries the ledger and
-    statement tables flag as matched.
+    counterpart and the user has approved the match. Only MATCHED
+    records count — a TENTATIVE_MATCH is a suggestion the user has not
+    approved, so its suggested entry is not yet flagged as matched. This
+    is the set of entries the ledger and statement tables flag.
     """
     with session_scope() as session:
         return {
             entry_id
             for entry_id in session.scalars(
                 select(ImportedTransaction.entry_id).where(
-                    ImportedTransaction.entry_id.is_not(None)
+                    ImportedTransaction.entry_id.is_not(None),
+                    ImportedTransaction.status == ImportStatus.MATCHED,
                 )
             )
             if entry_id is not None
@@ -176,10 +182,13 @@ def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
     them. Ordered by date, then id.
     """
     with session_scope() as session:
+        # Only matched records claim an entry; a tentative match is a
+        # suggestion the user has not approved, so it never blocks a pick.
         claimed_entry_ids = set(
             session.scalars(
                 select(ImportedTransaction.entry_id).where(
-                    ImportedTransaction.entry_id.is_not(None)
+                    ImportedTransaction.entry_id.is_not(None),
+                    ImportedTransaction.status == ImportStatus.MATCHED,
                 )
             )
         )
@@ -232,14 +241,6 @@ def fetch_last_import_run() -> ImportRunRow | None:
             .select_from(ImportedTransaction)
             .where(ImportedTransaction.import_id == run.id)
         )
-        booked_count = session.scalar(
-            select(func.count())
-            .select_from(ImportedTransaction)
-            .where(
-                ImportedTransaction.import_id == run.id,
-                ImportedTransaction.booked_entry.is_(True),
-            )
-        )
     return ImportRunRow(
         id=run.id,
         file_name=run.file_name,
@@ -247,21 +248,26 @@ def fetch_last_import_run() -> ImportRunRow | None:
         account_name=account_name,
         imported_at=run.imported_at,
         record_count=record_count or 0,
-        booked_count=booked_count or 0,
     )
 
 
 def fetch_pending_review_count() -> int:
-    """How many imported lines are awaiting review (UNMATCHED).
+    """How many imported lines are awaiting review.
 
-    The Import source's badge counts these.
+    Awaiting review means UNMATCHED (parked, no counterpart) or
+    TENTATIVE_MATCH (a suggested counterpart the user has not approved
+    yet). The Import source's badge counts these.
     """
     with session_scope() as session:
         return (
             session.scalar(
                 select(func.count())
                 .select_from(ImportedTransaction)
-                .where(ImportedTransaction.status == ImportStatus.UNMATCHED)
+                .where(
+                    ImportedTransaction.status.in_(
+                        [ImportStatus.UNMATCHED, ImportStatus.TENTATIVE_MATCH]
+                    )
+                )
             )
             or 0
         )

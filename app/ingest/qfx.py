@@ -133,15 +133,15 @@ def import_qfx(
     """Import the transactions in a QFX file into the database.
 
     Each parsed transaction is resolved as a statement line against
-    *account* — see app.ingest.matching: booked, linked to a pre-existing
-    entry, parked for review, or skipped. A line whose FITID is already
-    recorded for the account, or carried by one of its entries (from an
-    import made before the record table existed), is skipped, so
+    *account* — see app.ingest.matching: recorded as a new line awaiting
+    review (a tentative match or parked), or skipped. A line whose FITID
+    is already recorded for the account, or carried by one of its entries
+    (from an import made before the record table existed), is skipped, so
     re-importing a statement does not duplicate it; lines without a FITID
     are tracked by the hash of their fields instead. The account must
     already be persisted in *db* and must not be locked; everything is
     added in a single session. Returns an ImportResult counting what was
-    imported, skipped, linked, and parked.
+    imported and skipped.
     """
     transactions = parse_qfx(path)
     with db.session_scope() as session:
@@ -175,7 +175,7 @@ def import_qfx(
                 )
             )
         )
-        imported = matched = linked = review = 0
+        imported = matched = 0
         for txn in transactions:
             line = StatementLine(
                 date=txn.date,
@@ -198,16 +198,10 @@ def import_qfx(
             outcome = resolve_line(session, target, key, line, "QFX", import_id)
             if outcome == "imported":
                 imported += 1
-            elif outcome == "linked":
-                linked += 1
-            elif outcome == "parked":
-                review += 1
             else:
                 matched += 1
-        if imported + linked + review == 0:
+        if imported == 0:
             # Nothing was recorded — every line was already known — so
             # the run leaves no trace for "undo last import" to hit.
             session.delete(run)
-    return ImportResult(
-        imported=imported, matched=matched, linked=linked, review=review
-    )
+    return ImportResult(imported=imported, matched=matched)

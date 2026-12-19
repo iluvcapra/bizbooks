@@ -196,15 +196,18 @@ class ImportedTransaction(Base):
     """Permanent record of one line parsed from a QFX or QIF import.
 
     The record outlives the ledger: it remembers the bank's side of a
-    transaction even after the entry it booked or matched is edited, moved,
-    or unlinked, so re-importing a file can never book the same line twice
-    and the app can offer to undo what an import did. ``source_key`` is the
-    identity the line is tracked by — the bank's FITID on a QFX line that
-    carries one, a hash of the file's fields otherwise — unique per
-    account. ``booked_entry`` marks a line whose counterpart entry was
-    booked from the record itself — by the import or a later booking of
-    it — as opposed to one linked to a pre-existing entry; unmatching
-    tells the two apart.
+    transaction even after the entry it matched or was booked to is
+    edited, moved, or unlinked, so re-importing a file can never process
+    the same line twice and the app can offer to undo what an import did.
+    ``source_key`` is the identity the line is tracked by — the bank's
+    FITID on a QFX line that carries one, a hash of the file's fields
+    otherwise — unique per account. A new line starts life awaiting the
+    user's decision: as a TENTATIVE_MATCH pointing at the one entry the
+    import found as its counterpart, or as UNMATCHED, parked for a
+    decision. ``booked_entry`` marks a line whose counterpart entry was
+    booked from the record itself by a later booking of it — the review
+    UI's Book action — as opposed to one linked to a pre-existing entry;
+    unmatching tells the two apart.
     """
 
     __tablename__ = "imported_transactions"
@@ -295,8 +298,10 @@ def _transaction_is_balanced_sql(cls):
 class Transaction(Base):
     """A dated group of entries.
 
-    The date is a property of the transaction: imports create one
-    transaction per imported item and attach its entries to it.
+    The date is a property of the transaction: booking a line — the
+    review UI's Book action on an imported line, or a manual entry —
+    creates one transaction for it, and the split dialog can add
+    counterpart legs to it.
     """
 
     __tablename__ = "transactions"

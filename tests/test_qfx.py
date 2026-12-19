@@ -10,8 +10,8 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.core.schema import Account
-from app.core.types import AccountSide
+from app.core.schema import Account, ImportedTransaction
+from app.core.types import AccountSide, ImportStatus
 from app.ingest.qfx import (
     import_qfx,
     parse_qfx,
@@ -145,7 +145,7 @@ def test_parse_qfx_does_not_warn_on_an_xml_declaration(tmp_path, recwarn):
 # --- Integration test: import_qfx (needs a database) ---
 
 
-def test_import_qfx_persists_entries(tmp_path):
+def test_import_qfx_persists_records(tmp_path):
     db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
     with db.session_scope() as session:
         cash = session.scalars(
@@ -160,20 +160,28 @@ def test_import_qfx_persists_entries(tmp_path):
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
         ).one()
-        assert len(cash.entries) == 20
-        assert {e.fitid for e in cash.entries} >= {
+        # The import records every line but books no entries; they await
+        # the user's review.
+        assert len(cash.entries) == 0
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.account_id == cash.id
+            )
+        ).all()
+        assert len(records) == 20
+        assert {r.fitid for r in records} >= {
             "3hdsutd88xk00",
             "35lhct0j8so00",
         }
-        coffee = next(e for e in cash.entries if e.name == "Electric Company")
+        coffee = next(r for r in records if r.name == "Electric Company")
         assert coffee.amount == Decimal("-128.50")
         assert coffee.memo == "Monthly electric bill"
         rent = next(
-            e for e in cash.entries if e.name == "Oakwood Property Management"
+            r for r in records if r.name == "Oakwood Property Management"
         )
         assert rent.reference == "1042"
-        # Imported transactions are marked cleared.
-        assert all(e.status == "C" for e in cash.entries)
+        # Every line is parked awaiting review; none booked an entry.
+        assert all(r.status is ImportStatus.UNMATCHED for r in records)
 
 
 def test_import_qfx_skips_fitids_already_in_database(tmp_path):
@@ -192,7 +200,14 @@ def test_import_qfx_skips_fitids_already_in_database(tmp_path):
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
         ).one()
-        assert len(cash.entries) == 20
+        # The records survive the re-import; no entries were booked.
+        assert len(cash.entries) == 0
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.account_id == cash.id
+            )
+        ).all()
+        assert len(records) == 20
 
 
 def test_import_qfx_skips_duplicate_fitids_within_the_file(tmp_path):
@@ -216,7 +231,15 @@ def test_import_qfx_skips_duplicate_fitids_within_the_file(tmp_path):
         cash = session.scalars(
             select(Account).where(Account.name == "Cash")
         ).one()
-        assert len(cash.entries) == 19
+        # The duplicate FITID is skipped; the other 19 lines are
+        # recorded, and no entries were booked.
+        assert len(cash.entries) == 0
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.account_id == cash.id
+            )
+        ).all()
+        assert len(records) == 19
 
 
 def test_import_qfx_rejects_unpersisted_account(tmp_path):

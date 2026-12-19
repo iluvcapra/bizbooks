@@ -35,10 +35,12 @@ FIRST_LINE_AMOUNT = Decimal("3850.00")
 
 @pytest.fixture
 def review_db(tmp_path):
-    """A database with one parked line and nineteen matched ones.
+    """A database with tentative, parked, and matched lines.
 
-    Two identical manual entries park the first sample line between
-    them; everything else books as usual.
+    A manual entry matching the first sample line makes it a tentative
+    match; the rest of the lines park, finding no counterpart. One
+    parked line is then booked, giving a matched line. The handles
+    identify a parked line, the matched line, and the tentative line.
     """
     db = initialize(
         tmp_path / "test.books",
@@ -49,27 +51,38 @@ def review_db(tmp_path):
             select(Account).where(Account.name == "Cash")
         ).one()
         cash_id = cash.id
-        for name in ("First", "Second"):
-            entry = Entry(
-                amount=FIRST_LINE_AMOUNT,
-                name=name,
-                status=EntryStatus.UNSET,
-            )
-            entry.transaction = Transaction(date=FIRST_LINE_DATE)
-            cash.entries.append(entry)
+        # A manual entry the first sample line logically matches.
+        entry = Entry(
+            amount=FIRST_LINE_AMOUNT,
+            name="My deposit",
+            status=EntryStatus.UNSET,
+        )
+        entry.transaction = Transaction(date=FIRST_LINE_DATE)
+        cash.entries.append(entry)
     import_qfx(QFX_PATH, Account(id=cash_id), db)
-    parked = next(
+    records = _records(db)
+    tentative = next(
         record
-        for record in _records(db)
-        if record.status is ImportStatus.UNMATCHED
+        for record in records
+        if record.status is ImportStatus.TENTATIVE_MATCH
     )
+    unmatched = [
+        record for record in records if record.status is ImportStatus.UNMATCHED
+    ]
+    parked, other = unmatched[0], unmatched[1]
+    # Book a parked line to get a matched record.
+    import_review_mod.book_import(other.id)
     matched = next(
         record
         for record in _records(db)
         if record.status is ImportStatus.MATCHED
     )
     return SimpleNamespace(
-        db=db, cash_id=cash_id, parked_id=parked.id, matched_id=matched.id
+        db=db,
+        cash_id=cash_id,
+        parked_id=parked.id,
+        matched_id=matched.id,
+        tentative_id=tentative.id,
     )
 
 
@@ -183,8 +196,9 @@ def test_detail_opens_on_awaiting_review(qtbot, review_db):
     detail, table = _detail(ImportReviewItem())
     qtbot.addWidget(detail)
 
-    # The parked line is the only one awaiting a decision.
-    assert table.rowCount() == 1
+    # The tentative line and the parked ones await a decision; the
+    # booked one is matched.
+    assert table.rowCount() == 19
     assert _status_combo(detail).currentText() == "Awaiting review"
 
 
@@ -193,11 +207,13 @@ def test_detail_status_filter(qtbot, review_db):
     qtbot.addWidget(detail)
 
     combo = _status_combo(detail)
-    combo.setCurrentIndex(1)  # Matched
-    assert table.rowCount() == 19
-    combo.setCurrentIndex(2)  # Ignored
+    combo.setCurrentIndex(1)  # Tentative match
+    assert table.rowCount() == 1
+    combo.setCurrentIndex(2)  # Matched
+    assert table.rowCount() == 1
+    combo.setCurrentIndex(3)  # Ignored
     assert table.rowCount() == 0
-    combo.setCurrentIndex(3)  # All
+    combo.setCurrentIndex(4)  # All
     assert table.rowCount() == 20
 
 
@@ -205,10 +221,10 @@ def test_detail_search(qtbot, review_db):
     detail, table = _detail(ImportReviewItem())
     qtbot.addWidget(detail)
 
-    _status_combo(detail).setCurrentIndex(3)  # All
+    _status_combo(detail).setCurrentIndex(4)  # All
     search = detail.findChild(QLineEdit)
     assert search is not None
-    # The parked line's FITID belongs to it alone.
+    # The tentative line's FITID belongs to it alone.
     search.setText("3hdsutd88xk00")
     assert table.rowCount() == 1
 
@@ -226,6 +242,12 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
     item = ImportReviewItem()
 
     assert _menu_labels(item, ImportStatus.UNMATCHED) == [
+        "Match...",
+        "Book",
+        "Ignore",
+    ]
+    assert _menu_labels(item, ImportStatus.TENTATIVE_MATCH) == [
+        "Approve",
         "Match...",
         "Book",
         "Ignore",
@@ -260,14 +282,14 @@ def test_book_handler_books_and_reloads(qtbot, review_db, monkeypatch):
     item = ImportReviewItem()
     detail, table = _detail(item)
     qtbot.addWidget(detail)
-    assert table.rowCount() == 1
+    assert table.rowCount() == 19
 
     item._book(review_db.parked_id)
 
     # The booked line opened its transaction in the split dialog...
     assert len(opened) == 1
     # ...and left the awaiting-review filter; it is matched and booked.
-    assert table.rowCount() == 0
+    assert table.rowCount() == 18
     record = next(
         record
         for record in _records(review_db.db)
@@ -283,10 +305,10 @@ def test_ignore_and_restore_handlers(qtbot, review_db):
     qtbot.addWidget(detail)
 
     item._ignore(review_db.parked_id)
-    assert table.rowCount() == 0  # left the awaiting-review filter
+    assert table.rowCount() == 18  # left the awaiting-review filter
 
     combo = _status_combo(detail)
-    combo.setCurrentIndex(2)  # Ignored
+    combo.setCurrentIndex(3)  # Ignored
     assert table.rowCount() == 1
 
     item._restore(review_db.parked_id)
@@ -298,8 +320,8 @@ def test_unmatch_handler_unlinks_and_leaves_entry_alive(qtbot, review_db):
     detail, table = _detail(item)
     qtbot.addWidget(detail)
 
-    _status_combo(detail).setCurrentIndex(1)  # Matched
-    assert table.rowCount() == 19
+    _status_combo(detail).setCurrentIndex(2)  # Matched
+    assert table.rowCount() == 1
     matched_entry_id = next(
         record.entry_id
         for record in _records(review_db.db)
@@ -314,7 +336,7 @@ def test_unmatch_handler_unlinks_and_leaves_entry_alive(qtbot, review_db):
         assert entry is not None
         assert entry.status == EntryStatus.CLEARED
     # ...and the line left the matched filter.
-    assert table.rowCount() == 18
+    assert table.rowCount() == 0
 
 
 def test_match_handler_links_and_reloads(qtbot, review_db, monkeypatch):
@@ -328,12 +350,12 @@ def test_match_handler_links_and_reloads(qtbot, review_db, monkeypatch):
             return QDialog.DialogCode.Accepted
 
         def selected_entry_id(self):
-            # The first manual entry: the parked line's counterpart.
+            # The manual entry: the parked line's counterpart.
             with review_db.db.session_scope() as session:
                 return session.scalars(
                     select(Entry).where(
                         Entry.account_id == review_db.cash_id,
-                        Entry.name == "First",
+                        Entry.name == "My deposit",
                     )
                 ).one().id
 
@@ -344,13 +366,13 @@ def test_match_handler_links_and_reloads(qtbot, review_db, monkeypatch):
     item = ImportReviewItem()
     detail, table = _detail(item)
     qtbot.addWidget(detail)
-    assert table.rowCount() == 1
+    assert table.rowCount() == 19
 
     item._match(review_db.parked_id)
 
     assert opened == [review_db.parked_id]
     # The line left the awaiting-review filter, linked to the entry.
-    assert table.rowCount() == 0
+    assert table.rowCount() == 18
     record = next(
         record
         for record in _records(review_db.db)
@@ -378,7 +400,7 @@ def test_match_handler_cancel_changes_nothing(qtbot, review_db, monkeypatch):
 
     item._match(review_db.parked_id)
 
-    assert table.rowCount() == 1
+    assert table.rowCount() == 19
     record = next(
         record
         for record in _records(review_db.db)
@@ -679,8 +701,8 @@ def test_import_cancelling_keeps_setting(qtbot, initialized_db, monkeypatch):
     assert get_setting("statements.import") is None
 
 
-def test_import_reports_linked_entry(qtbot, initialized_db, monkeypatch):
-    """A line matching a manual entry is reported as linked, not booked."""
+def test_import_reports_tentative_match(qtbot, initialized_db, monkeypatch):
+    """A line matching a manual entry becomes a tentative match."""
     detail = _import_detail(qtbot)
     cash_id = _account_id(initialized_db, "Cash")
     # A hand-entered entry the first sample line logically matches.
@@ -694,14 +716,20 @@ def test_import_reports_linked_entry(qtbot, initialized_db, monkeypatch):
     _fake_import_dialog(monkeypatch, cash_id)
     _import_button(detail).click()
 
+    assert ("information", "Imported 20 transactions.") in messages
+    # The first line is a tentative match on the manual entry; the rest
+    # park, finding no counterpart.
+    records = _records(initialized_db)
     assert (
-        "information",
-        "Imported 19 transactions, linked 1 existing entry.",
-    ) in messages
+        sum(
+            1 for r in records if r.status is ImportStatus.TENTATIVE_MATCH
+        )
+        == 1
+    )
 
 
-def test_import_reports_review(qtbot, initialized_db, monkeypatch):
-    """A line with several possible counterparts is reported as parked."""
+def test_import_reports_parked_lines(qtbot, initialized_db, monkeypatch):
+    """Lines with no counterpart park awaiting review."""
     detail = _import_detail(qtbot)
     cash_id = _account_id(initialized_db, "Cash")
     with initialized_db.session_scope() as session:
@@ -715,7 +743,8 @@ def test_import_reports_review(qtbot, initialized_db, monkeypatch):
     _fake_import_dialog(monkeypatch, cash_id)
     _import_button(detail).click()
 
-    assert (
-        "information",
-        "Imported 19 transactions, 1 awaiting review.",
-    ) in messages
+    assert ("information", "Imported 20 transactions.") in messages
+    # Every line parks: the first is ambiguous between the two identical
+    # entries, the rest find no counterpart.
+    records = _records(initialized_db)
+    assert all(r.status is ImportStatus.UNMATCHED for r in records)

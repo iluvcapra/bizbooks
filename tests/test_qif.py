@@ -9,8 +9,8 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.core.schema import Account
-from app.core.types import AccountSide
+from app.core.schema import Account, ImportedTransaction
+from app.core.types import AccountSide, ImportStatus
 from app.ingest.qif import import_qif, parse_qif
 
 TEST_FILES = Path(__file__).parent / "test_files"
@@ -163,7 +163,7 @@ def test_credit_card_file_parses_identically():
 # --- Integration test: import_qif (needs a database) ---
 
 
-def test_import_qif_persists_entries(tmp_path):
+def test_import_qif_persists_records(tmp_path):
     path = _write_qif(
         tmp_path,
         "!Type:Bank\n"
@@ -187,18 +187,25 @@ def test_import_qif_persists_entries(tmp_path):
 
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
-        assert len(cash.entries) == 2
-        by_name = {e.name: e for e in cash.entries}
+        # The import records every line but books no entries.
+        assert len(cash.entries) == 0
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.account_id == cash.id
+            )
+        ).all()
+        assert len(records) == 2
+        by_name = {r.name: r for r in records}
         assert by_name["no fitid here"].amount == Decimal("-10.00")
         assert by_name["no fitid here"].fitid is None  # QIF has no FITID
         assert by_name["no fitid here"].reference is None
         assert by_name["refund"].memo == "came back"
         assert by_name["refund"].reference == "2048"
-        # Imported transactions are marked cleared.
-        assert all(e.status == "C" for e in cash.entries)
+        # Every line is parked awaiting review.
+        assert all(r.status is ImportStatus.UNMATCHED for r in records)
 
 
-def test_import_qif_real_file_persists_entries(tmp_path):
+def test_import_qif_real_file_persists_records(tmp_path):
     db = Database.create(tmp_path / "test.books", SAMPLE_ACCOUNTS)
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
@@ -208,8 +215,14 @@ def test_import_qif_real_file_persists_entries(tmp_path):
 
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
-        assert len(cash.entries) == 20
-        rent = next(e for e in cash.entries if e.name == "Oakwood Property Management")
+        assert len(cash.entries) == 0
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.account_id == cash.id
+            )
+        ).all()
+        assert len(records) == 20
+        rent = next(r for r in records if r.name == "Oakwood Property Management")
         assert rent.reference == "1042"
         assert rent.memo == "January rent"
 
@@ -227,7 +240,14 @@ def test_import_qif_skips_duplicates_already_in_database(tmp_path):
     assert (second.imported, second.matched) == (0, 20)
     with db.session_scope() as session:
         cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
-        assert len(cash.entries) == 20
+        # The records survive the re-import; no entries were booked.
+        assert len(cash.entries) == 0
+        records = session.scalars(
+            select(ImportedTransaction).where(
+                ImportedTransaction.account_id == cash.id
+            )
+        ).all()
+        assert len(records) == 20
 
 
 def test_import_qif_skips_duplicate_transactions_within_the_file(tmp_path):

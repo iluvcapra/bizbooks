@@ -1,12 +1,14 @@
-"""Match-or-book logic shared by the QFX and QIF importers.
+"""Match-or-park logic shared by the QFX and QIF importers.
 
-Each parsed statement line is resolved against the database in one of
-four ways: booked as a new entry, linked to a pre-existing entry the
-line logically matches, parked for review because several entries could
-match it, or skipped because the line was already imported. The
-permanent record written for every line is what makes the skipping
-stable: it outlives the entries it relates to, so editing or deleting
-an entry never makes an already-imported line importable again.
+Each parsed statement line is resolved against the database as either a
+new record awaiting the user's review or a skip because the line was
+already imported. A new line never books an entry of its own: when
+exactly one unclaimed entry matches it, the line becomes a tentative
+match pointing at that entry for the user to approve; otherwise it is
+parked for a decision. The permanent record written for every line is
+what makes the skipping stable: it outlives the entries it relates to,
+so editing or deleting an entry never makes an already-imported line
+importable again.
 """
 
 from __future__ import annotations
@@ -18,13 +20,13 @@ from typing import Literal, NamedTuple
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.mutate import _backfill_confirmed_entry
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
-from app.core.types import Amount, EntryStatus, ImportStatus
+from app.core.types import Amount, ImportStatus
 
-# What resolve_line decided about one line: booked fresh, linked to an
-# existing entry, parked for review, or skipped as already imported.
-type Outcome = Literal["imported", "linked", "parked", "skipped"]
+# What resolve_line decided about one line: a record was written
+# awaiting review ("imported"), or the line was already recorded
+# ("skipped").
+type Outcome = Literal["imported", "skipped"]
 
 # How far apart a statement line's date and an entry's date may be and
 # still count as the same transaction. Bank posted dates often lag a
@@ -76,12 +78,13 @@ def resolve_line(
     *source*, and the *import_id* of the import run this line belongs to.
     A line whose key is already recorded is skipped, so re-importing a
     file never duplicates it; that includes a line the user unmatched,
-    which stays unmatched — the review UI's Book action is how it books
-    again. A new line matches the unclaimed entries on the account whose
-    date falls within DATE_MATCH_WINDOW of the line's and whose amount
-    is equal: exactly one becomes its counterpart (linked, no entry
-    booked), none books a fresh entry, and several leave it parked for
-    review rather than guessed.
+    which stays unmatched — the review UI's actions are how it is
+    settled. A new line never books an entry of its own: when exactly
+    one unclaimed entry on the account matches it — same amount, date
+    within DATE_MATCH_WINDOW — the line becomes a tentative match
+    pointing at that entry for the user to approve, leaving the entry
+    untouched; otherwise it is parked for review rather than guessed.
+    Either way the record starts life awaiting the user's decision.
     """
     record = session.scalars(
         select(ImportedTransaction).where(
@@ -96,47 +99,30 @@ def resolve_line(
 
     candidates = _unclaimed_matches(session, account, line)
     if len(candidates) == 1:
-        # The line logically matches a pre-existing entry — typically one
-        # entered by hand — so it links instead of booking a duplicate.
-        entry = candidates[0]
-        _backfill_confirmed_entry(entry, line.fitid, line.reference)
+        # The line logically matches one pre-existing entry — typically
+        # one entered by hand. Link it as a tentative match for the user
+        # to approve; the entry is left untouched until they do.
         _add_record(
             session,
             account,
             key,
             line,
             source,
-            entry,
-            booked=False,
-            status=ImportStatus.MATCHED,
+            candidates[0],
+            status=ImportStatus.TENTATIVE_MATCH,
             import_id=import_id,
         )
-        return "linked"
-    if candidates:
-        # Ambiguous: several entries could be the counterpart. Park it
-        # rather than guess, for the review UI to settle.
-        _add_record(
-            session,
-            account,
-            key,
-            line,
-            source,
-            None,
-            booked=False,
-            status=ImportStatus.UNMATCHED,
-            import_id=import_id,
-        )
-        return "parked"
-    entry = _create_entry(session, account, line)
+        return "imported"
+    # No candidate, or several: park the line for the review UI to
+    # settle rather than guess.
     _add_record(
         session,
         account,
         key,
         line,
         source,
-        entry,
-        booked=True,
-        status=ImportStatus.MATCHED,
+        None,
+        status=ImportStatus.UNMATCHED,
         import_id=import_id,
     )
     return "imported"
@@ -148,13 +134,18 @@ def _unclaimed_matches(
     """Entries the line could logically match.
 
     Same account, an amount equal to the line's, a date within
-    DATE_MATCH_WINDOW of the line's, and not already linked to an
-    imported record: one entry stands for at most one bank line, so a
-    line may never claim a counterpart another line already owns.
+    DATE_MATCH_WINDOW of the line's, and not already claimed by a
+    matched imported record: one entry stands for at most one bank line,
+    so a line may never claim a counterpart another line already owns.
+    Tentative matches do not claim an entry — they are suggestions the
+    user has not approved — so they never block a match.
     """
-    linked_entry_ids = (
+    claimed_entry_ids = (
         select(ImportedTransaction.entry_id)
-        .where(ImportedTransaction.entry_id.is_not(None))
+        .where(
+            ImportedTransaction.entry_id.is_not(None),
+            ImportedTransaction.status == ImportStatus.MATCHED,
+        )
     )
     return list(
         session.scalars(
@@ -165,27 +156,10 @@ def _unclaimed_matches(
                 Transaction.date >= line.date - DATE_MATCH_WINDOW,
                 Transaction.date <= line.date + DATE_MATCH_WINDOW,
                 Entry.amount == line.amount,
-                ~Entry.id.in_(linked_entry_ids),
+                ~Entry.id.in_(claimed_entry_ids),
             )
         )
     )
-
-
-def _create_entry(
-    session: Session, account: Account, line: StatementLine
-) -> Entry:
-    """Book a fresh entry for the line, cleared as every import books."""
-    entry = Entry(
-        amount=line.amount,
-        name=line.name,
-        memo=line.memo,
-        fitid=line.fitid,
-        reference=line.reference,
-        status=EntryStatus.CLEARED,
-    )
-    entry.transaction = Transaction(date=line.date)
-    account.entries.append(entry)
-    return entry
 
 
 def _add_record(
@@ -196,16 +170,15 @@ def _add_record(
     source: str,
     entry: Entry | None,
     *,
-    booked: bool,
     status: ImportStatus,
     import_id: int,
 ) -> ImportedTransaction:
     """Write the permanent record of the line.
 
-    *booked* marks whether the counterpart entry was created by this
-    import (as opposed to linked to a pre-existing one); *status* is the
-    record's place in its lifecycle; *import_id* ties the record to the
-    import run it came from, so the run can be undone as a whole. The
+    *status* is the record's place in its lifecycle; *import_id* ties the
+    record to the import run it came from, so the run can be undone as a
+    whole. An import never books an entry, so the record's booked_entry
+    flag starts False; the review UI's Book action sets it later. The
     entry is attached by identity so the record links even before the
     surrounding flush assigns ids.
     """
@@ -221,7 +194,7 @@ def _add_record(
         reference=line.reference,
         status=status,
         entry=entry,
-        booked_entry=booked,
+        booked_entry=False,
         import_id=import_id,
     )
     session.add(record)

@@ -31,6 +31,7 @@ from app.core.fetch import (
     fetch_last_import_run,
 )
 from app.core.mutate import (
+    approve_tentative_match,
     book_import,
     ignore_import,
     match_import,
@@ -62,18 +63,24 @@ _COL_SOURCE = 6
 _COL_STATUS = 7
 _COLUMN_COUNT = 8
 
-# The status filter's entries: a label and the status it selects. The
-# view opens on the parked lines — the ones awaiting a decision.
-_STATUS_FILTERS: list[tuple[str, ImportStatus | None]] = [
-    ("Awaiting review", ImportStatus.UNMATCHED),
-    ("Matched", ImportStatus.MATCHED),
-    ("Ignored", ImportStatus.IGNORED),
+# The status filter's entries: a label and the statuses it selects. The
+# view opens on the lines awaiting a decision — the parked ones and the
+# tentative matches the user has not approved yet.
+_STATUS_FILTERS: list[tuple[str, list[ImportStatus] | None]] = [
+    (
+        "Awaiting review",
+        [ImportStatus.UNMATCHED, ImportStatus.TENTATIVE_MATCH],
+    ),
+    ("Tentative match", [ImportStatus.TENTATIVE_MATCH]),
+    ("Matched", [ImportStatus.MATCHED]),
+    ("Ignored", [ImportStatus.IGNORED]),
     ("All", None),
 ]
 
 # How each status is spelled in the table's Status column.
 _STATUS_LABELS = {
     ImportStatus.UNMATCHED: "Awaiting review",
+    ImportStatus.TENTATIVE_MATCH: "Tentative match",
     ImportStatus.MATCHED: "Matched",
     ImportStatus.IGNORED: "Ignored",
 }
@@ -118,7 +125,12 @@ def _default_import_account(bank_ids: QfxAccountIds | None) -> int | None:
 
 
 def _import_message(result: ImportResult) -> str:
-    """The completion message for an import result."""
+    """The completion message for an import result.
+
+    Every imported line starts life awaiting the user's review — as a
+    tentative match or parked for a decision — so the message reports
+    only how many were imported and how many duplicates were skipped.
+    """
     message = (
         f"Imported {result.imported}"
         f" transaction{'' if result.imported == 1 else 's'}"
@@ -128,13 +140,6 @@ def _import_message(result: ImportResult) -> str:
             f", matched {result.matched}"
             f" duplicate{'' if result.matched == 1 else 's'}"
         )
-    if result.linked:
-        message += (
-            f", linked {result.linked}"
-            f" existing entr{'y' if result.linked == 1 else 'ies'}"
-        )
-    if result.review:
-        message += f", {result.review} awaiting review"
     return message + "."
 
 
@@ -143,15 +148,18 @@ class ImportReviewItem(SourceItem):
 
     The Import button imports a QIF or QFX file into an account picked
     in a dialog; Undo last import reverses the most recent one as a
-    whole. Below, a table of the lines the imports recorded, narrowed by
-    a status filter and a search box, shows the decisions on them.
-    Right-clicking a line offers its actions: an awaiting-review line
-    can be Matched to an existing entry, Booked as a fresh one (the
+    whole, removing the records it created without touching entries.
+    Below, a table of the lines the imports recorded, narrowed by a
+    status filter and a search box, shows the decisions on them. Every
+    imported line starts life awaiting a decision: a tentative-match
+    line can be Approved (confirming the entry the import found),
+    Matched to a different existing entry, Booked as a fresh one (the
     split dialog then opens so it can gain counterpart legs), or
-    Ignored; a matched line can be viewed in its transaction or
-    Unmatched, which unlinks it, leaving the entry alive, and puts it
-    back in review; an ignored line can be Restored. Clicking a column
-    header sorts the table by that column.
+    Ignored; a parked line can be Matched, Booked, or Ignored; a
+    matched line can be viewed in its transaction or Unmatched, which
+    unlinks it, leaving the entry alive, and puts it back in review; an
+    ignored line can be Restored. Clicking a column header sorts the
+    table by that column.
     """
 
     def __init__(self) -> None:
@@ -424,13 +432,24 @@ class ImportReviewItem(SourceItem):
     def _build_context_menu(self, imported: ImportedRow) -> QMenu:
         """The actions offered for one imported line.
 
-        Which actions apply follows the line's status: awaiting-review
-        lines can be matched, booked, or ignored; matched lines can be
-        viewed in their transaction or unmatched; ignored lines can be
-        restored to review.
+        Which actions apply follows the line's status: a tentative-match
+        line can be Approved (confirming the entry the import found) or
+        moved off it by matching, booking, or ignoring; a parked line can
+        be matched, booked, or ignored; matched lines can be viewed in
+        their transaction or unmatched; ignored lines can be restored to
+        review.
         """
         menu = QMenu()
-        if imported.status is ImportStatus.UNMATCHED:
+        awaiting_review = imported.status in (
+            ImportStatus.UNMATCHED,
+            ImportStatus.TENTATIVE_MATCH,
+        )
+        if imported.status is ImportStatus.TENTATIVE_MATCH:
+            approve_action = menu.addAction("Approve")
+            approve_action.triggered.connect(
+                lambda: self._approve(imported.id)
+            )
+        if awaiting_review:
             match_action = menu.addAction("Match...")
             book_action = menu.addAction("Book")
             ignore_action = menu.addAction("Ignore")
@@ -479,22 +498,15 @@ class ImportReviewItem(SourceItem):
                 self._table, "Undo Import", "There are no imports to undo."
             )
             return
-        booked_phrase = (
-            f"the {run.booked_count} entr"
-            f"{'y' if run.booked_count == 1 else 'ies'} they booked will be "
-            "deleted, "
-            if run.booked_count
-            else ""
-        )
         answer = QMessageBox.question(
             self._table,
             "Undo Import",
             f"Undo the import of {run.file_name!r} into "
             f"{run.account_name}?\n\n"
             f"This removes {run.record_count} record"
-            f"{'' if run.record_count == 1 else 's'}; "
-            f"{booked_phrase}and lines matched to existing entries are "
-            "unlinked, leaving those entries in place.",
+            f"{'' if run.record_count == 1 else 's'}. Entries are not "
+            "modified: any entries the lines were matched or booked to "
+            "are left in place.",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
@@ -511,6 +523,18 @@ class ImportReviewItem(SourceItem):
             f"Undid the import; {removed} record"
             f"{'' if removed == 1 else 's'} removed.",
         )
+
+    def _approve(self, import_id: int) -> None:
+        """Approve a tentative match, confirming the suggested entry."""
+        try:
+            approve_tentative_match(import_id)
+        except ValueError as exc:
+            QMessageBox.warning(
+                self._table, "Approve Match", str(exc)
+            )
+            return
+        self._reload_imports()
+        self._notify_counts()
 
     def _match(self, import_id: int) -> None:
         """Open the picker for a line's counterpart entry."""

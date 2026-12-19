@@ -65,14 +65,17 @@ class ImportStatus(Enum):
     """Lifecycle of an imported statement line.
 
     UNMATCHED: no counterpart entry linked — the line was parked at
-    import because several entries could match it, or an earlier match
-    was undone. MATCHED: linked to its counterpart entry through
-    ImportedTransaction.entry_id, whether the import booked it or it
-    matched a pre-existing entry. IGNORED: the user decided the line
-    needs no counterpart at all.
+    import because no entry or several could match it, or an earlier
+    match was undone. TENTATIVE_MATCH: the import found exactly one
+    entry the line could match and linked it, but the user has not
+    approved the match yet — the entry is untouched until they do.
+    MATCHED: linked to its counterpart entry through
+    ImportedTransaction.entry_id and approved by the user. IGNORED:
+    the user decided the line needs no counterpart at all.
     """
 
     UNMATCHED = auto()
+    TENTATIVE_MATCH = auto()
     MATCHED = auto()
     IGNORED = auto()
 

@@ -38,8 +38,10 @@ _STATUS_LABELS = {
 
 
 class MatchDialog(UiStateMixin, QDialog):
-    """Picks the entry a parked imported line matches.
+    """Picks the entry an awaiting-review imported line matches.
 
+    Serves both a parked line (no counterpart yet) and a tentative
+    match, where the user is replacing the entry the import suggested.
     The line's own details head the dialog; below them sits the
     account's entries, searchable by name, memo, or amount text.
     Entries already matched to an imported line appear but stay

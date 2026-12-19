@@ -1,3 +1,4 @@
+# pyright: reportOptionalMemberAccess=false
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -19,6 +20,7 @@ from app.core.fetch import (
     fetch_pending_review_count,
 )
 from app.core.mutate import (
+    approve_tentative_match,
     book_import,
     delete_account,
     delete_entries,
@@ -122,8 +124,8 @@ def _ambiguous_db(tmp_path) -> SimpleNamespace:
     """A database where the first sample line is parked.
 
     Two identical manual entries make the line ambiguous, so the import
-    parks it; everything else books. The handles identify the parked
-    record and both candidate entries.
+    parks it; the rest park too, finding no counterpart. The handles
+    identify the parked record and both candidate entries.
     """
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
@@ -229,28 +231,23 @@ def test_account_deletion_deletes_its_records(tmp_path):
 # --- QFX resolution ---
 
 
-def test_import_books_every_line_and_records_it(tmp_path):
+def test_import_parks_every_line_and_records_it(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
 
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (result.imported, result.matched, result.linked, result.review) == (
-        20,
-        0,
-        0,
-        0,
-    )
+    assert (result.imported, result.matched) == (20, 0)
     records = _records(db)
     assert len(records) == 20
     assert {record.source_key for record in records} >= {FIRST_LINE_FITID}
-    assert all(record.status is ImportStatus.MATCHED for record in records)
-    assert all(record.booked_entry for record in records)
-    assert all(record.entry_id is not None for record in records)
-    assert all(
-        record.entry.status == EntryStatus.CLEARED for record in records
-    )
+    # With no entries on the account, no line finds a counterpart: every
+    # one is parked awaiting review, and the import booked nothing.
+    assert all(record.status is ImportStatus.UNMATCHED for record in records)
+    assert all(not record.booked_entry for record in records)
+    assert all(record.entry_id is None for record in records)
     assert all(record.imported_at is not None for record in records)
+    assert _entry_count(db, cash_id) == 0
 
 
 def test_reimport_skips_recorded_lines(tmp_path):
@@ -260,12 +257,12 @@ def test_reimport_skips_recorded_lines(tmp_path):
     import_qfx(BANK_QFX, Account(id=cash_id), db)
     second = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (second.imported, second.matched, second.linked) == (0, 20, 0)
+    assert (second.imported, second.matched) == (0, 20)
     assert len(_records(db)) == 20
-    assert _entry_count(db, cash_id) == 20
+    assert _entry_count(db, cash_id) == 0
 
 
-def test_manual_entry_is_linked_instead_of_duplicated(tmp_path):
+def test_manual_entry_becomes_a_tentative_match(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     # A hand-entered entry the first sample line logically matches.
@@ -279,36 +276,33 @@ def test_manual_entry_is_linked_instead_of_duplicated(tmp_path):
 
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (result.imported, result.matched, result.linked, result.review) == (
-        19,
-        0,
-        1,
-        0,
-    )
+    assert (result.imported, result.matched) == (20, 0)
     with db.session_scope() as session:
         manual = session.get(Entry, manual_id)
-        # The line's identity backfills onto the user's entry...
-        assert manual.fitid == FIRST_LINE_FITID
-        assert manual.status == EntryStatus.CLEARED
-        # ...while the user's own text stays theirs.
+        # The tentative match leaves the user's entry untouched until
+        # they approve it.
+        assert manual.fitid is None
+        assert manual.status == EntryStatus.UNSET
         assert manual.name == "My deposit"
-        # No duplicate was booked: 19 new entries plus the manual one.
-        assert _entry_count(db, cash_id) == 20
+    # No duplicate was booked: only the manual entry exists.
+    assert _entry_count(db, cash_id) == 1
 
     record = next(
-        record
-        for record in _records(db)
-        if record.fitid == FIRST_LINE_FITID
+        record for record in _records(db) if record.fitid == FIRST_LINE_FITID
     )
-    assert record.status is ImportStatus.MATCHED
+    # The line is a tentative match pointing at the manual entry...
+    assert record.status is ImportStatus.TENTATIVE_MATCH
     assert record.booked_entry is False
     assert record.entry_id == manual_id
+    # ...while the other lines, finding no counterpart, are parked.
+    others = [r for r in _records(db) if r.fitid != FIRST_LINE_FITID]
+    assert all(r.status is ImportStatus.UNMATCHED for r in others)
 
 
-def test_manual_entry_with_other_amount_books_fresh(tmp_path):
+def test_manual_entry_with_other_amount_does_not_match(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
-    manual_id = _add_entry(
+    _add_entry(
         db,
         cash_id,
         FIRST_LINE_DATE,
@@ -318,15 +312,15 @@ def test_manual_entry_with_other_amount_books_fresh(tmp_path):
 
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (result.imported, result.linked) == (20, 0)
+    assert (result.imported, result.matched) == (20, 0)
     record = next(
-        record
-        for record in _records(db)
-        if record.fitid == FIRST_LINE_FITID
+        record for record in _records(db) if record.fitid == FIRST_LINE_FITID
     )
-    # The manual entry was not a counterpart; its own entry is distinct.
-    assert record.booked_entry is True
-    assert record.entry_id != manual_id
+    # The manual entry's amount differs, so it is not a counterpart: the
+    # line is parked, and nothing was booked.
+    assert record.status is ImportStatus.UNMATCHED
+    assert record.entry_id is None
+    assert _entry_count(db, cash_id) == 1
 
 
 def test_ambiguous_line_is_parked(tmp_path):
@@ -341,12 +335,7 @@ def test_ambiguous_line_is_parked(tmp_path):
 
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (result.imported, result.matched, result.linked, result.review) == (
-        19,
-        0,
-        0,
-        1,
-    )
+    assert (result.imported, result.matched) == (20, 0)
     # Neither candidate was touched, and nothing new was booked for the
     # ambiguous line.
     with db.session_scope() as session:
@@ -414,10 +403,10 @@ def test_qfx_line_without_fitid_is_tracked_by_hash(tmp_path):
 # --- QIF resolution ---
 
 
-def test_qif_line_matching_edited_manual_entry_links(tmp_path):
+def test_qif_line_matching_edited_manual_entry_is_tentative(tmp_path):
     # The line is "x"; the manual entry kept the date and amount but was
     # renamed, so the field-key scan misses it and the amount-and-date
-    # match links it instead.
+    # match makes it a tentative match instead.
     path = _write_qif(tmp_path, "!Type:Bank\nD1/1/2026\nT5.00\nP x\n^\n")
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
@@ -427,19 +416,15 @@ def test_qif_line_matching_edited_manual_entry_links(tmp_path):
 
     result = import_qif(path, Account(id=cash_id), db)
 
-    assert (result.imported, result.matched, result.linked, result.review) == (
-        0,
-        0,
-        1,
-        0,
-    )
+    assert (result.imported, result.matched) == (1, 0)
     with db.session_scope() as session:
         manual = session.get(Entry, manual_id)
-        assert manual.status == EntryStatus.CLEARED
+        # The tentative match leaves the entry untouched until approved.
+        assert manual.status == EntryStatus.UNSET
         assert manual.name == "Manual name"
     record = _records(db)[0]
     assert record.source == "QIF"
-    assert record.status is ImportStatus.MATCHED
+    assert record.status is ImportStatus.TENTATIVE_MATCH
     assert record.booked_entry is False
     assert record.entry_id == manual_id
 
@@ -453,7 +438,7 @@ def test_qif_line_matching_manual_entry_fields_is_duplicate(tmp_path):
     result = import_qif(path, Account(id=cash_id), db)
 
     # The entry's fields already give the line's identity: a duplicate.
-    assert (result.imported, result.matched, result.linked) == (0, 1, 0)
+    assert (result.imported, result.matched) == (0, 1)
 
 
 # --- Unmatching ---
@@ -463,6 +448,13 @@ def test_unmatch_booked_record_leaves_entry_alive(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
+    record = next(
+        record
+        for record in _records(db)
+        if record.fitid == FIRST_LINE_FITID
+    )
+    # Book the line: it becomes a matched record with a booked entry.
+    book_import(record.id)
     record = next(
         record
         for record in _records(db)
@@ -490,7 +482,7 @@ def test_unmatch_booked_record_leaves_entry_alive(tmp_path):
     with db.session_scope() as session:
         record = session.get(ImportedTransaction, record_id)
         assert record.status is ImportStatus.UNMATCHED
-    assert _entry_count(db, cash_id) == 20
+    assert _entry_count(db, cash_id) == 1
 
 
 def test_unmatch_manual_match_keeps_entry_and_reverts_backfill(tmp_path):
@@ -509,6 +501,12 @@ def test_unmatch_manual_match_keeps_entry_and_reverts_backfill(tmp_path):
         for record in _records(db)
         if record.fitid == FIRST_LINE_FITID
     )
+    # Approve the tentative match: it backfills the manual entry.
+    approve_tentative_match(record.id)
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        assert manual.status == EntryStatus.CLEARED
+        assert manual.fitid == FIRST_LINE_FITID
 
     unmatch_import(record.id)
 
@@ -524,7 +522,7 @@ def test_unmatch_manual_match_keeps_entry_and_reverts_backfill(tmp_path):
 
     # Re-importing does not re-match: the user unmatched it deliberately.
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
-    assert (result.imported, result.linked) == (0, 0)
+    assert (result.imported, result.matched) == (0, 20)
 
 
 def test_unmatch_reconciled_entry_leaves_it_alive(tmp_path):
@@ -536,6 +534,8 @@ def test_unmatch_reconciled_entry_leaves_it_alive(tmp_path):
         for record in _records(db)
         if record.fitid == FIRST_LINE_FITID
     )
+    # Book the line, then reconcile its entry.
+    book_import(record.id)
     with db.session_scope() as session:
         live = session.get(ImportedTransaction, record.id)
         entry_id = live.entry_id
@@ -673,13 +673,11 @@ def test_book_import_refuses_matched_record(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
-    matched = next(
-        record
-        for record in _records(db)
-        if record.status is ImportStatus.MATCHED
-    )
+    record_id = _records(db)[0].id
+    book_import(record_id)
+    # The line is now matched; booking it again is refused.
     with pytest.raises(ValueError):
-        book_import(matched.id)
+        book_import(record_id)
 
 
 def test_ignore_and_restore_round_trip(tmp_path):
@@ -700,13 +698,10 @@ def test_ignore_refuses_matched_record(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
-    matched = next(
-        record
-        for record in _records(db)
-        if record.status is ImportStatus.MATCHED
-    )
+    record_id = _records(db)[0].id
+    book_import(record_id)
     with pytest.raises(ValueError):
-        ignore_import(matched.id)
+        ignore_import(record_id)
 
 
 def test_restore_refuses_unmatched_record(tmp_path):
@@ -738,7 +733,7 @@ def test_match_import_links_and_backfills(tmp_path):
 
     # The line is handled, so re-importing skips it.
     result = import_qfx(BANK_QFX, Account(id=setup.cash_id), setup.db)
-    assert (result.imported, result.linked) == (0, 0)
+    assert (result.imported, result.matched) == (0, 20)
 
 
 def test_match_import_refuses_entry_on_another_account(tmp_path):
@@ -758,14 +753,21 @@ def test_match_import_refuses_entry_on_another_account(tmp_path):
 
 
 def test_match_import_refuses_claimed_entry(tmp_path):
-    # The parked line cannot claim an entry another record already
-    # stands for.
+    # The parked line cannot claim an entry another matched record
+    # already stands for.
     setup = _ambiguous_db(tmp_path)
+    # Book a different line so a matched record claims an entry.
+    other = next(
+        record for record in _records(setup.db) if record.id != setup.record_id
+    )
+    book_import(other.id)
     claimed_entry_id = next(
         record.entry_id
         for record in _records(setup.db)
         if record.status is ImportStatus.MATCHED
     )
+    # The booked record stands for an entry, so it has one to claim.
+    assert claimed_entry_id is not None
     with pytest.raises(ValueError):
         match_import(setup.record_id, claimed_entry_id)
 
@@ -780,13 +782,17 @@ def test_match_import_refuses_matched_record(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
+    record_id = _records(db)[0].id
+    book_import(record_id)
     matched = next(
         record
         for record in _records(db)
         if record.status is ImportStatus.MATCHED
     )
+    matched_entry_id = matched.entry_id
+    assert matched_entry_id is not None
     with pytest.raises(ValueError):
-        match_import(matched.id, matched.entry_id)
+        match_import(matched.id, matched_entry_id)
 
 
 # --- Fetching for the review view ---
@@ -802,8 +808,8 @@ def test_fetch_imported_rows_filters_and_orders(tmp_path):
     assert all(row.account_name == "Cash" for row in rows)
     assert rows == sorted(rows, key=lambda row: (row.date, row.id))
 
-    assert len(fetch_imported_rows(status=ImportStatus.MATCHED)) == 20
-    assert fetch_imported_rows(status=ImportStatus.UNMATCHED) == []
+    assert len(fetch_imported_rows(status=ImportStatus.UNMATCHED)) == 20
+    assert fetch_imported_rows(status=ImportStatus.MATCHED) == []
 
     # The search matches the line's name and FITID, case-insensitively.
     assert len(fetch_imported_rows(search="starbucks")) == 1
@@ -826,7 +832,8 @@ def test_fetch_imported_record(tmp_path):
     assert row.account_name == "Cash"
     assert row.fitid == FIRST_LINE_FITID
     assert row.amount == FIRST_LINE_AMOUNT
-    assert row.status is ImportStatus.MATCHED
+    # With no entries on the account, the line is parked.
+    assert row.status is ImportStatus.UNMATCHED
 
     assert fetch_imported_record(999) is None
 
@@ -885,7 +892,7 @@ def test_fetch_match_candidates(tmp_path):
 # --- Undoing an import run ---
 
 
-def test_undo_import_removes_booked_entries_and_records(tmp_path):
+def test_undo_import_removes_records_and_run(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
@@ -894,69 +901,73 @@ def test_undo_import_removes_booked_entries_and_records(tmp_path):
     assert run is not None
     assert run.file_name == BANK_QFX.name
     assert run.record_count == 20
-    assert run.booked_count == 20
 
     removed = undo_import(run.id)
 
     assert removed == 20
-    # The records, the booked entries, and the run itself are all gone.
+    # The records and the run itself are gone; the import booked no
+    # entries, so there are none to remove.
     assert fetch_imported_rows() == []
     assert fetch_last_import_run() is None
     with db.session_scope() as session:
         assert session.scalars(select(Entry)).all() == []
 
 
-def test_undo_import_reverts_a_manual_match_and_keeps_the_entry(tmp_path):
+def test_undo_import_leaves_entries_untouched(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     manual_id = _add_entry(
         db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="My deposit"
     )
     import_qfx(BANK_QFX, Account(id=cash_id), db)
-    # The first line linked to the manual entry and backfilled it.
+    # The first line is a tentative match on the manual entry; approving
+    # it backfills the entry.
     linked = next(
         row for row in fetch_imported_rows() if row.fitid == FIRST_LINE_FITID
     )
-    assert linked.status is ImportStatus.MATCHED
-    with db.session_scope() as session:
-        manual = session.get(Entry, manual_id)
-        assert manual.status == EntryStatus.CLEARED
-        assert manual.fitid == FIRST_LINE_FITID
+    assert linked.status is ImportStatus.TENTATIVE_MATCH
+    approve_tentative_match(linked.id)
 
     run = fetch_last_import_run()
     assert run is not None
     removed = undo_import(run.id)
 
-    # 19 booked plus 1 linked: 20 records undone.
+    # 20 records undone. The manual entry survives with its backfill in
+    # place — an undo never touches entries.
     assert removed == 20
-    # The manual entry survives with its backfill reverted.
     with db.session_scope() as session:
         manual = session.get(Entry, manual_id)
         assert manual is not None
-        assert manual.status == EntryStatus.UNSET
-        assert manual.fitid is None
+        assert manual.status == EntryStatus.CLEARED
+        assert manual.fitid == FIRST_LINE_FITID
         assert manual.name == "My deposit"
     assert fetch_imported_rows() == []
 
 
-def test_undo_import_refuses_when_an_entry_is_reconciled(tmp_path):
+def test_undo_import_leaves_a_reconciled_entry_alone(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
+    # Book a line and reconcile its entry.
+    record_id = _records(db)[0].id
+    book_import(record_id)
+    with db.session_scope() as session:
+        live = session.get(ImportedTransaction, record_id)
+        assert live.entry is not None
+        entry_id = live.entry.id
+        live.entry.status = EntryStatus.RECONCILED
+
     run = fetch_last_import_run()
     assert run is not None
-    with db.session_scope() as session:
-        first = session.scalars(
-            select(ImportedTransaction).order_by(ImportedTransaction.id)
-        ).first()
-        assert first.entry is not None
-        first.entry.status = EntryStatus.RECONCILED
+    # The undo removes the records but leaves the reconciled entry.
+    removed = undo_import(run.id)
 
-    # The undo is refused up front, so nothing is touched.
-    with pytest.raises(ValueError):
-        undo_import(run.id)
-    assert len(fetch_imported_rows()) == 20
-    assert fetch_last_import_run() is not None
+    assert removed == 20
+    assert fetch_imported_rows() == []
+    with db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry is not None
+        assert entry.status == EntryStatus.RECONCILED
 
 
 def test_undo_import_unknown_id_is_refused(tmp_path):
@@ -988,7 +999,7 @@ def test_auto_match_brackets_the_date_with_a_window(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     # A manual entry two days after the first line, same amount: inside
-    # the window, so the line links instead of booking a duplicate.
+    # the window, so the line becomes a tentative match on it.
     manual_id = _add_entry(
         db,
         cash_id,
@@ -999,17 +1010,23 @@ def test_auto_match_brackets_the_date_with_a_window(tmp_path):
 
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (result.imported, result.linked) == (19, 1)
+    assert (result.imported, result.matched) == (20, 0)
+    record = next(
+        r for r in _records(db) if r.fitid == FIRST_LINE_FITID
+    )
+    assert record.status is ImportStatus.TENTATIVE_MATCH
+    assert record.entry_id == manual_id
     with db.session_scope() as session:
         manual = session.get(Entry, manual_id)
-        assert manual.status == EntryStatus.CLEARED
+        # The tentative match leaves the entry untouched.
+        assert manual.status == EntryStatus.UNSET
 
 
-def test_auto_match_outside_the_window_books_fresh(tmp_path):
+def test_auto_match_outside_the_window_parks_the_line(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     # Five days out is beyond the ±3-day window, so there is no match
-    # and the line books its own entry.
+    # and the line is parked.
     _add_entry(
         db,
         cash_id,
@@ -1020,7 +1037,12 @@ def test_auto_match_outside_the_window_books_fresh(tmp_path):
 
     result = import_qfx(BANK_QFX, Account(id=cash_id), db)
 
-    assert (result.imported, result.linked) == (20, 0)
+    assert (result.imported, result.matched) == (20, 0)
+    record = next(
+        r for r in _records(db) if r.fitid == FIRST_LINE_FITID
+    )
+    assert record.status is ImportStatus.UNMATCHED
+    assert record.entry_id is None
 
 
 # --- Review-view fetches ---
@@ -1030,6 +1052,8 @@ def test_imported_rows_carry_the_transaction_id(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
+    # Book a line so its record carries an entry id.
+    book_import(_records(db)[0].id)
 
     rows = fetch_imported_rows()
     matched = next(row for row in rows if row.entry_id is not None)
@@ -1044,8 +1068,16 @@ def test_fetch_pending_review_count(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     assert fetch_pending_review_count() == 0
-    # Two identical manual entries park the first imported line.
-    _add_entry(db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="First")
-    _add_entry(db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="Second")
+    # One manual entry makes the first imported line a tentative match;
+    # the rest park. Both await review.
+    _add_entry(
+        db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="My deposit"
+    )
     import_qfx(BANK_QFX, Account(id=cash_id), db)
-    assert fetch_pending_review_count() == 1
+    assert fetch_pending_review_count() == 20
+    # Approving the tentative match takes it out of the pending count.
+    record = next(
+        r for r in _records(db) if r.fitid == FIRST_LINE_FITID
+    )
+    approve_tentative_match(record.id)
+    assert fetch_pending_review_count() == 19
