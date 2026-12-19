@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE TS>
+<!-- These translations are by Deepseek V4.1 Flash 1214 -->
 <TS version="2.1" language="es">
 <context>
     <name>AccountDialog</name>
