@@ -142,6 +142,14 @@ def _import_button(detail):
     )
 
 
+def _undo_button(detail):
+    return next(
+        button
+        for button in detail.findChildren(QPushButton)
+        if button.text() == "Undo last import..."
+    )
+
+
 def _patch_import_dialogs(monkeypatch, file_path):
     """Stub the file picker and message boxes; return the message log."""
     messages = []
@@ -563,6 +571,21 @@ def test_sort_by_status_uses_labels(qtbot, review_db):
 
 
 # --- The Import button ---
+
+
+def test_undo_button_disabled_without_imports(qtbot, initialized_db):
+    detail = _import_detail(qtbot)
+
+    assert not _undo_button(detail).isEnabled()
+
+
+def test_undo_button_enabled_after_import(qtbot, initialized_db, monkeypatch):
+    detail = _import_detail(qtbot)
+    _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    assert _undo_button(detail).isEnabled()
 
 
 def test_import_qfx(qtbot, initialized_db, monkeypatch):

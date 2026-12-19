@@ -24,7 +24,7 @@ from app.views.date_filter import (
 )
 from app.views.ledger_table import LedgerTable
 from app.views.source_item import SourceItem
-from app.windows.split_dialog import SplitDialog
+from app.windows.transaction_window import SplitDialog
 
 
 class _ViewSettings(NamedTuple):

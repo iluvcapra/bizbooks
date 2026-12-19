@@ -32,7 +32,7 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
-from app.windows.split_dialog import SplitDialog
+from app.windows.transaction_window import SplitDialog
 
 
 class _Leg(NamedTuple):
@@ -520,7 +520,7 @@ def _record_entry_updates(monkeypatch):
     """Record update_transaction_entries calls instead of writing."""
     calls: list[list[EntryUpdate]] = []
     monkeypatch.setattr(
-        "app.windows.split_dialog.update_transaction_entries",
+        "app.windows.transaction_window.update_transaction_entries",
         lambda updates: calls.append(list(updates)),
     )
     return calls
@@ -556,7 +556,7 @@ def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
 
 def _patch_accounts(monkeypatch, accounts):
     monkeypatch.setattr(
-        "app.windows.split_dialog.fetch_accounts",
+        "app.windows.transaction_window.fetch_accounts",
         lambda: [
             AccountMenuItem(account_id, display_name, False)
             for account_id, display_name in accounts
@@ -751,7 +751,7 @@ def _record_messages(monkeypatch):
         def critical(parent, title, text):
             messages.append(("critical", text))
 
-    monkeypatch.setattr("app.windows.split_dialog.QMessageBox", FakeBox)
+    monkeypatch.setattr("app.windows.transaction_window.QMessageBox", FakeBox)
     return messages
 
 
@@ -759,7 +759,7 @@ def _record_posts(monkeypatch):
     """Record add_split_entries calls instead of touching a database."""
     calls: list[tuple[int, list[SplitLeg]]] = []
     monkeypatch.setattr(
-        "app.windows.split_dialog.add_split_entries",
+        "app.windows.transaction_window.add_split_entries",
         lambda txn_id, legs: calls.append((txn_id, list(legs))),
     )
     return calls
@@ -970,7 +970,7 @@ def test_post_split_reports_failure(qtbot, split_db, monkeypatch):
     def boom(txn_id, legs):
         raise ValueError("Account 7 was not found")
 
-    monkeypatch.setattr("app.windows.split_dialog.add_split_entries", boom)
+    monkeypatch.setattr("app.windows.transaction_window.add_split_entries", boom)
 
     _button(dialog, "Save Transaction").click()
 
@@ -1149,7 +1149,7 @@ def test_account_menu_new_account_creates_and_assigns(qtbot, split_db, monkeypat
         return account_id
 
     monkeypatch.setattr(
-        "app.windows.split_dialog.create_account_via_dialog", fake_create
+        "app.windows.transaction_window.create_account_via_dialog", fake_create
     )
 
     menu = dialog._account_menu(0)

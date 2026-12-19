@@ -58,7 +58,7 @@ from app.util import money_item
 from app.views.source_item import SourceItem
 from app.windows.import_dialog import ImportDialog
 from app.windows.match_dialog import MatchDialog
-from app.windows.split_dialog import SplitDialog
+from app.windows.transaction_window import SplitDialog
 
 # Table columns.
 _COL_DATE = 0
@@ -226,6 +226,9 @@ class ImportReviewItem(SourceItem):
         self._rows: list[ImportedRow] = []
         self._sort_column = _COL_DATE
         self._sort_ascending = True
+        # The Undo button built by the last detail() call; enabled only
+        # while an import run exists to undo.
+        self._undo_button: QPushButton | None = None
 
     @property
     def name(self) -> str:
@@ -325,6 +328,8 @@ class ImportReviewItem(SourceItem):
         undo_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Undo last import...")
         )
+        self._undo_button = undo_button
+        self._update_undo_enabled()
         import_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Import...")
         )
@@ -427,6 +432,7 @@ class ImportReviewItem(SourceItem):
                 )
             # The review table reflects what the import just recorded.
             reload_imports()
+            self._update_undo_enabled()
             self._notify_counts()
             QMessageBox.information(
                 container,
@@ -620,10 +626,16 @@ class ImportReviewItem(SourceItem):
         self._reload_imports()
         self._notify_counts()
 
+    def _update_undo_enabled(self) -> None:
+        """Enable Undo only while an import run exists to undo."""
+        if self._undo_button is not None:
+            self._undo_button.setEnabled(fetch_last_import_run() is not None)
+
     def _undo_last_import(self) -> None:
         """Undo the most recent import run, after confirming what it did."""
         run = fetch_last_import_run()
         if run is None:
+            self._update_undo_enabled()
             QMessageBox.information(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Undo Import"),
@@ -668,6 +680,7 @@ class ImportReviewItem(SourceItem):
             )
             return
         self._reload_imports()
+        self._update_undo_enabled()
         self._notify_counts()
         if removed == 1:
             message = QCoreApplication.translate(
