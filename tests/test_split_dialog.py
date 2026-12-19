@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import QDialog, QPushButton
 from sqlalchemy import select
 
@@ -120,27 +120,30 @@ def test_dialog_renders_entries(qtbot, split_db):
     table = dialog._table
 
     assert table.rowCount() == 2
-    assert table.columnCount() == 8
+    assert table.columnCount() == 7
 
-    # Every field of the first row is rendered.
-    assert table.item(0, 0).text() == "2026-01-15"
-    assert table.item(0, 1).text() == "RCP-0001"
-    assert table.item(0, 2).text() == "Cash"
-    assert table.item(0, 2).toolTip() == "Assets:Cash"
-    assert table.item(0, 3).text() == "Coffee"
-    assert table.item(0, 4).text() == "Morning fuel"
+    # Every field of the first row is rendered. The date is not a
+    # column: it belongs to the transaction and shows in the picker.
+    assert table.item(0, 0).text() == "RCP-0001"
+    assert table.item(0, 1).text() == "Cash"
+    assert table.item(0, 1).toolTip() == "Assets:Cash"
+    assert table.item(0, 2).text() == "Coffee"
+    assert table.item(0, 3).text() == "Morning fuel"
     # A debit-side entry lands in the Debit column; its Credit cell is
     # empty.
-    assert table.item(0, 6).text() == "100.00"
-    assert table.item(0, 7).text() == ""
+    assert table.item(0, 5).text() == "100.00"
+    assert table.item(0, 6).text() == ""
 
     # Missing name, memo, and reference render as empty cells.
-    assert table.item(1, 1).text() == ""
+    assert table.item(1, 0).text() == ""
+    assert table.item(1, 2).text() == ""
     assert table.item(1, 3).text() == ""
-    assert table.item(1, 4).text() == ""
     # A credit-side entry lands in the Credit column, magnitude only.
-    assert table.item(1, 6).text() == ""
-    assert table.item(1, 7).text() == "50.25"
+    assert table.item(1, 5).text() == ""
+    assert table.item(1, 6).text() == "50.25"
+
+    # The transaction's date shows in the picker above the table.
+    assert dialog._date_edit.date() == QDate(2026, 1, 15)
 
 
 def test_dialog_status_column(qtbot, split_db):
@@ -154,11 +157,11 @@ def test_dialog_status_column(qtbot, split_db):
         ],
     )
     table = dialog._table
-    assert table.item(0, 5).text() == " "
-    assert table.item(1, 5).text() == "C"
+    assert table.item(0, 4).text() == " "
+    assert table.item(1, 4).text() == "C"
     # Added legs start unset, like the entries they join.
     _button(dialog, "Add Split...").click()
-    assert table.item(2, 5).text() == " "
+    assert table.item(2, 4).text() == " "
 
 
 def test_dialog_shows_the_matched_mark(qtbot, split_db):
@@ -184,7 +187,25 @@ def test_dialog_shows_the_matched_mark(qtbot, split_db):
     dialog = SplitDialog(txn_id)
     qtbot.addWidget(dialog)
     # The leg is unset, so the mark stands alone in the status column.
-    assert dialog._table.item(0, 5).text() == "✓"
+    assert dialog._table.item(0, 4).text() == "✓"
+
+
+def test_dialog_shows_the_transaction_date(qtbot, split_db):
+    """The transaction's date shows in a picker, not in a column."""
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    # One calendar picker stands for every row's date.
+    assert dialog._date_edit.calendarPopup()
+    assert dialog._date_edit.date() == QDate(2026, 1, 15)
+    # The table carries no date column.
+    assert dialog._table.columnCount() == 7
+
+
+def test_dialog_fetches_date_for_empty_transaction(qtbot, split_db):
+    """An entry-less transaction still shows its own date, not today's."""
+    # No entries to carry the date, so it is fetched from the
+    # transaction itself.
+    dialog = _dialog(qtbot, split_db, [])
+    assert dialog._date_edit.date() == QDate(2026, 1, 15)
 
 
 def test_dialog_empty_selection(qtbot, split_db):
@@ -238,7 +259,7 @@ def test_dialog_unbalanced_totals_keep_post_enabled(qtbot, split_db):
     # Saving is unconditional: the totals only inform.
     assert dialog._post_button.isEnabled()
     _button(dialog, "Add Split...").click()
-    dialog._table.item(1, 7).setText("50.00")
+    dialog._table.item(1, 6).setText("50.00")
     assert dialog._post_button.isEnabled()
 
 
@@ -252,16 +273,15 @@ def test_add_split_appends_editable_row(qtbot, split_db):
     _button(dialog, "Add Split...").click()
 
     assert table.rowCount() == 2
-    # The new row is dated today and starts empty apart from the
-    # balancing amount: a 100.00 credit offsets the +100.00 debit.
-    assert table.item(1, 0).text() == date.today().isoformat()
-    assert table.item(1, 2).text() == ""
-    assert table.item(1, 6).text() == ""
-    assert table.item(1, 7).text() == "100.00"
-    # Added rows accept edits; fetched entries' date and account do not.
-    assert table.item(1, 3).flags() & Qt.ItemFlag.ItemIsEditable
-    assert not table.item(0, 0).flags() & Qt.ItemFlag.ItemIsEditable
-    assert not table.item(0, 2).flags() & Qt.ItemFlag.ItemIsEditable
+    # The new row starts empty apart from the balancing amount: a
+    # 100.00 credit offsets the +100.00 debit.
+    assert table.item(1, 1).text() == ""
+    assert table.item(1, 5).text() == ""
+    assert table.item(1, 6).text() == "100.00"
+    # Added rows accept edits; fetched entries' account and status do not.
+    assert table.item(1, 2).flags() & Qt.ItemFlag.ItemIsEditable
+    assert not table.item(0, 1).flags() & Qt.ItemFlag.ItemIsEditable
+    assert not table.item(0, 4).flags() & Qt.ItemFlag.ItemIsEditable
 
 
 def test_added_split_row_copies_a_name(qtbot, split_db):
@@ -270,10 +290,10 @@ def test_added_split_row_copies_a_name(qtbot, split_db):
 
     # The new leg borrows the fetched entry's name...
     assert dialog._added_legs[0].name == "Coffee"
-    assert dialog._table.item(1, 3).text() == "Coffee"
+    assert dialog._table.item(1, 2).text() == "Coffee"
 
     # ...and further splits copy the last added leg's name.
-    dialog._table.item(1, 3).setText("Renamed")
+    dialog._table.item(1, 2).setText("Renamed")
     _button(dialog, "Add Split...").click()
     assert dialog._added_legs[1].name == "Renamed"
 
@@ -291,8 +311,8 @@ def test_new_split_row_defaults_to_balancing_amount(qtbot, split_db):
 
     # A cash debit of 89.99 wants a +89.99 counterpart on the ledger
     # scale; the row arrives balanced and ready to post.
-    assert dialog._table.item(1, 6).text() == "89.99"
-    assert dialog._table.item(1, 7).text() == ""
+    assert dialog._table.item(1, 5).text() == "89.99"
+    assert dialog._table.item(1, 6).text() == ""
     assert dialog._added_legs[0].amount == Decimal("89.99")
     assert "green" in dialog._debits_label.text()
     assert dialog._post_button.isEnabled()
@@ -307,8 +327,8 @@ def test_second_split_row_defaults_to_zero_when_balanced(qtbot, split_db):
     # The first leg already balances the table, so the second one
     # defaults to zero rather than double-counting: neither column
     # carries an amount.
+    assert dialog._table.item(2, 5).text() == ""
     assert dialog._table.item(2, 6).text() == ""
-    assert dialog._table.item(2, 7).text() == ""
     assert dialog._added_legs[1].amount == Decimal(0)
 
 
@@ -319,8 +339,8 @@ def test_balancing_default_avoids_negative_zero(qtbot, split_db):
 
     # A zero amount shows in neither column — and certainly not as
     # "-0.00".
+    assert dialog._table.item(0, 5).text() == ""
     assert dialog._table.item(0, 6).text() == ""
-    assert dialog._table.item(0, 7).text() == ""
 
 
 def test_added_amount_edits_update_totals(qtbot, split_db):
@@ -328,16 +348,16 @@ def test_added_amount_edits_update_totals(qtbot, split_db):
     table = dialog._table
     _button(dialog, "Add Split...").click()
     # The new row defaults to the balancing amount: a 100.00 credit.
-    assert table.item(1, 7).text() == "100.00"
+    assert table.item(1, 6).text() == "100.00"
     assert "green" in dialog._debits_label.text()
 
     # Editing off the balance turns the totals red; saving stays live.
-    table.item(1, 7).setText("50.00")
+    table.item(1, 6).setText("50.00")
     assert "red" in dialog._debits_label.text()
     assert dialog._post_button.isEnabled()
 
     # Back to the balancing amount restores the green totals.
-    table.item(1, 7).setText("100.00")
+    table.item(1, 6).setText("100.00")
     assert "green" in dialog._debits_label.text()
 
 
@@ -346,8 +366,8 @@ def test_text_edits_reach_the_leg(qtbot, split_db):
     table = dialog._table
     _button(dialog, "Add Split...").click()
 
-    table.item(0, 1).setText("RCP-0002")
-    table.item(0, 4).setText("Lunch")
+    table.item(0, 0).setText("RCP-0002")
+    table.item(0, 3).setText("Lunch")
 
     leg = dialog._added_legs[0]
     assert leg.reference == "RCP-0002"
@@ -361,11 +381,11 @@ def test_invalid_amount_snaps_back(qtbot, split_db):
 
     # A valid edit lands first, so the snap-back has a currency-formatted
     # value to return to.
-    table.item(0, 6).setText("50")
-    table.item(0, 6).setText("abc")
+    table.item(0, 5).setText("50")
+    table.item(0, 5).setText("abc")
 
-    assert table.item(0, 6).text() == "50.00"
-    assert table.item(0, 7).text() == ""
+    assert table.item(0, 5).text() == "50.00"
+    assert table.item(0, 6).text() == ""
     assert dialog._added_legs[0].amount == Decimal(50)
 
 
@@ -374,10 +394,10 @@ def test_amount_edit_reformats_as_currency(qtbot, split_db):
     table = dialog._table
     _button(dialog, "Add Split...").click()
 
-    table.item(0, 6).setText("1000.5")
+    table.item(0, 5).setText("1000.5")
 
-    assert table.item(0, 6).text() == "1,000.50"
-    assert table.item(0, 7).text() == ""
+    assert table.item(0, 5).text() == "1,000.50"
+    assert table.item(0, 6).text() == ""
     assert dialog._added_legs[0].amount == Decimal("1000.5")
 
 
@@ -386,10 +406,10 @@ def test_amount_edit_normalizes_symbols_and_commas(qtbot, split_db):
     table = dialog._table
     _button(dialog, "Add Split...").click()
 
-    table.item(0, 7).setText("$1,234.5")
+    table.item(0, 6).setText("$1,234.5")
 
-    assert table.item(0, 7).text() == "1,234.50"
-    assert table.item(0, 6).text() == ""
+    assert table.item(0, 6).text() == "1,234.50"
+    assert table.item(0, 5).text() == ""
     assert dialog._added_legs[0].amount == Decimal("-1234.5")
 
 
@@ -399,19 +419,19 @@ def test_debit_and_credit_columns_exclude_each_other(qtbot, split_db):
     _button(dialog, "Add Split...").click()
 
     # Entering a debit fills the Debit column...
-    table.item(0, 6).setText("40.00")
-    assert table.item(0, 6).text() == "40.00"
-    assert table.item(0, 7).text() == ""
+    table.item(0, 5).setText("40.00")
+    assert table.item(0, 5).text() == "40.00"
+    assert table.item(0, 6).text() == ""
 
     # ...and entering a credit clears it, and vice versa.
-    table.item(0, 7).setText("25.00")
-    assert table.item(0, 6).text() == ""
-    assert table.item(0, 7).text() == "25.00"
+    table.item(0, 6).setText("25.00")
+    assert table.item(0, 5).text() == ""
+    assert table.item(0, 6).text() == "25.00"
     assert dialog._added_legs[0].amount == Decimal("-25.00")
 
-    table.item(0, 6).setText("10.00")
-    assert table.item(0, 6).text() == "10.00"
-    assert table.item(0, 7).text() == ""
+    table.item(0, 5).setText("10.00")
+    assert table.item(0, 5).text() == "10.00"
+    assert table.item(0, 6).text() == ""
     assert dialog._added_legs[0].amount == Decimal("10.00")
 
 
@@ -420,22 +440,12 @@ def test_negative_magnitude_is_rejected(qtbot, split_db):
     table = dialog._table
     _button(dialog, "Add Split...").click()
 
-    table.item(0, 6).setText("-50")
+    table.item(0, 5).setText("-50")
 
     # The column picks the side, so a negative snaps back to blank.
+    assert table.item(0, 5).text() == ""
     assert table.item(0, 6).text() == ""
-    assert table.item(0, 7).text() == ""
     assert dialog._added_legs[0].amount == Decimal(0)
-
-
-def test_invalid_date_snaps_back(qtbot, split_db):
-    dialog = _dialog(qtbot, split_db, [])
-    table = dialog._table
-    _button(dialog, "Add Split...").click()
-
-    table.item(0, 0).setText("not-a-date")
-
-    assert table.item(0, 0).text() == date.today().isoformat()
 
 
 def test_remove_added_row(qtbot, split_db):
@@ -458,19 +468,19 @@ def test_fetched_entry_cells_are_editable(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     table = dialog._table
     # The text and money cells accept edits...
-    for column in (1, 3, 4, 6, 7):
+    for column in (0, 2, 3, 5, 6):
         assert table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
-    # ...while date, status, and account stay out of free text — the
-    # account cell opens the chart popup on double-click instead.
-    for column in (0, 2, 5):
+    # ...while status and account stay out of free text — the account
+    # cell opens the chart popup on double-click instead.
+    for column in (1, 4):
         assert not table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
 
 
 def test_editing_fetched_entry_text_reaches_the_row(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     table = dialog._table
-    table.item(0, 3).setText("Renamed leg")
-    table.item(0, 4).setText("")
+    table.item(0, 2).setText("Renamed leg")
+    table.item(0, 3).setText("")
 
     assert dialog._entries[0].name == "Renamed leg"
     assert dialog._entries[0].memo is None
@@ -481,11 +491,11 @@ def test_editing_fetched_entry_text_reaches_the_row(qtbot, split_db):
 def test_editing_fetched_entry_amount_reformats(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     table = dialog._table
-    table.item(0, 7).setText("25.00")
+    table.item(0, 6).setText("25.00")
 
     # The credit column takes the magnitude; the debit cell clears.
-    assert table.item(0, 7).text() == "25.00"
-    assert table.item(0, 6).text() == ""
+    assert table.item(0, 6).text() == "25.00"
+    assert table.item(0, 5).text() == ""
     # A credit on a debit-side account stores the flipped sign.
     assert dialog._entries[0].amount == Decimal("-25.00")
     assert "25.00" in dialog._credits_label.text()
@@ -503,7 +513,7 @@ def _record_entry_updates(monkeypatch):
 
 def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
-    dialog._table.item(0, 3).setText("Renamed leg")
+    dialog._table.item(0, 2).setText("Renamed leg")
     updates = _record_entry_updates(monkeypatch)
     calls = _record_posts(monkeypatch)
 
@@ -569,7 +579,7 @@ def test_account_menu_assigns_account(qtbot, split_db, monkeypatch):
     # The indent is menu dressing; the cell holds the bare name.
     assert dialog._added_legs[0].account_id == 2
     assert dialog._added_legs[0].account_name == "Cash"
-    assert table.item(0, 2).text() == "Cash"
+    assert table.item(0, 1).text() == "Cash"
 
 
 def test_double_click_opens_account_menu_for_any_row(qtbot, split_db, monkeypatch):
@@ -584,12 +594,12 @@ def test_double_click_opens_account_menu_for_any_row(qtbot, split_db, monkeypatc
 
     # Any row's Account cell opens the picker for that row — fetched
     # legs included.
-    dialog._table.cellDoubleClicked.emit(0, 2)
-    dialog._table.cellDoubleClicked.emit(1, 2)
+    dialog._table.cellDoubleClicked.emit(0, 1)
+    dialog._table.cellDoubleClicked.emit(1, 1)
     assert opened == [0, 1]
 
     # Other columns are ignored.
-    dialog._table.cellDoubleClicked.emit(1, 3)
+    dialog._table.cellDoubleClicked.emit(1, 2)
     assert opened == [0, 1]
 
 
@@ -614,8 +624,8 @@ def test_assign_account_moves_fetched_leg(qtbot, split_db, monkeypatch):
     assert moved.account_name == "Sales Revenue"
     assert moved.side == AccountSide.CREDIT
     assert moved.amount == Decimal("100.00")
-    assert table.item(0, 6).text() == ""
-    assert table.item(0, 7).text() == "100.00"
+    assert table.item(0, 5).text() == ""
+    assert table.item(0, 6).text() == "100.00"
 
     # Posting persists the move.
     _button(dialog, "Save Transaction").click()
@@ -631,7 +641,7 @@ def test_added_account_cell_is_not_free_text(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [])
     _button(dialog, "Add Split...").click()
 
-    item = dialog._table.item(0, 2)
+    item = dialog._table.item(0, 1)
     assert not item.flags() & Qt.ItemFlag.ItemIsEditable
     assert "account" in item.toolTip().lower()
 
@@ -707,7 +717,7 @@ def test_dialog_remove_multiple_rows(qtbot, split_db):
 
     assert dialog._table.rowCount() == 1
     assert [entry.amount for entry in dialog._entries] == [Decimal(200)]
-    assert table.item(0, 6).text() == "200.00"
+    assert table.item(0, 5).text() == "200.00"
 
 
 # --- Posting ---
@@ -744,7 +754,7 @@ def test_post_split_books_added_legs(qtbot, split_db, monkeypatch):
     _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     _button(dialog, "Add Split...").click()
-    dialog._table.item(1, 6).setText("89.99")
+    dialog._table.item(1, 5).setText("89.99")
     dialog._account_menu(1).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
@@ -770,10 +780,10 @@ def test_post_split_carries_leg_text_fields(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     table = dialog._table
     _button(dialog, "Add Split...").click()
-    table.item(1, 1).setText("RCP-0456")
-    table.item(1, 3).setText("Office supplies")
-    table.item(1, 4).setText("Paper and toner")
-    table.item(1, 6).setText("89.99")
+    table.item(1, 0).setText("RCP-0456")
+    table.item(1, 2).setText("Office supplies")
+    table.item(1, 3).setText("Paper and toner")
+    table.item(1, 5).setText("89.99")
     dialog._account_menu(1).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
@@ -810,7 +820,7 @@ def test_post_split_books_legs_on_empty_transaction(qtbot, split_db, monkeypatch
     _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [])
     _button(dialog, "Add Split...").click()
-    dialog._table.item(0, 6).setText("100.00")
+    dialog._table.item(0, 5).setText("100.00")
     dialog._account_menu(0).actions()[0].trigger()
     calls = _record_posts(monkeypatch)
 
@@ -842,6 +852,23 @@ def test_post_split_persists_removed_leg(qtbot, split_db):
         assert txn is not None
         assert len(txn.entries) == 1
         assert txn.entries[0].account.name == "Rent Expense"
+
+
+def test_post_split_saves_moved_date(qtbot, split_db):
+    """Moving the date picker and saving rewrites the transaction's date."""
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    txn_id = dialog._transaction_id
+
+    dialog._date_edit.setDate(QDate(2026, 2, 20))
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert txn.date == date(2026, 2, 20)
+        # The legs are untouched by a date-only move.
+        assert len(txn.entries) == 1
 
 
 def test_post_split_deletes_emptied_transaction(qtbot, split_db):
@@ -884,7 +911,7 @@ def test_post_split_keeps_transaction_when_legs_replace_it(
     _patch_accounts(monkeypatch, [(revenue_id, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     _button(dialog, "Add Split...").click()
-    dialog._table.item(1, 6).setText("100.00")
+    dialog._table.item(1, 5).setText("100.00")
     dialog._account_menu(1).actions()[0].trigger()
     # Remove the fetched leg; the added leg stays.
     dialog._table.selectRow(0)
@@ -904,7 +931,7 @@ def test_post_split_keeps_transaction_when_legs_replace_it(
 def test_post_split_requires_an_account_on_every_leg(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     _button(dialog, "Add Split...").click()
-    dialog._table.item(1, 6).setText("89.99")  # balanced, but no account
+    dialog._table.item(1, 5).setText("89.99")  # balanced, but no account
     messages = _record_messages(monkeypatch)
     calls = _record_posts(monkeypatch)
 
@@ -919,7 +946,7 @@ def test_post_split_reports_failure(qtbot, split_db, monkeypatch):
     _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     _button(dialog, "Add Split...").click()
-    dialog._table.item(1, 6).setText("89.99")
+    dialog._table.item(1, 5).setText("89.99")
     dialog._account_menu(1).actions()[0].trigger()
     messages = _record_messages(monkeypatch)
 
@@ -985,11 +1012,11 @@ def test_dialog_table_column_widths_persist(qtbot, split_db):
     legs = [_Leg("Cash", Decimal("100.00"))]
 
     first = _dialog(qtbot, split_db, legs)
-    # Column 3 is Name, one of the dialog table's resizable columns.
-    first._table.setColumnWidth(3, 150)
+    # Column 2 is Name, one of the dialog table's resizable columns.
+    first._table.setColumnWidth(2, 150)
 
     second = _dialog(qtbot, split_db, legs)
-    assert second._table.columnWidth(3) == 150
+    assert second._table.columnWidth(2) == 150
 
 
 def test_account_menu_disables_locked_accounts(qtbot, split_db):

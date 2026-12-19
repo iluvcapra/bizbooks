@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDateEdit,
     QDialog,
     QHBoxLayout,
     QHeaderView,
@@ -29,6 +30,7 @@ from app.core.fetch import (
     fetch_account_sides,
     fetch_accounts,
     fetch_locked_account_ids,
+    fetch_transaction_date,
     fetch_transaction_entries,
 )
 from app.core.mutate import (
@@ -37,6 +39,7 @@ from app.core.mutate import (
     add_split_entries,
     delete_entries,
     delete_transaction,
+    update_transaction_date,
     update_transaction_entries,
 )
 from app.core.types import CONFIRMED_STATUSES, AccountSide, Debit, EntryStatus
@@ -58,10 +61,10 @@ class _SplitLeg:
     Unlike a fetched entry, a leg has no database identity yet and its
     account comes from the chart popup. Its amount rides the ledger
     scale — positive debits, negative credits — and shows in the
-    Debit/Credit column pair.
+    Debit/Credit column pair. The date belongs to the transaction the
+    leg is booked onto, not to the leg itself, so the leg carries none.
     """
 
-    date: date
     reference: str = ""
     account_name: str = ""
     name: str = ""
@@ -70,16 +73,16 @@ class _SplitLeg:
     account_id: int | None = None
 
 
-# Table columns.
-_DATE_COLUMN = 0
-_REF_COLUMN = 1
-_ACCOUNT_COLUMN = 2
-_NAME_COLUMN = 3
-_MEMO_COLUMN = 4
-_STATUS_COLUMN = 5
-_DEBIT_COLUMN = 6
-_CREDIT_COLUMN = 7
-_COLUMN_COUNT = 8
+# Table columns. The date is not one of them: it belongs to the
+# transaction as a whole and is shown by the picker above the table.
+_REF_COLUMN = 0
+_ACCOUNT_COLUMN = 1
+_NAME_COLUMN = 2
+_MEMO_COLUMN = 3
+_STATUS_COLUMN = 4
+_DEBIT_COLUMN = 5
+_CREDIT_COLUMN = 6
+_COLUMN_COUNT = 7
 
 # The text columns map onto the leg's fields.
 _LEG_TEXT_FIELDS = {
@@ -158,14 +161,46 @@ class SplitDialog(UiStateMixin, QDialog):
         # Fetched entries the user removed, by id; posting deletes them.
         self._removed_entry_ids: list[int] = []
         self._repainting = False
+        # The date is a property of the transaction, not of its entries:
+        # every entry row carries the transaction's own date, so the
+        # first one speaks for all. An empty transaction has no rows to
+        # speak for it, so fetch the date directly; with no database at
+        # all, fall back to today.
+        if self._entries:
+            self._transaction_date = self._entries[0].date
+        elif default_database() is not None:
+            self._transaction_date = (
+                fetch_transaction_date(transaction_id) or date.today()
+            )
+        else:
+            self._transaction_date = date.today()
 
         layout = QVBoxLayout(self)
+
+        # One calendar picker stands for every row's date: the date is
+        # the transaction's, shown once above the table.
+        date_row = QHBoxLayout()
+        date_row.addWidget(QLabel("Date:"))
+        self._date_edit = QDateEdit()
+        self._date_edit.setCalendarPopup(True)
+        self._date_edit.setDisplayFormat("yyyy-MM-dd")
+        self._date_edit.setDate(
+            QDate(
+                self._transaction_date.year,
+                self._transaction_date.month,
+                self._transaction_date.day,
+            )
+        )
+        date_row.addWidget(self._date_edit)
+        date_row.addStretch()
+        layout.addLayout(date_row)
+
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
-            ["Date", "Ref", "Account", "Name", "Memo", "C", "Debit", "Credit"]
+            ["Ref", "Account", "Name", "Memo", "C", "Debit", "Credit"]
         )
         # Editing is allowed at the view level; individual items decide
-        # whether they accept it (date and account cells opt out in
+        # whether they accept it (account and status cells opt out in
         # _repaint).
         table.setEditTriggers(
             QAbstractItemView.EditTrigger.DoubleClicked
@@ -177,7 +212,6 @@ class SplitDialog(UiStateMixin, QDialog):
 
         header = table.horizontalHeader()
         for column in (
-            _DATE_COLUMN,
             _ACCOUNT_COLUMN,
             _DEBIT_COLUMN,
             _CREDIT_COLUMN,
@@ -273,11 +307,6 @@ class SplitDialog(UiStateMixin, QDialog):
             table.setRowCount(len(self._entries) + len(self._added_legs))
             for i, entry in enumerate(self._entries):
                 table.setItem(
-                    i,
-                    _DATE_COLUMN,
-                    _lock(QTableWidgetItem(entry.date.isoformat())),
-                )
-                table.setItem(
                     i, _REF_COLUMN, QTableWidgetItem(entry.reference or "")
                 )
                 # Show the short account name; the full path goes on a
@@ -308,9 +337,6 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
-                table.setItem(
-                    i, _DATE_COLUMN, QTableWidgetItem(leg.date.isoformat())
-                )
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
                 # Accounts come from the chart popup, not free typing.
                 account_item = _lock(QTableWidgetItem(leg.account_name))
@@ -406,7 +432,6 @@ class SplitDialog(UiStateMixin, QDialog):
     def _add_split_row(self) -> None:
         self._added_legs.append(
             _SplitLeg(
-                date=date.today(),
                 name=self._default_leg_name(),
                 amount=self._balance_amount(),
             )
@@ -533,6 +558,8 @@ class SplitDialog(UiStateMixin, QDialog):
                     reference=leg.reference or None,
                 )
             )
+        picked = self._date_edit.date()
+        new_date = date(picked.year(), picked.month(), picked.day())
         try:
             if updates:
                 update_transaction_entries(updates)
@@ -548,6 +575,9 @@ class SplitDialog(UiStateMixin, QDialog):
                 # Every entry is gone: drop the transaction too rather
                 # than leaving a date-only shell behind.
                 delete_transaction(self._transaction_id)
+            elif new_date != self._transaction_date:
+                # The transaction survives: save a moved date with it.
+                update_transaction_date(self._transaction_id, new_date)
         except ValueError as exc:
             QMessageBox.critical(self, "Post Split", f"Post failed:\n{exc}")
             return
@@ -564,13 +594,7 @@ class SplitDialog(UiStateMixin, QDialog):
         if item is None:
             return
         text = item.text().strip()
-        if column == _DATE_COLUMN:
-            try:
-                leg.date = date.fromisoformat(text)
-            except ValueError:
-                self._restore_cell(row, column, leg)
-                return
-        elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
+        if column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
             amount = self._parse_money(text)
             if amount is None:
                 self._restore_cell(row, column, leg)
@@ -639,10 +663,7 @@ class SplitDialog(UiStateMixin, QDialog):
         if column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
             self._render_money_cells(row, self._ledger_amount(leg))
             return
-        if column == _DATE_COLUMN:
-            text = leg.date.isoformat()
-        else:
-            text = getattr(leg, _LEG_TEXT_FIELDS[column]) or ""
+        text = getattr(leg, _LEG_TEXT_FIELDS[column]) or ""
         item = self._table.item(row, column)
         if item is not None:
             self._set_cell_text(item, text)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import date
 from typing import NamedTuple
 
 from sqlalchemy import func, select
@@ -407,6 +408,20 @@ def delete_transaction(transaction_id: int) -> None:
         if txn is None:
             raise ValueError(f"Transaction {transaction_id!r} was not found")
         session.delete(txn)
+
+
+def update_transaction_date(transaction_id: int, new_date: date) -> None:
+    """Rewrite the transaction's own date.
+
+    The date belongs to the transaction, not its entries, so moving it
+    leaves every leg in place. Raises ValueError if the transaction id
+    is unknown.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        txn.date = new_date
 
 
 def set_entry_status(entry_id: int, status: EntryStatus) -> None:

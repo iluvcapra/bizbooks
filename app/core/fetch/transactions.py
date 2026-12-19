@@ -141,6 +141,19 @@ def fetch_transaction_entries(transaction_id: int) -> list[TransactionEntryRow]:
     return _entry_rows(rows, fetch_matched_entry_ids())
 
 
+def fetch_transaction_date(transaction_id: int) -> date | None:
+    """The transaction's own date, or None if it doesn't exist.
+
+    The date belongs to the transaction, not its entries; the split
+    dialog reads it here for a transaction whose entries are gone, so
+    the date can still be shown (and moved) on its own.
+    """
+    with session_scope() as session:
+        return session.scalar(
+            select(Transaction.date).where(Transaction.id == transaction_id)
+        )
+
+
 class LedgerEntry(NamedTuple):
     """One leg of a transaction, as plain display values."""
 
