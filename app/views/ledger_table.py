@@ -30,7 +30,6 @@ from app.core.fetch import (
     LedgerEntry,
     LedgerTransaction,
     fetch_accounts,
-    fetch_locked_account_ids,
 )
 from app.core.mutate import add_counterpart_entry, can_counter
 from app.core.types import AccountSide, EntryStatus
@@ -80,9 +79,7 @@ class _BadgeDelegate(QStyledItemDelegate):
         painter.restore()
 
 
-class LedgerTable(
-    StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget
-):
+class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget):
     """Table of transactions, one block of rows per transaction.
 
     Each transaction occupies a main row plus one sub-row per entry:
@@ -277,16 +274,16 @@ class LedgerTable(
         # a balanced, split, or empty one.
         balance_menu = menu.addMenu("Balance With")
         balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
-        locked = fetch_locked_account_ids()
-        for account_id, display_name in fetch_accounts():
-            action = balance_menu.addAction(display_name)
-            action.setData(account_id)
+        for account in fetch_accounts():
+            action = balance_menu.addAction(account.display_name)
+            action.setData(account.id)
             # A locked account refuses new transactions, so booking a
             # counterpart onto one is disabled.
-            action.setEnabled(account_id not in locked)
+            action.setEnabled(not account.locked)
             action.triggered.connect(
-                lambda checked=False, tid=txn.transaction_id, aid=account_id:
-                self._balance_transaction_with(tid, aid)
+                lambda checked=False, tid=txn.transaction_id, aid=account.id: (
+                    self._balance_transaction_with(tid, aid)
+                )
             )
         # An account that doesn't exist yet can be created here and
         # balanced against straight away.
@@ -303,16 +300,12 @@ class LedgerTable(
         if account_id is not None:
             self._balance_transaction_with(transaction_id, account_id)
 
-    def _balance_transaction_with(
-        self, transaction_id: int, account_id: int
-    ) -> None:
+    def _balance_transaction_with(self, transaction_id: int, account_id: int) -> None:
         """Book the counterpart entry and ask the host to reload."""
         add_counterpart_entry(transaction_id, account_id)
         self.entries_changed.emit()
 
-    def _replace_entry(
-        self, entry: LedgerEntry, new_status: EntryStatus
-    ) -> None:
+    def _replace_entry(self, entry: LedgerEntry, new_status: EntryStatus) -> None:
         """Swap the entry inside its transaction for a replaced copy."""
         for txn in self._transactions:
             for i, current in enumerate(txn.entries):

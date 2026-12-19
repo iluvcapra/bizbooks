@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 from app.core.fetch.accounts import (
+    AccountLookup,
+    AccountOption,
     AccountRow,
     fetch_account,
     fetch_account_by_bank_ids,
-    fetch_account_full_names,
+    fetch_account_lookup,
     fetch_account_rows,
-    fetch_account_sides,
     fetch_accounts,
     fetch_deletable_account_ids,
-    fetch_locked_account_ids,
 )
 from app.core.fetch.contacts import (
     ContactRow,
@@ -50,6 +50,8 @@ from app.core.fetch.transactions import (
 )
 
 __all__ = [
+    "AccountLookup",
+    "AccountOption",
     "AccountRow",
     "ContactRow",
     "EntryRow",
@@ -62,9 +64,8 @@ __all__ = [
     "TransactionEntryRow",
     "fetch_account",
     "fetch_account_by_bank_ids",
-    "fetch_account_full_names",
+    "fetch_account_lookup",
     "fetch_account_rows",
-    "fetch_account_sides",
     "fetch_accounts",
     "fetch_contact",
     "fetch_contacts",
@@ -74,7 +75,6 @@ __all__ = [
     "fetch_imported_rows",
     "fetch_last_import_run",
     "fetch_ledger_transactions",
-    "fetch_locked_account_ids",
     "fetch_match_candidates",
     "fetch_matched_entry_ids",
     "fetch_pending_review_count",

@@ -26,10 +26,8 @@ from app.core.database import default_database
 from app.core.fetch import (
     TransactionEntryRow,
     fetch_account,
-    fetch_account_full_names,
-    fetch_account_sides,
+    fetch_account_lookup,
     fetch_accounts,
-    fetch_locked_account_ids,
     fetch_transaction_date,
     fetch_transaction_entries,
 )
@@ -109,9 +107,7 @@ class _SplitTable(TableStateMixin, QTableWidget):
     gains one.
     """
 
-    def __init__(
-        self, rows: int, columns: int, parent: QWidget | None = None
-    ) -> None:
+    def __init__(self, rows: int, columns: int, parent: QWidget | None = None) -> None:
         super().__init__(rows, columns, parent)
         self._restore_table_state()
         self.horizontalHeader().sortIndicatorChanged.connect(self._save_sort)
@@ -223,9 +219,7 @@ class SplitDialog(UiStateMixin, QDialog):
             _DEBIT_COLUMN,
             _CREDIT_COLUMN,
         ):
-            header.setSectionResizeMode(
-                column, QHeaderView.ResizeMode.ResizeToContents
-            )
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         # Name is user-resizable; its width is saved on change (see
         # _SplitTable._on_width_section_resized). Memo stretches to
         # make up the difference, so the table fills the viewport.
@@ -313,24 +307,16 @@ class SplitDialog(UiStateMixin, QDialog):
         try:
             table.setRowCount(len(self._entries) + len(self._added_legs))
             for i, entry in enumerate(self._entries):
-                table.setItem(
-                    i, _REF_COLUMN, QTableWidgetItem(entry.reference or "")
-                )
+                table.setItem(i, _REF_COLUMN, QTableWidgetItem(entry.reference or ""))
                 # Show the short account name; the full path goes on a
                 # hover tooltip, mirroring the entry tables. Double-click
                 # opens the chart popup, like added rows; free typing
                 # stays off.
-                account_item = _lock(
-                    QTableWidgetItem(entry.account_name)
-                )
+                account_item = _lock(QTableWidgetItem(entry.account_name))
                 account_item.setToolTip(entry.account_full_name)
                 table.setItem(i, _ACCOUNT_COLUMN, account_item)
-                table.setItem(
-                    i, _NAME_COLUMN, QTableWidgetItem(entry.name or "")
-                )
-                table.setItem(
-                    i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or "")
-                )
+                table.setItem(i, _NAME_COLUMN, QTableWidgetItem(entry.name or ""))
+                table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or ""))
                 # The entry's status flag, shown read-only: toggling it
                 # is the ledger table's job, not the dialog's. A matched
                 # entry shows the mark beside its status.
@@ -352,9 +338,7 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
                 # A new leg starts unset, like the entries it joins.
-                table.setItem(
-                    i, _STATUS_COLUMN, _lock(status_item(EntryStatus.UNSET))
-                )
+                table.setItem(i, _STATUS_COLUMN, _lock(status_item(EntryStatus.UNSET)))
                 debit_text, credit_text = money_pair(amounts[i])
                 table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
                 table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
@@ -405,12 +389,10 @@ class SplitDialog(UiStateMixin, QDialog):
         balanced = total_debits == total_credits
         color = "green" if balanced else "red"
         self._debits_label.setText(
-            f"Debits: <b><span style='color: {color}'>"
-            f"{total_debits:,.2f}</span></b>"
+            f"Debits: <b><span style='color: {color}'>{total_debits:,.2f}</span></b>"
         )
         self._credits_label.setText(
-            f"Credits: <b><span style='color: {color}'>"
-            f"{total_credits:,.2f}</span></b>"
+            f"Credits: <b><span style='color: {color}'>{total_credits:,.2f}</span></b>"
         )
         # Saving is unconditional: the save button stays live whatever
         # the totals say; the labels only inform.
@@ -456,16 +438,16 @@ class SplitDialog(UiStateMixin, QDialog):
     def _account_menu(self, row: int) -> QMenu:
         """Build the chart-of-accounts picker for one table row."""
         menu = QMenu(self._table)
-        locked = fetch_locked_account_ids()
-        for account_id, display_name in fetch_accounts():
-            action = menu.addAction(display_name)
-            action.setData(account_id)
+        for account in fetch_accounts():
+            action = menu.addAction(account.display_name)
+            action.setData(account.id)
             # A locked account refuses new transactions, and moving a
             # leg onto one is refused too, so both are disabled.
-            action.setEnabled(account_id not in locked)
+            action.setEnabled(not account.locked)
             action.triggered.connect(
-                lambda checked=False, r=row, aid=account_id,
-                       name=display_name: self._assign_account(r, aid, name)
+                lambda checked=False, r=row, aid=account.id, name=account.display_name: (
+                    self._assign_account(r, aid, name)
+                )
             )
         # An account that doesn't exist yet can be created here and
         # assigned to the row straight away.
@@ -485,14 +467,10 @@ class SplitDialog(UiStateMixin, QDialog):
 
     def _open_account_menu(self, row: int) -> None:
         menu = self._account_menu(row)
-        rect = self._table.visualRect(
-            self._table.model().index(row, _ACCOUNT_COLUMN)
-        )
+        rect = self._table.visualRect(self._table.model().index(row, _ACCOUNT_COLUMN))
         menu.exec(self._table.viewport().mapToGlobal(rect.bottomLeft()))
 
-    def _assign_account(
-        self, row: int, account_id: int, display_name: str
-    ) -> None:
+    def _assign_account(self, row: int, account_id: int, display_name: str) -> None:
         # fetch_accounts indents by depth for the menu; the cell shows
         # the bare name.
         name = display_name.strip()
@@ -505,22 +483,19 @@ class SplitDialog(UiStateMixin, QDialog):
         self._repaint()
         self._update_totals()
 
-    def _move_entry_to_account(
-        self, row: int, account_id: int, name: str
-    ) -> None:
+    def _move_entry_to_account(self, row: int, account_id: int, name: str) -> None:
         """Move a fetched leg to another account.
 
         The stored amount stays: the leg's value is unchanged, and the
         new account's side decides which column it shows in (see
         _ledger_amount). The row's side and name follow the account.
         """
-        sides = fetch_account_sides()
-        full_names = fetch_account_full_names()
+        info = fetch_account_lookup()[account_id]
         entry = self._entries[row]._replace(
             account_id=account_id,
             account_name=name,
-            account_full_name=full_names.get(account_id, name),
-            side=sides[account_id],
+            account_full_name=info.full_name,
+            side=info.side,
         )
         self._entries[row] = entry
 
@@ -580,9 +555,7 @@ class SplitDialog(UiStateMixin, QDialog):
             try:
                 create_transaction(new_date, legs)
             except ValueError as exc:
-                QMessageBox.critical(
-                    self, "New Transaction", f"Post failed:\n{exc}"
-                )
+                QMessageBox.critical(self, "New Transaction", f"Post failed:\n{exc}")
                 return
             self.accept()
             return
@@ -606,11 +579,7 @@ class SplitDialog(UiStateMixin, QDialog):
                 delete_entries(self._removed_entry_ids)
             if legs:
                 add_split_entries(transaction_id, legs)
-            if (
-                self._removed_entry_ids
-                and not self._entries
-                and not self._added_legs
-            ):
+            if self._removed_entry_ids and not self._entries and not self._added_legs:
                 # Every entry is gone: drop the transaction too rather
                 # than leaving a date-only shell behind.
                 delete_transaction(transaction_id)

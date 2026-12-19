@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import database as database_module
-from app.core.fetch import fetch_accounts, fetch_locked_account_ids
+from app.core.fetch import fetch_accounts
 from app.windows.ui_state import UiStateMixin
 
 # Minimum width of the form's fields, so they start out roomy rather
@@ -49,26 +49,26 @@ class ImportDialog(UiStateMixin, QDialog):
         self.setWindowTitle("Import Transactions")
 
         self.account_combo = QComboBox()
-        locked = fetch_locked_account_ids()
+        accounts = fetch_accounts()
         default_index = -1
-        for index, (account_id, display_name) in enumerate(fetch_accounts()):
-            self.account_combo.addItem(display_name, account_id)
-            if account_id in locked:
+        for index, account in enumerate(accounts):
+            self.account_combo.addItem(account.display_name, account.id)
+            if account.locked:
                 # A locked account refuses new transactions, so it
                 # cannot be picked here.
                 model = cast(QStandardItemModel, self.account_combo.model())
                 item = model.item(index)
                 if item is not None:
                     item.setFlags(Qt.ItemFlag.NoItemFlags)
-            if account_id == default_account_id and account_id not in locked:
+            if account.id == default_account_id and not account.locked:
                 default_index = index
         if default_index >= 0:
             self.account_combo.setCurrentIndex(default_index)
         else:
             # Fall back to the first account that can actually be
             # picked; a locked one must not end up selected.
-            for index in range(self.account_combo.count()):
-                if self.account_combo.itemData(index) not in locked:
+            for index, account in enumerate(accounts):
+                if not account.locked:
                     self.account_combo.setCurrentIndex(index)
                     break
 
@@ -78,15 +78,12 @@ class ImportDialog(UiStateMixin, QDialog):
         self.account_combo.setMinimumWidth(_FIELD_MIN_WIDTH)
 
         form = QFormLayout()
-        form.setFieldGrowthPolicy(
-            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
-        )
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.addRow("File", QLabel(Path(file_path).name if file_path else ""))
         form.addRow("Account", self.account_combo)
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok
-            | QDialogButtonBox.StandardButton.Cancel
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
@@ -94,12 +91,7 @@ class ImportDialog(UiStateMixin, QDialog):
         # nothing to import into.
         ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         if ok_button is not None:
-            ok_button.setEnabled(
-                any(
-                    self.account_combo.itemData(index) not in locked
-                    for index in range(self.account_combo.count())
-                )
-            )
+            ok_button.setEnabled(any(not account.locked for account in accounts))
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)

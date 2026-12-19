@@ -11,8 +11,8 @@ from app.core.fetch import (
     fetch_account,
     fetch_account_by_bank_ids,
     fetch_account_rows,
+    fetch_accounts,
     fetch_deletable_account_ids,
-    fetch_locked_account_ids,
 )
 from app.core.mutate import (
     AccountData,
@@ -104,9 +104,7 @@ def test_create_account_colon_name_is_rejected(tmp_path):
 def test_create_account_unknown_parent_is_rejected(tmp_path):
     initialize(tmp_path / "test.books")
     with pytest.raises(ValueError):
-        create_account(
-            AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=999)
-        )
+        create_account(AccountData(name="Cash", side=AccountSide.DEBIT, parent_id=999))
 
 
 def test_locked_flag_round_trips(tmp_path):
@@ -347,7 +345,7 @@ def test_fetch_deletable_account_ids(tmp_path):
     assert fetch_deletable_account_ids() == {spare_id}
 
 
-def test_fetch_locked_account_ids(tmp_path):
+def test_fetch_accounts_reports_locked_state(tmp_path):
     initialize(tmp_path / "test.books")
     locked_id = create_account(
         AccountData(
@@ -357,14 +355,15 @@ def test_fetch_locked_account_ids(tmp_path):
             account_class=AccountClass.CURRENT_ASSET,
         )
     )
-    create_account(
+    open_id = create_account(
         AccountData(
             name="Open",
             side=AccountSide.DEBIT,
             account_class=AccountClass.CURRENT_ASSET,
         )
     )
-    assert fetch_locked_account_ids() == {locked_id}
+    states = {account.id: account.locked for account in fetch_accounts()}
+    assert states == {locked_id: True, open_id: False}
 
 
 # --- Bank identifiers ---

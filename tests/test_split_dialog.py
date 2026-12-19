@@ -1,4 +1,4 @@
-#pyright: reportOptionalMemberAccess=false
+# pyright: reportOptionalMemberAccess=false
 from __future__ import annotations
 
 from datetime import date
@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QDialog, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
+from app.core.fetch import AccountOption
 from app.core.mutate import AccountData, EntryUpdate, SplitLeg, create_account
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
@@ -43,9 +44,7 @@ def split_db(tmp_path):
             Account(
                 name="Revenue",
                 side=AccountSide.CREDIT,
-                children=[
-                    Account(name="Sales Revenue", side=AccountSide.CREDIT)
-                ],
+                children=[Account(name="Sales Revenue", side=AccountSide.CREDIT)],
             ),
             Account(name="Rent Expense", side=AccountSide.DEBIT),
         ],
@@ -541,14 +540,16 @@ def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
 
 def _patch_accounts(monkeypatch, accounts):
     monkeypatch.setattr(
-        "app.windows.split_dialog.fetch_accounts", lambda: accounts
+        "app.windows.split_dialog.fetch_accounts",
+        lambda: [
+            AccountOption(account_id, display_name, False)
+            for account_id, display_name in accounts
+        ],
     )
 
 
 def test_account_menu_lists_chart(qtbot, split_db, monkeypatch):
-    _patch_accounts(
-        monkeypatch, [(1, "Assets"), (2, "  Cash"), (3, "Expenses")]
-    )
+    _patch_accounts(monkeypatch, [(1, "Assets"), (2, "  Cash"), (3, "Expenses")])
     dialog = _dialog(qtbot, split_db, [])
     _button(dialog, "Add Split...").click()
 
@@ -557,9 +558,7 @@ def test_account_menu_lists_chart(qtbot, split_db, monkeypatch):
     # The account entries, in chart order. The picker also carries a
     # separator and a "New Account..." action (tested separately); both
     # carry no account id, so filtering on it isolates the chart.
-    account_actions = [
-        action for action in menu.actions() if action.data() is not None
-    ]
+    account_actions = [action for action in menu.actions() if action.data() is not None]
     assert [action.text() for action in account_actions] == [
         "Assets",
         "  Cash",
@@ -588,9 +587,7 @@ def test_double_click_opens_account_menu_for_any_row(qtbot, split_db, monkeypatc
     _button(dialog, "Add Split...").click()
 
     opened = []
-    monkeypatch.setattr(
-        dialog, "_open_account_menu", lambda row: opened.append(row)
-    )
+    monkeypatch.setattr(dialog, "_open_account_menu", lambda row: opened.append(row))
 
     # Any row's Account cell opens the picker for that row — fetched
     # legs included.
@@ -606,9 +603,11 @@ def test_double_click_opens_account_menu_for_any_row(qtbot, split_db, monkeypatc
 def test_assign_account_moves_fetched_leg(qtbot, split_db, monkeypatch):
     """Assigning a new account to a fetched leg moves it, on save too."""
     with split_db.session_scope() as session:
-        revenue_id = session.scalars(
-            select(Account).where(Account.name == "Sales Revenue")
-        ).one().id
+        revenue_id = (
+            session.scalars(select(Account).where(Account.name == "Sales Revenue"))
+            .one()
+            .id
+        )
     _patch_accounts(monkeypatch, [(revenue_id, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     table = dialog._table
@@ -905,9 +904,11 @@ def test_post_split_keeps_transaction_when_legs_replace_it(
     # add_split_entries raise, and its error dialog would block the
     # headless test.
     with split_db.session_scope() as session:
-        revenue_id = session.scalars(
-            select(Account).where(Account.name == "Sales Revenue")
-        ).one().id
+        revenue_id = (
+            session.scalars(select(Account).where(Account.name == "Sales Revenue"))
+            .one()
+            .id
+        )
     _patch_accounts(monkeypatch, [(revenue_id, "Sales Revenue")])
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     _button(dialog, "Add Split...").click()
@@ -1099,9 +1100,9 @@ def test_account_menu_disables_locked_accounts(qtbot, split_db):
         ).one()
         revenue.locked = True
         revenue_id = revenue.id
-        cash_id = session.scalars(
-            select(Account).where(Account.name == "Cash")
-        ).one().id
+        cash_id = (
+            session.scalars(select(Account).where(Account.name == "Cash")).one().id
+        )
 
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     menu = dialog._account_menu(0)
@@ -1111,9 +1112,7 @@ def test_account_menu_disables_locked_accounts(qtbot, split_db):
     assert not by_id[revenue_id].isEnabled()
 
 
-def test_account_menu_new_account_creates_and_assigns(
-    qtbot, split_db, monkeypatch
-):
+def test_account_menu_new_account_creates_and_assigns(qtbot, split_db, monkeypatch):
     """New Account in the picker creates the account and assigns it."""
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
 
@@ -1136,9 +1135,7 @@ def test_account_menu_new_account_creates_and_assigns(
 
     menu = dialog._account_menu(0)
     new_action = next(
-        action
-        for action in menu.actions()
-        if action.text() == "New Account..."
+        action for action in menu.actions() if action.text() == "New Account..."
     )
     new_action.trigger()
 

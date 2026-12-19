@@ -21,27 +21,44 @@ class AccountRow(NamedTuple):
     balance: Amount
 
 
-def fetch_accounts() -> list[tuple[int, str]]:
-    """All accounts in chart order (depth-first), indented by depth."""
+class AccountLookup(NamedTuple):
+    """The per-account fields the entry and transaction views look up."""
+
+    full_name: str
+    side: AccountSide
+
+
+class AccountOption(NamedTuple):
+    """One account as a picker entry: its display name and lock state."""
+
+    id: int
+    display_name: str
+    locked: bool
+
+
+def fetch_accounts() -> list[AccountOption]:
+    """All accounts in chart order (depth-first), indented by depth.
+
+    Rides the same recursive CTE as fetch_account_rows, so the combo and
+    menu orderings match the chart tree. Indentation depth is the count
+    of colons in the full name path: account names may hold no colon
+    (the schema rejects one), so every colon is a path separator. Each
+    option carries the account's lock state, so the pickers that disable
+    locked accounts need no second query.
+    """
+    account_tree = _account_tree_cte()
+    stmt = select(
+        account_tree.c.id,
+        account_tree.c.name,
+        account_tree.c.full_name,
+        account_tree.c.locked,
+    ).order_by(account_tree.c.full_name)
     with session_scope() as session:
-        rows = session.execute(
-            select(Account.id, Account.name, Account.parent_id)
-        ).all()
-
-    by_parent: dict[int | None, list[tuple[int, str, int | None]]] = {}
-    for account_id, name, parent_id in rows:
-        by_parent.setdefault(parent_id, []).append((account_id, name, parent_id))
-
-    ordered: list[tuple[int, str]] = []
-
-    def walk(parent_id: int | None, depth: int) -> None:
-        siblings = sorted(by_parent.get(parent_id, []), key=lambda item: item[1])
-        for account_id, name, _ in siblings:
-            ordered.append((account_id, "  " * depth + name))
-            walk(account_id, depth + 1)
-
-    walk(None, 0)
-    return ordered
+        rows = session.execute(stmt).all()
+    return [
+        AccountOption(account_id, "  " * full_name.count(":") + name, locked)
+        for account_id, name, full_name, locked in rows
+    ]
 
 
 def _account_tree_cte():
@@ -51,17 +68,15 @@ def _account_tree_cte():
     ``full_name``. The schema forbids colons in account names, so the
     paths are unambiguous.
     """
-    base = (
-        select(
-            Account.id,
-            Account.name,
-            Account.name.label("full_name"),
-            Account.side,
-            Account.parent_id,
-            Account.balance,
-        )
-        .where(Account.parent_id.is_(None))
-    )
+    base = select(
+        Account.id,
+        Account.name,
+        Account.name.label("full_name"),
+        Account.side,
+        Account.parent_id,
+        Account.balance,
+        Account.locked,
+    ).where(Account.parent_id.is_(None))
     # The recursive branch references the CTE through a plain table — a
     # bare name in the SQL text. A second CTE object with the same name
     # would collide at compile time.
@@ -73,18 +88,17 @@ def _account_tree_cte():
         column("side"),
         column("parent_id"),
         column("balance"),
+        column("locked"),
     )
-    recursive = (
-        select(
-            Account.id,
-            Account.name,
-            (tree_ref.c.full_name + ":" + Account.name).label("full_name"),
-            Account.side,
-            Account.parent_id,
-            Account.balance,
-        )
-        .join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
-    )
+    recursive = select(
+        Account.id,
+        Account.name,
+        (tree_ref.c.full_name + ":" + Account.name).label("full_name"),
+        Account.side,
+        Account.parent_id,
+        Account.balance,
+        Account.locked,
+    ).join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
     return base.union_all(recursive).cte("tree", recursive=True)
 
 
@@ -126,9 +140,7 @@ def fetch_deletable_account_ids() -> set[int]:
     return all_ids - branching - booked
 
 
-def fetch_account_by_bank_ids(
-    bank_id: str | None, acct_id: str | None
-) -> int | None:
+def fetch_account_by_bank_ids(bank_id: str | None, acct_id: str | None) -> int | None:
     """The id of the account carrying these bank identifiers, if any.
 
     Only the identifiers the file actually carries are matched; an
@@ -149,33 +161,22 @@ def fetch_account_by_bank_ids(
         return session.scalars(stmt.order_by(Account.id).limit(1)).first()
 
 
-def fetch_locked_account_ids() -> set[int]:
-    """The ids of the locked accounts.
+def fetch_account_lookup() -> dict[int, AccountLookup]:
+    """Map of each account's id to its full name path and natural-balance side.
 
-    Locked accounts refuse new transactions, so the pickers that book
-    against an account disable them; the set mirrors the guards the
-    booking paths enforce.
+    One light query over the account tree serves the views that need an
+    account's full name path (entry and transaction tooltips) together
+    with its side (the split dialog's column choice), so they no longer
+    each run their own traversal.
     """
-    with session_scope() as session:
-        return set(
-            session.scalars(select(Account.id).where(Account.locked.is_(True)))
-        )
-
-
-def fetch_account_full_names() -> dict[int, str]:
-    """Map of each account's id to its colon-delimited full name path."""
     account_tree = _account_tree_cte()
-    stmt = select(account_tree.c.id, account_tree.c.full_name)
+    stmt = select(account_tree.c.id, account_tree.c.full_name, account_tree.c.side)
     with session_scope() as session:
         rows = session.execute(stmt).all()
-    return {account_id: full_name for account_id, full_name in rows}
-
-
-def fetch_account_sides() -> dict[int, AccountSide]:
-    """Map of each account's id to its natural-balance side."""
-    with session_scope() as session:
-        rows = session.execute(select(Account.id, Account.side)).all()
-    return {account_id: side for account_id, side in rows}
+    return {
+        account_id: AccountLookup(full_name=full_name, side=side)
+        for account_id, full_name, side in rows
+    }
 
 
 def fetch_account_rows() -> list[AccountRow]:

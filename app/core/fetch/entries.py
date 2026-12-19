@@ -6,7 +6,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.fetch.accounts import fetch_account_full_names
+from app.core.fetch.accounts import AccountLookup, fetch_account_lookup
 from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import Amount, Cents, EntryStatus
@@ -93,9 +93,7 @@ def fetch_entries(
     if end_date is not None:
         query = query.where(windowed.c.date <= end_date)
     with session_scope() as session:
-        rows = session.execute(
-            query.order_by(windowed.c.date, windowed.c.id)
-        ).all()
+        rows = session.execute(query.order_by(windowed.c.date, windowed.c.id)).all()
     counterparties = _counterparties({row.transaction_id for row in rows})
     matched_ids = fetch_matched_entry_ids()
     return [
@@ -131,12 +129,12 @@ def _counterparties(
     if not transaction_ids:
         return {}
     legs_by_transaction = _fetch_transaction_legs(transaction_ids)
-    full_names = fetch_account_full_names()
+    lookup = fetch_account_lookup()
     counterparties: dict[tuple[int, int], tuple[str, str | None]] = {}
     for transaction_id, legs in legs_by_transaction.items():
         for leg in legs:
             counterparties[(transaction_id, leg.entry_id)] = _counterparty_for_leg(
-                leg, legs, full_names
+                leg, legs, lookup
             )
     return counterparties
 
@@ -172,12 +170,13 @@ def _fetch_transaction_legs(
 def _counterparty_for_leg(
     leg: _TransactionLeg,
     legs: list[_TransactionLeg],
-    full_names: dict[int, str],
+    lookup: dict[int, AccountLookup],
 ) -> tuple[str, str | None]:
     """The counterparty (display, tooltip) for one leg of a transaction."""
     if len(legs) == 1:
         return "(None)", None
     if len(legs) == 2:
         other = next(o for o in legs if o.entry_id != leg.entry_id)
-        return other.account_name, full_names.get(other.account_id)
+        info = lookup.get(other.account_id)
+        return other.account_name, info.full_name if info is not None else None
     return "(Split)", None

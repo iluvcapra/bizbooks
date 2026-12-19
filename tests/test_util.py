@@ -191,9 +191,7 @@ def test_status_item_matched_tooltip(qtbot):
     assert status_item(EntryStatus.UNSET, matched=True).toolTip() == (
         "Matched to an imported transaction"
     )
-    assert status_item(
-        EntryStatus.CLEARED, "abc123", matched=True
-    ).toolTip() == (
+    assert status_item(EntryStatus.CLEARED, "abc123", matched=True).toolTip() == (
         "Matched to an imported transaction\nFITID: abc123"
     )
 
@@ -469,12 +467,10 @@ def test_create_account_via_dialog_creates(qtbot, initialized_db, monkeypatch):
     new_id = create_account_via_dialog(QWidget())
 
     assert new_id is not None
-    assert "Misc Expense" in [name for _, name in fetch_accounts()]
+    assert "Misc Expense" in [account.display_name for account in fetch_accounts()]
 
 
-def test_create_account_via_dialog_warns_on_failure(
-    qtbot, initialized_db, monkeypatch
-):
+def test_create_account_via_dialog_warns_on_failure(qtbot, initialized_db, monkeypatch):
     """A refused creation shows a warning and returns None."""
 
     class RefusedDialog:

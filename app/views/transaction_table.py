@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
 from app.core.fetch import (
     EntryRow,
     fetch_accounts,
-    fetch_locked_account_ids,
 )
 from app.core.mutate import add_counterpart_entry, can_counter
 from app.core.types import Amount
@@ -40,7 +39,9 @@ from app.util import (
 from app.views.table_state import TableStateMixin
 
 
-class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget):
+class TransactionTable(
+    StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget
+):
     """Sortable table of entries for the Statements view.
 
     Each entry occupies two rows: the main row carries the date, name,
@@ -76,7 +77,14 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         self._state_identifier = identifier
         self.setColumnCount(8)
         labels = [
-            "Date", "Ref", "Name", "Memo", "📎", "C", "Amount", "Balance",
+            "Date",
+            "Ref",
+            "Name",
+            "Memo",
+            "📎",
+            "C",
+            "Amount",
+            "Balance",
         ]
         self.setHorizontalHeaderLabels(labels)
         self.setSortingEnabled(False)
@@ -96,9 +104,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
             self.COL_BALANCE,
         ]
         for column in resize_columns:
-            header.setSectionResizeMode(
-                column, QHeaderView.ResizeMode.ResizeToContents
-            )
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         # Name is user-resizable; its width is saved on change (see
         # _on_width_section_resized). Memo stretches to make up the
         # difference, so the table always fills the viewport.
@@ -219,32 +225,29 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         balance_menu.menuAction().setEnabled(
             all(can_counter(transaction_id) for transaction_id in txn_ids)
         )
-        locked = fetch_locked_account_ids()
-        for account_id, display_name in fetch_accounts():
-            action = balance_menu.addAction(display_name)
-            action.setData(account_id)
+        for account in fetch_accounts():
+            action = balance_menu.addAction(account.display_name)
+            action.setData(account.id)
             # A locked account refuses new transactions, so booking a
             # counterpart onto one is disabled.
-            action.setEnabled(account_id not in locked)
+            action.setEnabled(not account.locked)
             action.triggered.connect(
-                lambda checked=False, ents=targets, aid=account_id:
-                self._balance_transactions_with(ents, aid)
+                lambda checked=False, ents=targets, aid=account.id: (
+                    self._balance_transactions_with(ents, aid)
+                )
             )
         # An account that doesn't exist yet can be created here and
         # balanced against straight away, for the whole selection.
         balance_menu.addSeparator()
         new_action = balance_menu.addAction("New Account...")
         new_action.triggered.connect(
-            lambda checked=False, ents=targets:
-            self._balance_with_new_accounts(ents)
+            lambda checked=False, ents=targets: self._balance_with_new_accounts(ents)
         )
         menu.addSeparator()
         self._add_attachment_action(menu, entry.transaction_id)
         return menu
 
-    def _balance_with_new_accounts(
-        self, entries: Sequence[EntryRow]
-    ) -> None:
+    def _balance_with_new_accounts(self, entries: Sequence[EntryRow]) -> None:
         """Create an account via the dialog and book it against the selection."""
         account_id = create_account_via_dialog(self)
         if account_id is not None:
@@ -317,9 +320,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
             self._fill_main_row(main, row)
             self._fill_account_sub_row(main + 1, row)
             if show_totals:
-                self.setItem(
-                    main, self.COL_BALANCE, money_item(row.balance)
-                )
+                self.setItem(main, self.COL_BALANCE, money_item(row.balance))
         self.setColumnWidth(self.COL_REF, self.sizeHintForColumn(self.COL_DATE))
 
     def _fill_main_row(self, row_index: int, entry: EntryRow) -> None:
@@ -356,9 +357,7 @@ class TransactionTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTab
         if tooltip is not None:
             sub_item.setToolTip(tooltip)
         sub_item.setFont(self._subtle_font())
-        sub_item.setForeground(
-            self.palette().color(QPalette.ColorRole.PlaceholderText)
-        )
+        sub_item.setForeground(self.palette().color(QPalette.ColorRole.PlaceholderText))
         self.setItem(row_index, self.COL_NAME, sub_item)
         self.setSpan(row_index, self.COL_NAME, 1, 2)
         # Empty, unselectable cells so a click anywhere on the sub-row

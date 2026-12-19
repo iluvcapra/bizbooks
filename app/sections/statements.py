@@ -74,9 +74,8 @@ class StatementsSourceItem(SourceItem):
         date_filter = DateFilter()
         layout.addWidget(date_filter)
 
-        accounts = fetch_accounts()
-        for account_id, display_name in accounts:
-            account_combo.addItem(display_name, account_id)
+        for account in fetch_accounts():
+            account_combo.addItem(account.display_name, account.id)
 
         def remember_settings() -> None:
             """Record the current controls so a rebuilt view restores them.

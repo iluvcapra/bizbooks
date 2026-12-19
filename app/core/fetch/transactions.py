@@ -7,7 +7,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.fetch.accounts import fetch_account_full_names
+from app.core.fetch.accounts import AccountLookup, fetch_account_lookup
 from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, Amount, EntryStatus
@@ -75,7 +75,7 @@ def _entry_rows(
     matched_ids: set[int],
 ) -> list[TransactionEntryRow]:
     """Map fetched entry rows to TransactionEntryRow display values."""
-    full_names = fetch_account_full_names()
+    lookup = fetch_account_lookup()
     return [
         TransactionEntryRow(
             transaction_id=txn_id,
@@ -83,7 +83,9 @@ def _entry_rows(
             date=d,
             account_id=acct_id,
             account_name=acct,
-            account_full_name=full_names.get(acct_id, acct),
+            account_full_name=(
+                lookup[acct_id].full_name if acct_id in lookup else acct
+            ),
             side=side,
             name=n,
             memo=m,
@@ -99,7 +101,7 @@ def _entry_rows(
 
 # def fetch_unbalanced_transactions() -> list[TransactionEntryRow]:
 #     """All entries belonging to unbalanced transactions, oldest first.
-# 
+#
 #     Every entry belongs to a transaction; the ones whose transaction is
 #     not yet balanced (per Transaction.is_balanced) are awaiting
 #     counterpart entries. Each row carries the id of its transaction
@@ -132,9 +134,7 @@ def fetch_transaction_entries(transaction_id: int) -> list[TransactionEntryRow]:
     sign.
     """
     query = (
-        _entry_query()
-        .where(Entry.transaction_id == transaction_id)
-        .order_by(Entry.id)
+        _entry_query().where(Entry.transaction_id == transaction_id).order_by(Entry.id)
     )
     with session_scope() as session:
         rows = session.execute(query).all()
@@ -259,7 +259,7 @@ def _group_ledger_rows(
             Amount,
         ]
     ],
-    full_names: dict[int, str],
+    lookup: dict[int, AccountLookup],
     matched_ids: set[int],
 ) -> dict[int, tuple[date, list[LedgerEntry]]]:
     """Group fetched entry rows under their transaction.
@@ -276,7 +276,9 @@ def _group_ledger_rows(
             LedgerEntry(
                 entry_id=entry_id,
                 account_name=acct,
-                account_full_name=full_names.get(acct_id, acct),
+                account_full_name=(
+                    lookup[acct_id].full_name if acct_id in lookup else acct
+                ),
                 side=side,
                 name=n,
                 memo=m,
@@ -305,9 +307,9 @@ def fetch_ledger_transactions(
     with session_scope() as session:
         rows = session.execute(query).all()
     unbalanced_ids = _unbalanced_transaction_ids()
-    full_names = fetch_account_full_names()
+    lookup = fetch_account_lookup()
     matched_ids = fetch_matched_entry_ids()
-    grouped = _group_ledger_rows(rows, full_names, matched_ids)
+    grouped = _group_ledger_rows(rows, lookup, matched_ids)
     return [
         LedgerTransaction(
             transaction_id=txn_id,
