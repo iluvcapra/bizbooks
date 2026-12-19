@@ -18,6 +18,20 @@ type Debit = Decimal
 # on the natural balance of the associated account
 type Amount = Decimal
 
+# Marker appended to a locked account's picker label.
+LOCK_SYMBOL = "🔒"
+
+# The mark shown beside an entry's status when it stands for an imported
+# bank line — the Status column's "matched" indicator.
+MATCHED_MARK = "✓"
+
+# The mark shown in the attachment column when a transaction carries one.
+PAPERCLIP_SYMBOL = "📎"
+
+# Display characters for an entry's clearing flag.
+CLEARED_SYMBOL = "C"
+RECONCILED_SYMBOL = "R"
+
 
 class AccountSide(Enum):
     """Which side of the ledger an account's natural balance sits on."""

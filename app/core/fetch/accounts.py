@@ -7,7 +7,7 @@ from sqlalchemy import String, column, select, table
 from app.core.database import session_scope
 from app.core.mutate import AccountData
 from app.core.schema import Account, Entry
-from app.core.types import AccountSide, Amount
+from app.core.types import LOCK_SYMBOL, AccountSide, Amount
 
 
 class AccountRow(NamedTuple):
@@ -31,6 +31,15 @@ class AccountMenuItem(NamedTuple):
     id: int
     indented_display_name: str
     locked: bool
+
+    @property
+    def label(self) -> str:
+        """The picker label, marked when the account refuses new transactions."""
+        return (
+            f"{self.indented_display_name} {LOCK_SYMBOL}"
+            if self.locked
+            else self.indented_display_name
+        )
 
 
 def fetch_accounts() -> list[AccountMenuItem]:

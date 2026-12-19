@@ -26,7 +26,7 @@ from app.core.mutate import AccountData, create_account
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountClass, AccountSide
+from app.core.types import PAPERCLIP_SYMBOL, AccountClass, AccountSide
 from app.sections.statements import StatementsSourceItem
 from app.util import STATUS_COLUMN_WIDTH, money_item
 from app.views.transaction_table import TransactionTable
@@ -670,7 +670,7 @@ def test_entry_table_attachment_indicator(qtbot, seeded_db):
     qtbot.addWidget(table)
     table.load_entries(fetch_entries(cash_id))
     # The first entry's main row carries the attachment.
-    assert table.item(0, TransactionTable.COL_ATTACHMENT).text() == "📎"
+    assert table.item(0, TransactionTable.COL_ATTACHMENT).text() == PAPERCLIP_SYMBOL
     # The second entry's main row (row 2 under the two-row layout) has
     # no attachment.
     assert table.item(2, TransactionTable.COL_ATTACHMENT).text() == ""

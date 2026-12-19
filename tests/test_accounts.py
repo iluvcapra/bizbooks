@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
 from app.core.fetch import (
+    AccountMenuItem,
     AccountRow,
     fetch_account,
     fetch_account_by_bank_ids,
@@ -24,7 +25,7 @@ from app.core.mutate import (
     update_account,
 )
 from app.core.schema import Account, Entry, Transaction
-from app.core.types import AccountClass, AccountSide
+from app.core.types import LOCK_SYMBOL, AccountClass, AccountSide
 
 
 def test_account_name_with_colon_is_rejected(tmp_path):
@@ -398,6 +399,11 @@ def test_fetch_accounts_reports_locked_state(tmp_path):
     )
     states = {account.id: account.locked for account in fetch_accounts()}
     assert states == {locked_id: True, open_id: False}
+
+
+def test_account_menu_item_label_marks_locked():
+    assert AccountMenuItem(1, "  Cash", False).label == "  Cash"
+    assert AccountMenuItem(2, "  Closed", True).label == f"  Closed {LOCK_SYMBOL}"
 
 
 # --- Bank identifiers ---

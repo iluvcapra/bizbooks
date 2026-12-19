@@ -26,7 +26,15 @@ from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
 from app.core.mutate import create_account, set_entry_status
 from app.core.schema import Attachment
-from app.core.types import Amount, Debit, EntryStatus
+from app.core.types import (
+    CLEARED_SYMBOL,
+    MATCHED_MARK,
+    PAPERCLIP_SYMBOL,
+    RECONCILED_SYMBOL,
+    Amount,
+    Debit,
+    EntryStatus,
+)
 from app.windows.account_dialog import AccountDialog
 
 # Light gray for the tables' vertical column separators.
@@ -36,9 +44,11 @@ GRIDLINE_COLOR = "#dcdcdc"
 # status character plus the matched mark beside it.
 STATUS_COLUMN_WIDTH = 40
 
-# The mark shown beside an entry's status when it stands for an imported
-# bank line — the Status column's "matched" indicator.
-MATCHED_MARK = "✓"
+# How each clearing flag is drawn in the Status column.
+_STATUS_SYMBOLS = {
+    EntryStatus.CLEARED: CLEARED_SYMBOL,
+    EntryStatus.RECONCILED: RECONCILED_SYMBOL,
+}
 
 
 def qdate_to_date(qdate: QDate) -> date:
@@ -99,7 +109,7 @@ def status_item(
     the mark beside it — a blank status shows the mark alone. When the
     entry has a FITID, hovering the cell shows it as a tooltip.
     """
-    text = str(status)
+    text = _STATUS_SYMBOLS.get(status, str(status))
     if matched:
         # A blank status carries no character of its own, so the mark
         # stands alone rather than trailing a space.
@@ -243,7 +253,9 @@ class AttachmentMixin:
 
     def _attachment_item(self, transaction_id: int) -> QTableWidgetItem:
         """The attachment-column cell: a paperclip when the transaction has one."""
-        item = QTableWidgetItem("📎" if transaction_id in self._attachment_ids else "")
+        item = QTableWidgetItem(
+            PAPERCLIP_SYMBOL if transaction_id in self._attachment_ids else ""
+        )
         # Carry the transaction id so a click on this cell can open it.
         item.setData(Qt.ItemDataRole.UserRole, transaction_id)
         item.setData(

@@ -32,7 +32,7 @@ from app.core.fetch import (
     fetch_accounts,
 )
 from app.core.mutate import add_counterpart_entry, can_counter
-from app.core.types import AccountSide, EntryStatus
+from app.core.types import CLEARED_SYMBOL, PAPERCLIP_SYMBOL, AccountSide, EntryStatus
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
@@ -119,7 +119,16 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         super().__init__(parent)
         self.setColumnCount(8)
         self.setHorizontalHeaderLabels(
-            ["Date", "Name", "Memo", "Account", "📎", "C", "Debit", "Credit"]
+            [
+                "Date",
+                "Name",
+                "Memo",
+                "Account",
+                PAPERCLIP_SYMBOL,
+                CLEARED_SYMBOL,
+                "Debit",
+                "Credit",
+            ]
         )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -275,7 +284,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         balance_menu = menu.addMenu("Balance With")
         balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
         for account in fetch_accounts():
-            action = balance_menu.addAction(account.indented_display_name)
+            action = balance_menu.addAction(account.label)
             action.setData(account.id)
             # A locked account refuses new transactions, so booking a
             # counterpart onto one is disabled.

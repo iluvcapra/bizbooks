@@ -15,7 +15,16 @@ from app.core.fetch import AccountMenuItem
 from app.core.mutate import AccountData, EntryUpdate, SplitLeg, create_account
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
-from app.core.types import AccountClass, AccountSide, Amount, EntryStatus, ImportStatus
+from app.core.types import (
+    CLEARED_SYMBOL,
+    LOCK_SYMBOL,
+    MATCHED_MARK,
+    AccountClass,
+    AccountSide,
+    Amount,
+    EntryStatus,
+    ImportStatus,
+)
 from app.windows.split_dialog import SplitDialog
 
 
@@ -157,7 +166,7 @@ def test_dialog_status_column(qtbot, split_db):
     )
     table = dialog._table
     assert table.item(0, 4).text() == " "
-    assert table.item(1, 4).text() == "C"
+    assert table.item(1, 4).text() == CLEARED_SYMBOL
     # Added legs start unset, like the entries they join.
     _button(dialog, "Add Split...").click()
     assert table.item(2, 4).text() == " "
@@ -186,7 +195,7 @@ def test_dialog_shows_the_matched_mark(qtbot, split_db):
     dialog = SplitDialog(txn_id)
     qtbot.addWidget(dialog)
     # The leg is unset, so the mark stands alone in the status column.
-    assert dialog._table.item(0, 4).text() == "✓"
+    assert dialog._table.item(0, 4).text() == MATCHED_MARK
 
 
 def test_dialog_shows_the_transaction_date(qtbot, split_db):
@@ -1110,6 +1119,9 @@ def test_account_menu_disables_locked_accounts(qtbot, split_db):
     by_id = {action.data(): action for action in menu.actions()}
     assert by_id[cash_id].isEnabled()
     assert not by_id[revenue_id].isEnabled()
+    # The locked entry carries the lock marker; open ones do not.
+    assert LOCK_SYMBOL in by_id[revenue_id].text()
+    assert LOCK_SYMBOL not in by_id[cash_id].text()
 
 
 def test_account_menu_new_account_creates_and_assigns(qtbot, split_db, monkeypatch):

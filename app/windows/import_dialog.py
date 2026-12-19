@@ -52,7 +52,7 @@ class ImportDialog(UiStateMixin, QDialog):
         accounts = fetch_accounts()
         default_index = -1
         for index, account in enumerate(accounts):
-            self.account_combo.addItem(account.indented_display_name, account.id)
+            self.account_combo.addItem(account.label, account.id)
             if account.locked:
                 # A locked account refuses new transactions, so it
                 # cannot be picked here.

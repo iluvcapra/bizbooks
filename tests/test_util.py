@@ -30,7 +30,15 @@ from app.core.schema import (
     ImportedTransaction,
     Transaction,
 )
-from app.core.types import AccountClass, AccountSide, EntryStatus, ImportStatus
+from app.core.types import (
+    CLEARED_SYMBOL,
+    MATCHED_MARK,
+    RECONCILED_SYMBOL,
+    AccountClass,
+    AccountSide,
+    EntryStatus,
+    ImportStatus,
+)
 from app.util import (
     create_account_via_dialog,
     show_wip_dialog,
@@ -170,8 +178,8 @@ def test_toggle_status_alternates_unset_and_cleared():
 
 def test_status_item_renders_the_status_character(qtbot):
     assert status_item(EntryStatus.UNSET).text() == " "
-    assert status_item(EntryStatus.CLEARED).text() == "C"
-    assert status_item(EntryStatus.RECONCILED).text() == "R"
+    assert status_item(EntryStatus.CLEARED).text() == CLEARED_SYMBOL
+    assert status_item(EntryStatus.RECONCILED).text() == RECONCILED_SYMBOL
 
 
 def test_status_item_fitid_tooltip(qtbot):
@@ -182,9 +190,15 @@ def test_status_item_fitid_tooltip(qtbot):
 def test_status_item_matched_mark(qtbot):
     # A blank status shows the mark alone; a set one keeps its character
     # and gains the mark beside it.
-    assert status_item(EntryStatus.UNSET, matched=True).text() == "✓"
-    assert status_item(EntryStatus.CLEARED, matched=True).text() == "C✓"
-    assert status_item(EntryStatus.RECONCILED, matched=True).text() == "R✓"
+    assert status_item(EntryStatus.UNSET, matched=True).text() == MATCHED_MARK
+    assert (
+        status_item(EntryStatus.CLEARED, matched=True).text()
+        == f"{CLEARED_SYMBOL}{MATCHED_MARK}"
+    )
+    assert (
+        status_item(EntryStatus.RECONCILED, matched=True).text()
+        == f"{RECONCILED_SYMBOL}{MATCHED_MARK}"
+    )
 
 
 def test_status_item_matched_tooltip(qtbot):
@@ -236,9 +250,9 @@ def test_table_shows_the_matched_mark(qtbot, util_db):
     marked = [rows[0]._replace(matched=True), rows[1]]
     table = _table(qtbot, marked)
     # The matched row's blank status becomes the mark alone...
-    assert table.item(0, TransactionTable.COL_STATUS).text() == "✓"
+    assert table.item(0, TransactionTable.COL_STATUS).text() == MATCHED_MARK
     # ...and the unmatched reconciled row keeps its character.
-    assert table.item(2, TransactionTable.COL_STATUS).text() == "R"
+    assert table.item(2, TransactionTable.COL_STATUS).text() == RECONCILED_SYMBOL
 
 
 # --- StatusToggleMixin._on_cell_clicked ---
@@ -269,7 +283,7 @@ def test_status_click_leaves_reconciled_entry_locked(qtbot, util_db):
     table = _table(qtbot, _rows(util_db))
     # Row 2 is the Feb 1 entry, reconciled.
     table._on_cell_clicked(2, TransactionTable.COL_STATUS)
-    assert table.item(2, TransactionTable.COL_STATUS).text() == "R"
+    assert table.item(2, TransactionTable.COL_STATUS).text() == RECONCILED_SYMBOL
     rows = _rows(util_db)
     assert rows[1].status == "R"
 
@@ -279,7 +293,7 @@ def test_status_click_toggles_and_persists(qtbot, util_db):
 
     # " " flips to "C" and persists.
     table._on_cell_clicked(0, TransactionTable.COL_STATUS)
-    assert table.item(0, TransactionTable.COL_STATUS).text() == "C"
+    assert table.item(0, TransactionTable.COL_STATUS).text() == CLEARED_SYMBOL
     assert _rows(util_db)[0].status == "C"
 
     # "C" flips back to " ".

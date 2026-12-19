@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.core.database import initialize, session_scope
 from app.core.schema import Account
-from app.core.types import AccountSide
+from app.core.types import LOCK_SYMBOL, AccountSide
 from app.windows.import_dialog import ImportDialog
 
 
@@ -97,6 +97,10 @@ def test_dialog_locked_account_is_disabled(qtbot, chart_db):
     # The other accounts stay pickable.
     assert _item_enabled(dialog, _account_id("Assets"))
     assert _item_enabled(dialog, _account_id("Sales Revenue"))
+    # The locked entry carries the lock marker; open ones do not.
+    combo = dialog.account_combo
+    assert LOCK_SYMBOL in combo.itemText(combo.findData(_account_id("Cash")))
+    assert LOCK_SYMBOL not in combo.itemText(combo.findData(_account_id("Assets")))
 
 
 def test_dialog_locked_default_falls_back(qtbot, chart_db):

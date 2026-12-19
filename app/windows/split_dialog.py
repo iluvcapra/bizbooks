@@ -41,7 +41,13 @@ from app.core.mutate import (
     update_transaction_date,
     update_transaction_entries,
 )
-from app.core.types import CONFIRMED_STATUSES, AccountSide, Debit, EntryStatus
+from app.core.types import (
+    CLEARED_SYMBOL,
+    CONFIRMED_STATUSES,
+    AccountSide,
+    Debit,
+    EntryStatus,
+)
 from app.util import (
     STATUS_COLUMN_WIDTH,
     create_account_via_dialog,
@@ -200,7 +206,7 @@ class SplitDialog(UiStateMixin, QDialog):
 
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
-            ["Ref", "Account", "Name", "Memo", "C", "Debit", "Credit"]
+            ["Ref", "Account", "Name", "Memo", CLEARED_SYMBOL, "Debit", "Credit"]
         )
         # Editing is allowed at the view level; individual items decide
         # whether they accept it (account and status cells opt out in
@@ -439,7 +445,7 @@ class SplitDialog(UiStateMixin, QDialog):
         """Build the chart-of-accounts picker for one table row."""
         menu = QMenu(self._table)
         for account in fetch_accounts():
-            action = menu.addAction(account.indented_display_name)
+            action = menu.addAction(account.label)
             action.setData(account.id)
             # A locked account refuses new transactions, and moving a
             # leg onto one is refused too, so both are disabled.

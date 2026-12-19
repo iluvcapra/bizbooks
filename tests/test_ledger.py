@@ -29,7 +29,15 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.settings import get_setting
-from app.core.types import AccountClass, AccountSide, EntryStatus, ImportStatus
+from app.core.types import (
+    CLEARED_SYMBOL,
+    MATCHED_MARK,
+    PAPERCLIP_SYMBOL,
+    AccountClass,
+    AccountSide,
+    EntryStatus,
+    ImportStatus,
+)
 from app.sections import ledger as ledger_mod
 from app.sections.ledger import LedgerItem
 from app.util import STATUS_COLUMN_WIDTH
@@ -382,7 +390,7 @@ def test_ledger_status_column(ledger_db, qtbot):
     assert table.item(1, LedgerTable.COL_STATUS).text() == " "
     # ...and clicking flips it to cleared, persisted to the database.
     table._on_cell_clicked(1, LedgerTable.COL_STATUS)
-    assert table.item(1, LedgerTable.COL_STATUS).text() == "C"
+    assert table.item(1, LedgerTable.COL_STATUS).text() == CLEARED_SYMBOL
     rows = fetch_ledger_transactions()
     assert rows[0].entries[0].status == EntryStatus.CLEARED
 
@@ -414,7 +422,7 @@ def test_ledger_matched_status(qtbot, ledger_db):
     assert table is not None
     # The first entry's sub-row is unset, so the mark stands alone; the
     # transaction's main row still carries no status of its own.
-    assert table.item(1, LedgerTable.COL_STATUS).text() == "✓"
+    assert table.item(1, LedgerTable.COL_STATUS).text() == MATCHED_MARK
     assert table.item(0, LedgerTable.COL_STATUS).text() == ""
 
 
@@ -454,7 +462,7 @@ def test_ledger_attachment_column(ledger_db, qtbot):
     table = container.findChild(LedgerTable)
     assert table is not None
     # The paperclip sits on the transaction's main row...
-    assert table.item(0, LedgerTable.COL_ATTACHMENT).text() == "📎"
+    assert table.item(0, LedgerTable.COL_ATTACHMENT).text() == PAPERCLIP_SYMBOL
     # ...not on its entry sub-rows.
     assert table.item(1, LedgerTable.COL_ATTACHMENT).text() == ""
 
