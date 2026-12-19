@@ -160,56 +160,6 @@ def test_reset_report_template_unknown_id_raises(tmp_path):
         reset_report_template(999)
 
 
-def _stale_trial_balance_source() -> str:
-    """The broken Trial Balance source seeded by earlier builds."""
-    return BUILT_IN_TEMPLATES[0].source.replace(
-        "..data.lines.map(line => (\n", "..data.lines.map(line => [\n"
-    ).replace("  )).flatten(),", "  ]).flatten(),")
-
-
-def _trial_balance_template(session) -> ReportTemplate:
-    return session.scalars(
-        select(ReportTemplate).where(ReportTemplate.name == "Trial Balance")
-    ).one()
-
-
-def test_open_repairs_stale_built_in_template(tmp_path):
-    db = initialize(tmp_path / "test.books")
-    with db.session_scope() as session:
-        template = _trial_balance_template(session)
-        template.source = _stale_trial_balance_source()
-
-    db = initialize(tmp_path / "test.books")
-    with db.session_scope() as session:
-        template = _trial_balance_template(session)
-        assert template.source == BUILT_IN_TEMPLATES[0].source
-
-
-def test_open_repair_preserves_other_built_in_edits(tmp_path):
-    db = initialize(tmp_path / "test.books")
-    with db.session_scope() as session:
-        template = _trial_balance_template(session)
-        template.source = _stale_trial_balance_source() + "// my edit\n"
-
-    db = initialize(tmp_path / "test.books")
-    with db.session_scope() as session:
-        template = _trial_balance_template(session)
-        assert template.source == BUILT_IN_TEMPLATES[0].source + "// my edit\n"
-
-
-def test_open_leaves_user_template_alone(tmp_path):
-    db = initialize(tmp_path / "test.books")
-    template_id = create_report_template(
-        ReportTemplateData(name="Mine", source=_stale_trial_balance_source())
-    )
-
-    db = initialize(tmp_path / "test.books")
-    with db.session_scope() as session:
-        template = session.get(ReportTemplate, template_id)
-        assert template is not None
-        assert template.source == _stale_trial_balance_source()
-
-
 def test_open_adds_missing_built_in_templates(tmp_path):
     db = initialize(tmp_path / "test.books")
     with db.session_scope() as session:

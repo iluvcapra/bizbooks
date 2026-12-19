@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.reports.templates import BUILT_IN_TEMPLATES, repair_stale_source
+from app.core.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import Account, Base, Entry, ReportTemplate, Transaction
 
 
@@ -73,20 +73,8 @@ def seed_report_templates(session: Session) -> None:
         )
 
 
-def refresh_report_templates(session: Session) -> None:
-    """Repair built-in templates still carrying a known broken snippet.
-
-    Only the broken snippet is replaced, so edits elsewhere in a built-in
-    template are preserved. User-created templates are left alone.
-    """
-    for template in session.scalars(
-        select(ReportTemplate).where(ReportTemplate.built_in.is_(True))
-    ):
-        template.source = repair_stale_source(template.source)
-
-
 def ensure_report_templates(session: Session) -> None:
-    """Add any missing built-in templates and repair stale factory snippets.
+    """Add any missing built-in templates.
 
     Documents created before a report type existed gain its built-in
     template on open; existing templates keep their edits.
@@ -99,7 +87,6 @@ def ensure_report_templates(session: Session) -> None:
                     name=template.name, source=template.source, built_in=True
                 )
             )
-    refresh_report_templates(session)
 
 
 class Database:
