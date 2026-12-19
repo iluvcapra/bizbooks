@@ -512,6 +512,60 @@ def test_ledger_double_click_reloads_after_accept(ledger_db, qtbot, monkeypatch)
     assert reloads == [(None, None)]
 
 
+def _button(container: QWidget, text: str) -> QPushButton:
+    return next(
+        button
+        for button in container.findChildren(QPushButton)
+        if button.text() == text
+    )
+
+
+def test_ledger_new_transaction_button_opens_dialog(ledger_db, qtbot, monkeypatch):
+    """The New Transaction... button opens the dialog in create mode."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+
+    opened: list = []
+
+    class FakeDialog:
+        def __init__(self, transaction_id, parent=None):
+            opened.append(transaction_id)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.ledger.SplitDialog", FakeDialog)
+
+    _button(container, "New Transaction...").click()
+    # A None transaction id puts the dialog in create mode.
+    assert opened == [None]
+
+
+def test_ledger_new_transaction_reloads_after_accept(ledger_db, qtbot, monkeypatch):
+    """Accepting the new-transaction dialog reloads the table."""
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+
+    class AcceptedDialog:
+        def __init__(self, transaction_id, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr("app.sections.ledger.SplitDialog", AcceptedDialog)
+    reloads: list[tuple] = []
+    monkeypatch.setattr(
+        "app.sections.ledger.fetch_ledger_transactions",
+        lambda *args: reloads.append(args) or [],
+    )
+
+    _button(container, "New Transaction...").click()
+
+    # The post-save reload ran with the view's current filters.
+    assert reloads == [(None, None)]
+
+
 def test_ledger_balance_with_books_entry(ledger_db, qtbot):
     """Balance With on the lone debit books the leg and balances it."""
     container = LedgerItem().detail()

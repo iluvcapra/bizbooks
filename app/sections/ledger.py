@@ -6,6 +6,8 @@ from typing import Any, NamedTuple
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
+    QHBoxLayout,
+    QPushButton,
     QStyle,
     QVBoxLayout,
     QWidget,
@@ -83,6 +85,14 @@ class LedgerItem(SourceItem):
         table = LedgerTable()
         layout.addWidget(table, 1)
 
+        # The action sits below the table, right-aligned like the split
+        # dialog's own button row.
+        new_transaction_button = QPushButton("New Transaction...")
+        button_row = QHBoxLayout()
+        button_row.addStretch()
+        button_row.addWidget(new_transaction_button)
+        layout.addLayout(button_row)
+
         def remember_settings() -> None:
             """Record the current controls so a rebuilt view restores them.
 
@@ -115,6 +125,19 @@ class LedgerItem(SourceItem):
             ):
                 reload_transactions()
 
+        def new_transaction() -> None:
+            """Open the split dialog to create a new transaction.
+
+            A None transaction id puts the dialog in create mode; it is
+            accepted only after a transaction is booked, so a reload
+            picks the new transaction up.
+            """
+            if (
+                SplitDialog(None, container).exec()
+                == QDialog.DialogCode.Accepted
+            ):
+                reload_transactions()
+
         # Default: everything shown, no filters active. Settings saved
         # from an earlier visit take precedence; with nothing in memory
         # (e.g. a fresh process), fall back to the settings persisted in
@@ -132,6 +155,7 @@ class LedgerItem(SourceItem):
 
         date_filter.filter_changed.connect(reload_transactions)
         unbalanced_check.toggled.connect(reload_transactions)
+        new_transaction_button.clicked.connect(new_transaction)
         table.transaction_opened.connect(open_transaction)
         table.entries_changed.connect(reload_transactions)
 

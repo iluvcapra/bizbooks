@@ -14,6 +14,7 @@ from app.core.mutate import (
     add_counterpart_entry,
     add_split_entries,
     can_counter,
+    create_transaction,
     delete_entries,
     delete_transaction,
     set_entry_status,
@@ -553,6 +554,105 @@ def test_add_split_entries_keeps_debit_side_signs(tmp_path):
         txn = session.get(Transaction, txn_id)
         assert txn is not None
         assert txn.is_balanced
+
+
+def test_create_transaction_books_legs(tmp_path):
+    # A brand-new transaction carrying both legs: the credit-side
+    # revenue leg rides the debit-positive scale, so its stored sign
+    # flips with the side.
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Sales Revenue", side=AccountSide.CREDIT),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        cash_id, revenue_id = cash.id, revenue.id
+
+    txn_id = create_transaction(
+        date(2026, 3, 1),
+        [
+            SplitLeg(account_id=cash_id, amount=Decimal("-89.99"), name="Coffee"),
+            SplitLeg(
+                account_id=revenue_id,
+                amount=Decimal("89.99"),
+                name="Office supplies",
+                reference="RCP-0456",
+            ),
+        ],
+    )
+
+    with db.session_scope() as session:
+        txn = session.get(Transaction, txn_id)
+        assert txn is not None
+        assert txn.date == date(2026, 3, 1)
+        assert txn.is_balanced
+        assert len(txn.entries) == 2
+        cash_leg = session.scalars(
+            select(Entry).where(Entry.account_id == cash_id)
+        ).one()
+        revenue_leg = session.scalars(
+            select(Entry).where(Entry.account_id == revenue_id)
+        ).one()
+        # Debit-side account: the stored amount keeps its sign.
+        assert cash_leg.amount == Decimal("-89.99")
+        assert cash_leg.name == "Coffee"
+        # Credit-side account: the ledger-scale +89.99 stores flipped.
+        assert revenue_leg.amount == Decimal("-89.99")
+        assert revenue_leg.name == "Office supplies"
+        assert revenue_leg.reference == "RCP-0456"
+
+
+def test_create_transaction_rejects_locked_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(name="Cash", side=AccountSide.DEBIT),
+            Account(name="Rent Expense", side=AccountSide.DEBIT, locked=True),
+        ],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        expense = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
+        ).one()
+        cash_id, expense_id = cash.id, expense.id
+
+    with pytest.raises(ValueError):
+        create_transaction(
+            date(2026, 3, 1),
+            [
+                SplitLeg(account_id=cash_id, amount=Decimal("10.00")),
+                SplitLeg(account_id=expense_id, amount=Decimal("-10.00")),
+            ],
+        )
+
+    # The whole creation rolls back: no transaction is left behind.
+    with db.session_scope() as session:
+        assert session.scalars(select(Transaction)).all() == []
+
+
+def test_create_transaction_rejects_unknown_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with pytest.raises(ValueError):
+        create_transaction(
+            date(2026, 3, 1),
+            [SplitLeg(account_id=999, amount=Decimal("10.00"))],
+        )
+    with db.session_scope() as session:
+        assert session.scalars(select(Transaction)).all() == []
 
 
 def test_update_transaction_entries_rewrites_fields(tmp_path):

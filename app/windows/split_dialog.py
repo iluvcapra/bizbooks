@@ -37,6 +37,7 @@ from app.core.mutate import (
     EntryUpdate,
     SplitLeg,
     add_split_entries,
+    create_transaction,
     delete_entries,
     delete_transaction,
     update_transaction_date,
@@ -139,19 +140,24 @@ class SplitDialog(UiStateMixin, QDialog):
     """
 
     def __init__(
-        self, transaction_id: int, parent: QWidget | None = None
+        self, transaction_id: int | None, parent: QWidget | None = None
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Split Transaction")
+        # A None transaction_id means the dialog is creating a new
+        # transaction rather than editing an existing one.
+        self.setWindowTitle(
+            "New Transaction" if transaction_id is None else "Split Transaction"
+        )
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
         self._transaction_id = transaction_id
         # Without an open database there are no legs to fetch; the
         # dialog still opens so posting can warn about the missing
-        # database (see _post_split).
+        # database (see _post_split). A new transaction has no id to
+        # fetch legs by at all.
         self._entries: list[TransactionEntryRow] = (
             fetch_transaction_entries(transaction_id)
-            if default_database() is not None
+            if default_database() is not None and transaction_id is not None
             else []
         )
         # The rows as fetched, kept to diff against on posting: only
@@ -163,12 +169,13 @@ class SplitDialog(UiStateMixin, QDialog):
         self._repainting = False
         # The date is a property of the transaction, not of its entries:
         # every entry row carries the transaction's own date, so the
-        # first one speaks for all. An empty transaction has no rows to
-        # speak for it, so fetch the date directly; with no database at
-        # all, fall back to today.
+        # first one speaks for all. A new transaction has no rows yet,
+        # so it starts at today; an empty existing transaction has no
+        # rows to speak for it either, so fetch the date directly; with
+        # no database at all, fall back to today.
         if self._entries:
             self._transaction_date = self._entries[0].date
-        elif default_database() is not None:
+        elif transaction_id is not None and default_database() is not None:
             self._transaction_date = (
                 fetch_transaction_date(transaction_id) or date.today()
             )
@@ -517,15 +524,67 @@ class SplitDialog(UiStateMixin, QDialog):
         )
         self._entries[row] = entry
 
+    def _build_legs(self) -> list[SplitLeg] | None:
+        """Build the SplitLeg list from the added rows.
+
+        Returns None (after warning) if any added row lacks an account:
+        every added leg must carry one before posting.
+        """
+        legs: list[SplitLeg] = []
+        for leg in self._added_legs:
+            if leg.account_id is None:
+                QMessageBox.warning(
+                    self,
+                    "Post Split",
+                    "Assign an account to every added row before posting.",
+                )
+                return None
+            legs.append(
+                SplitLeg(
+                    account_id=leg.account_id,
+                    amount=leg.amount,
+                    name=leg.name or None,
+                    memo=leg.memo or None,
+                    reference=leg.reference or None,
+                )
+            )
+        return legs
+
     def _post_split(self) -> None:
         """Save the transaction's edits and book the added legs.
 
         Saving is unconditional: with no changes the dialog simply
         dismisses. Only an open database is required, and every added
-        leg must carry an account.
+        leg must carry an account. A new transaction (no id) is created
+        from the added legs instead of updating an existing one.
         """
         if default_database() is None:
             QMessageBox.warning(self, "Post Split", "No database is open.")
+            return
+        legs = self._build_legs()
+        if legs is None:
+            return
+        picked = self._date_edit.date()
+        new_date = date(picked.year(), picked.month(), picked.day())
+        transaction_id = self._transaction_id
+        if transaction_id is None:
+            # A new transaction: create it carrying the added legs. An
+            # empty one would be a date-only shell, so require a row.
+            if not legs:
+                QMessageBox.warning(
+                    self,
+                    "New Transaction",
+                    "Add at least one row before posting.",
+                )
+                return
+            try:
+                create_transaction(new_date, legs)
+            except ValueError as exc:
+                QMessageBox.critical(
+                    self, "New Transaction", f"Post failed:\n{exc}"
+                )
+                return
+            self.accept()
             return
         # Only rows that changed since the fetch become updates.
         updates = [
@@ -540,33 +599,13 @@ class SplitDialog(UiStateMixin, QDialog):
             for entry, original in zip(self._entries, self._fetched)
             if entry != original
         ]
-        legs: list[SplitLeg] = []
-        for leg in self._added_legs:
-            if leg.account_id is None:
-                QMessageBox.warning(
-                    self,
-                    "Post Split",
-                    "Assign an account to every added row before posting.",
-                )
-                return
-            legs.append(
-                SplitLeg(
-                    account_id=leg.account_id,
-                    amount=leg.amount,
-                    name=leg.name or None,
-                    memo=leg.memo or None,
-                    reference=leg.reference or None,
-                )
-            )
-        picked = self._date_edit.date()
-        new_date = date(picked.year(), picked.month(), picked.day())
         try:
             if updates:
                 update_transaction_entries(updates)
             if self._removed_entry_ids:
                 delete_entries(self._removed_entry_ids)
             if legs:
-                add_split_entries(self._transaction_id, legs)
+                add_split_entries(transaction_id, legs)
             if (
                 self._removed_entry_ids
                 and not self._entries
@@ -574,10 +613,10 @@ class SplitDialog(UiStateMixin, QDialog):
             ):
                 # Every entry is gone: drop the transaction too rather
                 # than leaving a date-only shell behind.
-                delete_transaction(self._transaction_id)
+                delete_transaction(transaction_id)
             elif new_date != self._transaction_date:
                 # The transaction survives: save a moved date with it.
-                update_transaction_date(self._transaction_id, new_date)
+                update_transaction_date(transaction_id, new_date)
         except ValueError as exc:
             QMessageBox.critical(self, "Post Split", f"Post failed:\n{exc}")
             return

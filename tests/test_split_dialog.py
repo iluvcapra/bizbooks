@@ -975,6 +975,78 @@ def test_post_split_without_database_warns(qtbot, monkeypatch):
     assert messages == [("warning", "No database is open.")]
 
 
+# --- New transaction ---
+
+
+def test_new_transaction_dialog_starts_empty(qtbot, split_db):
+    """A None transaction id opens the dialog in create mode."""
+    dialog = SplitDialog(None)
+    qtbot.addWidget(dialog)
+    assert dialog.windowTitle() == "New Transaction"
+    assert dialog._transaction_id is None
+    assert dialog._entries == []
+    # The date picker starts at today; there is no transaction to read.
+    today = date.today()
+    assert dialog._date_edit.date() == QDate(today.year, today.month, today.day)
+
+
+def test_new_transaction_posts_creates_transaction(qtbot, split_db, monkeypatch):
+    """Saving a new transaction books it with the added legs."""
+    with split_db.session_scope() as session:
+        revenue = session.scalars(
+            select(Account).where(Account.name == "Sales Revenue")
+        ).one()
+        revenue_id = revenue.id
+    _patch_accounts(monkeypatch, [(revenue_id, "Sales Revenue")])
+
+    dialog = SplitDialog(None)
+    qtbot.addWidget(dialog)
+    _button(dialog, "Add Split...").click()
+    dialog._account_menu(0).actions()[0].trigger()
+    dialog._table.item(0, 5).setText("100.00")  # a debit
+    dialog._date_edit.setDate(QDate(2026, 3, 1))
+
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        txns = session.scalars(select(Transaction)).all()
+        assert len(txns) == 1
+        txn = txns[0]
+        assert txn.date == date(2026, 3, 1)
+        assert len(txn.entries) == 1
+        assert txn.entries[0].account_id == revenue_id
+        # Credit-side account: the ledger-scale +100.00 stores flipped.
+        assert txn.entries[0].amount == Decimal("-100.00")
+
+
+def test_new_transaction_requires_a_row(qtbot, split_db, monkeypatch):
+    """Saving with no added rows warns instead of booking an empty one."""
+    dialog = SplitDialog(None)
+    qtbot.addWidget(dialog)
+    messages = _record_messages(monkeypatch)
+
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert messages[0][0] == "warning"
+    assert "at least one row" in messages[0][1]
+
+
+def test_new_transaction_requires_an_account(qtbot, split_db, monkeypatch):
+    """An added row without an account blocks the save."""
+    dialog = SplitDialog(None)
+    qtbot.addWidget(dialog)
+    _button(dialog, "Add Split...").click()
+    messages = _record_messages(monkeypatch)
+
+    _button(dialog, "Save Transaction").click()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert messages[0][0] == "warning"
+    assert "account" in messages[0][1]
+
+
 # --- Geometry persistence ---
 
 

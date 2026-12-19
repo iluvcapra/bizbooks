@@ -337,6 +337,47 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
             )
 
 
+def create_transaction(date: date, legs: Sequence[SplitLeg]) -> int:
+    """Create a new transaction carrying *legs*; returns its id.
+
+    Each leg's amount is given on the debit-positive scale used by
+    Transaction.is_balanced: amounts on credit-side accounts run opposite
+    to debits, so their stored sign flips. Raises ValueError if any
+    account is unknown or locked; the whole creation rolls back in that
+    case, so no partial transaction is left behind.
+    """
+    with session_scope() as session:
+        txn = Transaction(date=date)
+        session.add(txn)
+        for leg in legs:
+            account = session.get(Account, leg.account_id)
+            if account is None:
+                raise ValueError(f"Account {leg.account_id!r} was not found")
+            if account.locked:
+                raise ValueError(_LOCKED_MESSAGE.format(name=account.name))
+            # The stored amount must contribute leg.amount on the
+            # debit-positive scale; credit-side accounts store the
+            # opposite sign.
+            amount: Amount = (
+                leg.amount
+                if account.side == AccountSide.DEBIT
+                else -leg.amount
+            )
+            session.add(
+                Entry(
+                    amount=amount,
+                    name=leg.name,
+                    memo=leg.memo,
+                    reference=leg.reference,
+                    account=account,
+                    transaction=txn,
+                )
+            )
+        # Assign the transaction's id so it can be returned.
+        session.flush()
+        return txn.id
+
+
 class EntryUpdate(NamedTuple):
     """One entry's rewritten fields, as plain values.
 
