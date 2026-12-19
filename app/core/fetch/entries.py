@@ -6,7 +6,7 @@ from typing import NamedTuple
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.fetch.accounts import AccountLookup, fetch_account_lookup
+from app.core.fetch.accounts import AccountRow, fetch_account_lookup
 from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import Amount, Cents, EntryStatus
@@ -170,7 +170,7 @@ def _fetch_transaction_legs(
 def _counterparty_for_leg(
     leg: _TransactionLeg,
     legs: list[_TransactionLeg],
-    lookup: dict[int, AccountLookup],
+    lookup: dict[int, AccountRow],
 ) -> tuple[str, str | None]:
     """The counterparty (display, tooltip) for one leg of a transaction."""
     if len(legs) == 1:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from app.core.fetch.accounts import (
-    AccountLookup,
     AccountOption,
     AccountRow,
     fetch_account,
@@ -50,7 +49,6 @@ from app.core.fetch.transactions import (
 )
 
 __all__ = [
-    "AccountLookup",
     "AccountOption",
     "AccountRow",
     "ContactRow",

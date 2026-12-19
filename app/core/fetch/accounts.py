@@ -11,21 +11,18 @@ from app.core.types import AccountSide, Amount
 
 
 class AccountRow(NamedTuple):
-    """One account as fetched for display: name, full name path, and balance."""
+    """One account as fetched for display or lookup.
+
+    ``balance`` is populated by fetch_account_rows and left None by
+    lighter lookups that do not compute the entry-sum aggregate.
+    """
 
     id: int
     name: str
     full_name: str
     side: AccountSide
     parent_id: int | None
-    balance: Amount
-
-
-class AccountLookup(NamedTuple):
-    """The per-account fields the entry and transaction views look up."""
-
-    full_name: str
-    side: AccountSide
+    balance: Amount | None = None
 
 
 class AccountOption(NamedTuple):
@@ -161,21 +158,34 @@ def fetch_account_by_bank_ids(bank_id: str | None, acct_id: str | None) -> int |
         return session.scalars(stmt.order_by(Account.id).limit(1)).first()
 
 
-def fetch_account_lookup() -> dict[int, AccountLookup]:
-    """Map of each account's id to its full name path and natural-balance side.
+def fetch_account_lookup() -> dict[int, AccountRow]:
+    """Map of each account's id to its row, with balance left None.
 
     One light query over the account tree serves the views that need an
     account's full name path (entry and transaction tooltips) together
     with its side (the split dialog's column choice), so they no longer
-    each run their own traversal.
+    each run their own traversal. The balance aggregate is deliberately
+    not selected.
     """
     account_tree = _account_tree_cte()
-    stmt = select(account_tree.c.id, account_tree.c.full_name, account_tree.c.side)
+    stmt = select(
+        account_tree.c.id,
+        account_tree.c.name,
+        account_tree.c.full_name,
+        account_tree.c.side,
+        account_tree.c.parent_id,
+    )
     with session_scope() as session:
         rows = session.execute(stmt).all()
     return {
-        account_id: AccountLookup(full_name=full_name, side=side)
-        for account_id, full_name, side in rows
+        account_id: AccountRow(
+            id=account_id,
+            name=name,
+            full_name=full_name,
+            side=side,
+            parent_id=parent_id,
+        )
+        for account_id, name, full_name, side, parent_id in rows
     }
 
 

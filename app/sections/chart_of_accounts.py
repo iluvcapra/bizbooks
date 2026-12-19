@@ -302,6 +302,7 @@ class ChartOfAccountsItem(SourceItem):
         for row in fetch_account_rows():
             # Each account shows only its own balance; sub-account
             # balances are deliberately not rolled into parents.
+            assert row.balance is not None, "fetch_account_rows populates balance"
             item = self._make_row(row.name, row.side, f"{row.balance:,.2f}")
             item.setData(0, Qt.ItemDataRole.UserRole, row.id)
             # Surface the full colon-delimited path as a hover tooltip,

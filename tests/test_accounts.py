@@ -8,8 +8,10 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
 from app.core.fetch import (
+    AccountRow,
     fetch_account,
     fetch_account_by_bank_ids,
+    fetch_account_lookup,
     fetch_account_rows,
     fetch_accounts,
     fetch_deletable_account_ids,
@@ -52,6 +54,38 @@ def test_fetch_account_rows_orders_by_name_path(tmp_path):
         ("beta one", "Beta:beta one"),
         ("beta two", "Beta:beta two"),
     ]
+
+
+def test_fetch_account_lookup_carries_row_fields_without_balance(tmp_path):
+    roots = [
+        Account(
+            name="Assets",
+            side=AccountSide.DEBIT,
+            children=[Account(name="Cash", side=AccountSide.CREDIT)],
+        ),
+    ]
+    initialize(tmp_path / "test.books", seed_roots=roots)
+    rows = fetch_account_rows()
+    assets, cash = rows
+    lookup = fetch_account_lookup()
+    assert lookup == {
+        assets.id: AccountRow(
+            id=assets.id,
+            name="Assets",
+            full_name="Assets",
+            side=AccountSide.DEBIT,
+            parent_id=None,
+        ),
+        cash.id: AccountRow(
+            id=cash.id,
+            name="Cash",
+            full_name="Assets:Cash",
+            side=AccountSide.CREDIT,
+            parent_id=assets.id,
+        ),
+    }
+    assert all(row.balance is None for row in lookup.values())
+    assert all(row.balance is not None for row in rows)
 
 
 # --- Account creation ---
