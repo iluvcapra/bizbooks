@@ -17,7 +17,7 @@ from app.core.fetch import (
     fetch_accounts,
     fetch_deletable_account_ids,
 )
-from app.core.mutate import (
+from app.core.modify.accounts import (
     AccountData,
     create_account,
     delete_account,

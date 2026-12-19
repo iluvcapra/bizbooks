@@ -31,7 +31,10 @@ from app.core.fetch import (
     LedgerTransaction,
     fetch_accounts,
 )
-from app.core.mutate import add_counterpart_entry, can_counter
+from app.core.modify.transactions import (
+    add_counterpart_entry,
+    can_counter,
+)
 from app.core.types import CLEARED_SYMBOL, PAPERCLIP_SYMBOL, AccountSide, EntryStatus
 from app.util import (
     GRIDLINE_COLOR,

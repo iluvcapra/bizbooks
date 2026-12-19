@@ -23,7 +23,11 @@ from app.core.fetch import (
     fetch_account_rows,
     fetch_deletable_account_ids,
 )
-from app.core.mutate import create_account, delete_account, update_account
+from app.core.modify.accounts import (
+    create_account,
+    delete_account,
+    update_account,
+)
 from app.core.types import AccountSide
 from app.views.source_item import SourceItem
 from app.windows.account_dialog import AccountDialog

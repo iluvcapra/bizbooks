@@ -22,7 +22,10 @@ from sqlalchemy import select
 import app.sections.statements as statements_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_accounts, fetch_entries
-from app.core.mutate import AccountData, create_account
+from app.core.modify.accounts import (
+    AccountData,
+    create_account,
+)
 from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting

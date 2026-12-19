@@ -14,7 +14,10 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import fetch_account_rows
-from app.core.mutate import AccountData, create_account
+from app.core.modify.accounts import (
+    AccountData,
+    create_account,
+)
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.types import AccountClass, AccountSide

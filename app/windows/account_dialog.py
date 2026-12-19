@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 
 from app.core import database as database_module
 from app.core.fetch import fetch_account, fetch_account_rows
-from app.core.mutate import AccountData
+from app.core.modify.accounts import AccountData
 from app.core.types import AccountClass, AccountSide
 from app.windows.ui_state import UiStateMixin
 

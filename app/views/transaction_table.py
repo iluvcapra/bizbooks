@@ -25,7 +25,10 @@ from app.core.fetch import (
     EntryRow,
     fetch_accounts,
 )
-from app.core.mutate import add_counterpart_entry, can_counter
+from app.core.modify.transactions import (
+    add_counterpart_entry,
+    can_counter,
+)
 from app.core.types import CLEARED_SYMBOL, PAPERCLIP_SYMBOL, Amount
 from app.util import (
     GRIDLINE_COLOR,

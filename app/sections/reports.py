@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from app.core.database import session_scope
 from app.core.fetch import fetch_report_template, fetch_report_templates
-from app.core.mutate import (
+from app.core.modify.report_templates import (
     create_report_template,
     delete_report_template,
     reset_report_template,

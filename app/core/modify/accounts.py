@@ -1,0 +1,192 @@
+"""Write operations on accounts."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+from sqlalchemy import func, select
+
+from app.core.database import session_scope
+from app.core.schema import Account, Entry
+from app.core.types import AccountClass, AccountSide
+
+
+class AccountData(NamedTuple):
+    """An account's fields as plain values, for creation or update.
+
+    ``parent_id`` is None for a top-level account. The name doubles as a
+    colon-delimited path segment in the tree's sort key, so it may hold
+    no colon (the schema rejects one). ``locked`` marks the account as
+    closed to new transactions. ``account_class`` is the reporting
+    classification of a top-level account; it is None for every other
+    account (see ``_validate_account_class``).
+    """
+
+    name: str
+    side: AccountSide
+    parent_id: int | None = None
+    locked: bool = False
+    account_class: AccountClass | None = None
+
+
+# The refusal the booking paths raise for a locked account: new
+# transactions are disallowed, existing ones are untouched.
+LOCKED_MESSAGE = (
+    "Account {name!r} is locked and cannot take new transactions"
+)
+
+
+def _clean_account_name(name: str) -> str:
+    """Validate and normalize an account name; raises ValueError if unusable."""
+    cleaned = name.strip()
+    if not cleaned:
+        raise ValueError("An account needs a name")
+    if ":" in cleaned:
+        raise ValueError("An account name cannot contain a colon")
+    return cleaned
+
+
+def _validate_account_class(
+    parent_id: int | None, account_class: AccountClass | None
+) -> None:
+    """Reject an account_class that doesn't match the account's position.
+
+    A top-level account (no parent) must carry a classification: it
+    governs its whole branch, so reports route the branch by it. A
+    non-root account must not carry one — the root's classification
+    already governs it.
+    """
+    if parent_id is None:
+        if account_class is None:
+            raise ValueError("A top-level account must have an account class")
+    elif account_class is not None:
+        raise ValueError("Only top-level accounts can have an account class")
+
+
+def create_account(data: AccountData) -> int:
+    """Persist a new account and return its id.
+
+    Raises ValueError if the name is blank or holds a colon, or if
+    *data.parent_id* names an unknown account.
+    """
+    name = _clean_account_name(data.name)
+    _validate_account_class(data.parent_id, data.account_class)
+    with session_scope() as session:
+        parent = None
+        if data.parent_id is not None:
+            parent = session.get(Account, data.parent_id)
+            if parent is None:
+                raise ValueError(f"Account {data.parent_id!r} was not found")
+        account = Account(
+            name=name,
+            side=data.side,
+            parent=parent,
+            locked=data.locked,
+            account_class=data.account_class,
+        )
+        session.add(account)
+        # Assign the id before the scope commits, so it can be returned.
+        session.flush()
+        return account.id
+
+
+def _walks_up_to(account: Account, candidate_id: int) -> bool:
+    """True when *candidate_id* names *account* or one of its descendants.
+
+    Walks down from the candidate; finding the account on the way means
+    the candidate sits inside the account's own subtree.
+    """
+    stack = [account]
+    seen: set[int] = set()
+    while stack:
+        current = stack.pop()
+        if current.id in seen:
+            continue
+        seen.add(current.id)
+        if current.id == candidate_id:
+            return True
+        stack.extend(current.children)
+    return False
+
+
+def update_account(account_id: int, data: AccountData) -> None:
+    """Rewrite an existing account's fields from *data*.
+
+    Every field is replaced. Raises ValueError if the account id is
+    unknown, the name is unusable, the new parent is unknown, or the
+    account would be moved under itself (directly or through its own
+    subtree).
+    """
+    name = _clean_account_name(data.name)
+    _validate_account_class(data.parent_id, data.account_class)
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        parent = None
+        if data.parent_id is not None:
+            if data.parent_id == account_id:
+                raise ValueError("An account cannot be its own parent")
+            parent = session.get(Account, data.parent_id)
+            if parent is None:
+                raise ValueError(f"Account {data.parent_id!r} was not found")
+            if _walks_up_to(account, data.parent_id):
+                raise ValueError(
+                    "An account cannot be moved under one of its own sub-accounts"
+                )
+        account.name = name
+        account.side = data.side
+        account.parent = parent
+        account.locked = data.locked
+        account.account_class = data.account_class
+
+
+def delete_account(account_id: int) -> None:
+    """Delete an unused account: one with no sub-accounts and no entries.
+
+    Deleting a booked or branching account would lose history or orphan
+    children, so both are refused. Raises ValueError if the account id
+    is unknown or the account is still in use.
+    """
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        child_count = session.scalar(
+            select(func.count())
+            .select_from(Account)
+            .where(Account.parent_id == account_id)
+        )
+        if child_count:
+            raise ValueError(
+                f"Account {account.name!r} still has sub-accounts; "
+                "delete them first"
+            )
+        entry_count = session.scalar(
+            select(func.count())
+            .select_from(Entry)
+            .where(Entry.account_id == account_id)
+        )
+        if entry_count:
+            raise ValueError(
+                f"Account {account.name!r} still holds entries and "
+                "cannot be deleted"
+            )
+        session.delete(account)
+
+
+def set_account_bank_ids(
+    account_id: int, bank_id: str | None, acct_id: str | None
+) -> None:
+    """Record the bank identifiers a QFX import carried on an account.
+
+    A later import whose identifiers match the recorded pair preselects
+    the account in the import dialog. Raises ValueError if the account
+    id is unknown.
+    """
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        account.bank_id = bank_id
+        account.acct_id = acct_id

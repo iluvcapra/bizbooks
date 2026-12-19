@@ -24,7 +24,8 @@ from sqlalchemy import select
 
 from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
-from app.core.mutate import create_account, set_entry_status
+from app.core.modify.accounts import create_account
+from app.core.modify.transactions import set_entry_status
 from app.core.schema import Attachment
 from app.core.types import (
     CLEARED_SYMBOL,

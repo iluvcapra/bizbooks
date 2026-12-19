@@ -5,7 +5,7 @@ from typing import NamedTuple
 from sqlalchemy import String, column, select, table
 
 from app.core.database import session_scope
-from app.core.mutate import AccountData
+from app.core.modify.accounts import AccountData
 from app.core.schema import Account, Entry
 from app.core.types import LOCK_SYMBOL, AccountSide, Amount
 

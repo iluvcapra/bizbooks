@@ -19,17 +19,17 @@ from app.core.fetch import (
     fetch_match_candidates,
     fetch_pending_review_count,
 )
-from app.core.mutate import (
+from app.core.modify.accounts import delete_account
+from app.core.modify.matching import (
     approve_tentative_match,
     book_import,
-    delete_account,
-    delete_entries,
     ignore_import,
     match_import,
     restore_import,
     undo_import,
     unmatch_import,
 )
+from app.core.modify.transactions import delete_entries
 from app.core.schema import (
     Account,
     Entry,

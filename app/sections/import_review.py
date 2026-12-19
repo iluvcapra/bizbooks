@@ -30,13 +30,13 @@ from app.core.fetch import (
     fetch_imported_rows,
     fetch_last_import_run,
 )
-from app.core.mutate import (
+from app.core.modify.accounts import set_account_bank_ids
+from app.core.modify.matching import (
     approve_tentative_match,
     book_import,
     ignore_import,
     match_import,
     restore_import,
-    set_account_bank_ids,
     undo_import,
     unmatch_import,
 )

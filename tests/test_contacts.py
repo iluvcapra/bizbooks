@@ -9,7 +9,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
 from app.core.fetch import fetch_contact, fetch_contacts
-from app.core.mutate import ContactData, create_contact, update_contact
+from app.core.modify.contacts import (
+    ContactData,
+    create_contact,
+    update_contact,
+)
 from app.core.schema import Attachment, Contact
 from app.core.types import ContactKind
 

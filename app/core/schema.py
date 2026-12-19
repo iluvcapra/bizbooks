@@ -75,14 +75,14 @@ class Account(Base):
 
     # The reporting classification of a root account. Non-root accounts
     # never carry it — the root's classification governs its whole branch
-    # — so the column is nullable; validation in app.core.mutate requires
+    # — so the column is nullable; validation in app.core.modify.accounts requires
     # every root to carry one.
     account_class: Mapped[AccountClass | None] = mapped_column(
         SAEnum(AccountClass, name="account_class")
     )
     
     # A locked account refuses new transactions: the booking paths in
-    # app.core.mutate and the importers reject anything landing on it,
+    # app.core.modify.accounts and the importers reject anything landing on it,
     # and the account pickers disable it. Existing entries are untouched.
     locked: Mapped[bool] = mapped_column(default=False)
     

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import fetch_report_template, fetch_report_templates
-from app.core.mutate import (
+from app.core.modify.report_templates import (
     ReportTemplateData,
     create_report_template,
     update_report_template,

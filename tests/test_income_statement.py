@@ -9,7 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.core.mutate import AccountData, create_account
+from app.core.modify.accounts import (
+    AccountData,
+    create_account,
+)
 from app.core.reports.income_statement import collect_income_statement
 from app.core.reports.profile import set_company_profile
 from app.core.schema import Account, Entry, Transaction

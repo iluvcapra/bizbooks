@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import Database, initialize
-from app.core.mutate import (
+from app.core.modify.transactions import (
     EntryUpdate,
     SplitLeg,
     add_counterpart_entry,

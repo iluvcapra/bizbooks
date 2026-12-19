@@ -1,0 +1,279 @@
+"""Write operations on transactions and entries."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import date
+from typing import NamedTuple
+
+from app.core.database import session_scope
+from app.core.modify.accounts import LOCKED_MESSAGE
+from app.core.schema import Account, Entry, Transaction
+from app.core.types import AccountSide, Amount, Debit, EntryStatus
+
+
+class SplitLeg(NamedTuple):
+    """One manually-entered counterpart leg, as plain values.
+
+    The amount rides the debit-positive scale used by
+    Transaction.is_balanced; add_split_entries converts it to the
+    per-account natural-balance sign before storing.
+    """
+
+    account_id: int
+    amount: Debit
+    name: str | None = None
+    memo: str | None = None
+    reference: str | None = None
+
+
+def can_counter(transaction_id: int) -> bool:
+    """True when *transaction_id* can take exactly one counterpart entry.
+
+    The precondition add_counterpart_entry checks: the transaction must
+    exist, hold exactly one entry, and that entry must be non-zero — an
+    empty, multi-entry, or already-balanced transaction has nothing for
+    a new leg to cancel. The target account is deliberately not checked
+    here: menu callers have no account picked yet (and list only
+    existing ones), so add_counterpart_entry keeps the account lookup as
+    a precondition of the specific call.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None or len(txn.entries) != 1:
+            return False
+        # The single entry's signed amount on the debit-positive scale
+        # is zero exactly when the entry's own amount is zero.
+        return txn.entries[0].amount != 0
+
+
+def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
+    """Book the counterpart entry that balances a one-entry transaction.
+
+    *transaction_id* must hold exactly one entry, and exactly one new leg
+    is booked against *account_id* to cancel it. The new leg copies the
+    base entry's name and memo. The single entry's signed amount on the debit-positive scale
+    used by Transaction.is_balanced is the whole imbalance; amounts on
+    credit-side accounts run opposite to debits, so their sign flips.
+    Returns the amount written. Raises ValueError if can_counter rejects
+    *transaction_id*, if *account_id* is unknown, or if *account_id* is
+    locked.
+    """
+    if not can_counter(transaction_id):
+        raise ValueError(
+            f"Transaction {transaction_id!r} cannot be countered: it must "
+            "hold exactly one non-zero entry"
+        )
+    with session_scope() as session:
+        account = session.get(Account, account_id)
+        if account is None:
+            raise ValueError(f"Account {account_id!r} was not found")
+        if account.locked:
+            raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            # can_counter passed a moment ago in its own session; only a
+            # concurrent deletion between the two could trip this.
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        entry = txn.entries[0]
+        # The single entry's signed amount on the debit-positive scale.
+        imbalance: Debit = (
+            entry.amount
+            if entry.account.side == AccountSide.DEBIT
+            else -entry.amount
+        )
+        # The new leg must contribute -imbalance; credit-side accounts
+        # store the opposite sign, so the raw amount flips with the side.
+        amount: Amount = (
+            -imbalance if account.side == AccountSide.DEBIT else imbalance
+        )
+        session.add(
+            Entry(
+                amount=amount,
+                name=entry.name,
+                memo=entry.memo,
+                account=account,
+                transaction=txn,
+            )
+        )
+    return amount
+
+
+def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
+    """Book *legs* as new entries on *transaction_id*.
+
+    Each leg's amount is given on the debit-positive scale used by
+    Transaction.is_balanced: amounts on credit-side accounts run opposite
+    to debits, so their stored sign flips. Raises ValueError if the
+    transaction or any account is unknown, or if any leg's account is
+    locked.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        for leg in legs:
+            account = session.get(Account, leg.account_id)
+            if account is None:
+                raise ValueError(f"Account {leg.account_id!r} was not found")
+            if account.locked:
+                raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+            # The stored amount must contribute leg.amount on the
+            # debit-positive scale; credit-side accounts store the
+            # opposite sign.
+            amount: Amount = (
+                leg.amount
+                if account.side == AccountSide.DEBIT
+                else -leg.amount
+            )
+            session.add(
+                Entry(
+                    amount=amount,
+                    name=leg.name,
+                    memo=leg.memo,
+                    reference=leg.reference,
+                    account=account,
+                    transaction=txn,
+                )
+            )
+
+
+def create_transaction(date: date, legs: Sequence[SplitLeg]) -> int:
+    """Create a new transaction carrying *legs*; returns its id.
+
+    Each leg's amount is given on the debit-positive scale used by
+    Transaction.is_balanced: amounts on credit-side accounts run opposite
+    to debits, so their stored sign flips. Raises ValueError if any
+    account is unknown or locked; the whole creation rolls back in that
+    case, so no partial transaction is left behind.
+    """
+    with session_scope() as session:
+        txn = Transaction(date=date)
+        session.add(txn)
+        for leg in legs:
+            account = session.get(Account, leg.account_id)
+            if account is None:
+                raise ValueError(f"Account {leg.account_id!r} was not found")
+            if account.locked:
+                raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+            # The stored amount must contribute leg.amount on the
+            # debit-positive scale; credit-side accounts store the
+            # opposite sign.
+            amount: Amount = (
+                leg.amount
+                if account.side == AccountSide.DEBIT
+                else -leg.amount
+            )
+            session.add(
+                Entry(
+                    amount=amount,
+                    name=leg.name,
+                    memo=leg.memo,
+                    reference=leg.reference,
+                    account=account,
+                    transaction=txn,
+                )
+            )
+        # Assign the transaction's id so it can be returned.
+        session.flush()
+        return txn.id
+
+
+class EntryUpdate(NamedTuple):
+    """One entry's rewritten fields, as plain values.
+
+    ``amount`` rides the stored natural-balance scale, like every other
+    stored amount; the fields replace whatever the entry held, so a
+    cleared field is written as None.
+    """
+
+    entry_id: int
+    account_id: int
+    name: str | None
+    memo: str | None
+    reference: str | None
+    amount: Amount
+
+
+def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
+    """Rewrite the listed entries' fields in one session.
+
+    Raises ValueError if any entry id or account id is unknown, or if an
+    update moves its entry onto a locked account.
+    """
+    with session_scope() as session:
+        for update in updates:
+            entry = session.get(Entry, update.entry_id)
+            if entry is None:
+                raise ValueError(f"Entry {update.entry_id!r} was not found")
+            account = session.get(Account, update.account_id)
+            if account is None:
+                raise ValueError(
+                    f"Account {update.account_id!r} was not found"
+                )
+            # Moving an entry onto a locked account books it there; an
+            # entry already on the locked account is merely rewritten.
+            if entry.account_id != update.account_id and account.locked:
+                raise ValueError(LOCKED_MESSAGE.format(name=account.name))
+            entry.account = account
+            entry.name = update.name
+            entry.memo = update.memo
+            entry.reference = update.reference
+            entry.amount = update.amount
+
+
+def delete_entries(entry_ids: Sequence[int]) -> None:
+    """Delete the listed entries in one session.
+
+    Raises ValueError if any entry id is unknown, or if any entry is a
+    confirmed bank record: the Entry mapper refuses to delete cleared or
+    reconciled entries, and the whole session rolls back.
+    """
+    with session_scope() as session:
+        for entry_id in entry_ids:
+            entry = session.get(Entry, entry_id)
+            if entry is None:
+                raise ValueError(f"Entry {entry_id!r} was not found")
+            session.delete(entry)
+
+
+def delete_transaction(transaction_id: int) -> None:
+    """Delete the transaction, cascading its entries away with it.
+
+    Raises ValueError if the transaction id is unknown. The cascade
+    deletes the entries with the transaction, and confirmed entries
+    (cleared or reconciled) block it — the Entry mapper refuses to
+    delete them — so a transaction still holding any also raises.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        session.delete(txn)
+
+
+def update_transaction_date(transaction_id: int, new_date: date) -> None:
+    """Rewrite the transaction's own date.
+
+    The date belongs to the transaction, not its entries, so moving it
+    leaves every leg in place. Raises ValueError if the transaction id
+    is unknown.
+    """
+    with session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        if txn is None:
+            raise ValueError(f"Transaction {transaction_id!r} was not found")
+        txn.date = new_date
+
+
+def set_entry_status(entry_id: int, status: EntryStatus) -> None:
+    """Set an entry's status flag.
+
+    The status is an EntryStatus: UNSET, CLEARED, or RECONCILED. Raises
+    ValueError if the entry id is unknown.
+    """
+    with session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        if entry is None:
+            raise ValueError(f"Entry {entry_id!r} was not found")
+        entry.status = status

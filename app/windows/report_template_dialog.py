@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import fetch_report_template
-from app.core.mutate import ReportTemplateData
+from app.core.modify.report_templates import ReportTemplateData
 
 # Minimum width of the form's fields, so they start out roomy rather
 # than hugging their (short) content.

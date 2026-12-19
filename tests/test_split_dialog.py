@@ -12,7 +12,14 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.fetch import AccountMenuItem
-from app.core.mutate import AccountData, EntryUpdate, SplitLeg, create_account
+from app.core.modify.accounts import (
+    AccountData,
+    create_account,
+)
+from app.core.modify.transactions import (
+    EntryUpdate,
+    SplitLeg,
+)
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
 from app.core.types import (

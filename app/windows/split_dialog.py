@@ -31,7 +31,7 @@ from app.core.fetch import (
     fetch_transaction_date,
     fetch_transaction_entries,
 )
-from app.core.mutate import (
+from app.core.modify.transactions import (
     EntryUpdate,
     SplitLeg,
     add_split_entries,

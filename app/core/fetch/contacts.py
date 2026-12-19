@@ -5,7 +5,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app.core.database import session_scope
-from app.core.mutate import ContactData
+from app.core.modify.contacts import ContactData
 from app.core.schema import Contact
 from app.core.types import ContactKind
 
