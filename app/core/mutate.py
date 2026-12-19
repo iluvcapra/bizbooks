@@ -485,11 +485,11 @@ def unmatch_import(import_id: int) -> None:
     record returns to UNMATCHED, so the review UI can match it again,
     book it again, or ignore it; re-importing the file skips the line,
     record and all. A match's backfill is reverted on the entry it wrote
-    — status demoted past CLEARED, and the FITID/reference filled only
-    where the entry held none — leaving the user's own edits alone; an
-    entry booked from the record is left entirely alone, as it carries
-    the line's fields of its own. Raises ValueError if the id is unknown
-    or the record is not MATCHED.
+    — status demoted past CLEARED, and the FITID/reference/name/memo
+    filled only where the entry held none — leaving the user's own edits
+    alone; an entry booked from the record is left entirely alone, as it
+    carries the line's fields of its own. Raises ValueError if the id is
+    unknown or the record is not MATCHED.
     """
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
@@ -517,20 +517,28 @@ def unmatch_import(import_id: int) -> None:
                 and entry.reference == record.reference
             ):
                 entry.reference = None
+            if record.name is not None and entry.name == record.name:
+                entry.name = None
+            if record.memo is not None and entry.memo == record.memo:
+                entry.memo = None
         record.entry = None
         record.status = ImportStatus.UNMATCHED
 
 
 def _backfill_confirmed_entry(
-    entry: Entry, fitid: str | None, reference: str | None
+    entry: Entry,
+    fitid: str | None,
+    reference: str | None,
+    name: str | None,
+    memo: str | None,
 ) -> None:
     """Mark an entry as confirmed by the bank line it matches.
 
     The entry becomes CLEARED — unless reconciled, which is locked — and
-    picks up the line's FITID and reference where it holds none. The
-    user's own text stays theirs; unmatching reverts what this writes.
-    Entry.status holds the enum's character, not the member, so the
-    comparison uses equality, as the deletion guard does.
+    picks up the line's FITID, reference, name, and memo where it holds
+    none. The user's own text stays theirs; unmatching reverts what this
+    writes. Entry.status holds the enum's character, not the member, so
+    the comparison uses equality, as the deletion guard does.
     """
     if entry.status != EntryStatus.RECONCILED:
         entry.status = EntryStatus.CLEARED
@@ -538,6 +546,10 @@ def _backfill_confirmed_entry(
         entry.fitid = fitid
     if reference is not None and entry.reference is None:
         entry.reference = reference
+    if name is not None and entry.name is None:
+        entry.name = name
+    if memo is not None and entry.memo is None:
+        entry.memo = memo
 
 
 def approve_tentative_match(import_id: int) -> None:
@@ -580,7 +592,9 @@ def approve_tentative_match(import_id: int) -> None:
             raise ValueError(
                 f"Entry {entry.id!r} already stands for another imported line"
             )
-        _backfill_confirmed_entry(entry, record.fitid, record.reference)
+        _backfill_confirmed_entry(
+            entry, record.fitid, record.reference, record.name, record.memo
+        )
         record.status = ImportStatus.MATCHED
 
 
@@ -726,7 +740,9 @@ def match_import(import_id: int, entry_id: int) -> None:
             raise ValueError(
                 f"Entry {entry_id!r} already stands for another imported line"
             )
-        _backfill_confirmed_entry(entry, record.fitid, record.reference)
+        _backfill_confirmed_entry(
+            entry, record.fitid, record.reference, record.name, record.memo
+        )
         record.entry = entry
         record.status = ImportStatus.MATCHED
 

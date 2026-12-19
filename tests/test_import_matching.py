@@ -525,6 +525,66 @@ def test_unmatch_manual_match_keeps_entry_and_reverts_backfill(tmp_path):
     assert (result.imported, result.matched) == (0, 20)
 
 
+def test_match_backfills_empty_name_and_memo(tmp_path):
+    """An entry with empty name/memo picks up the line's when matched."""
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    # A manual entry with no name or memo, matching the Electric Company
+    # line (2025-01-08, -128.50, "Monthly electric bill").
+    manual_id = _add_entry(db, cash_id, date(2025, 1, 8), Decimal("-128.50"))
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    record = next(
+        record
+        for record in _records(db)
+        if record.fitid == "1uwatnrqmon40"
+    )
+
+    approve_tentative_match(record.id)
+
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        # The empty name and memo are backfilled from the line.
+        assert manual.name == "Electric Company"
+        assert manual.memo == "Monthly electric bill"
+
+    unmatch_import(record.id)
+
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        # Unmatching reverts the backfill.
+        assert manual.name is None
+        assert manual.memo is None
+
+
+def test_match_keeps_existing_name_and_memo(tmp_path):
+    """The backfill fills gaps only: the user's own text stays theirs."""
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    manual_id = _add_entry(
+        db,
+        cash_id,
+        date(2025, 1, 8),
+        Decimal("-128.50"),
+        name="My electric bill",
+    )
+    with db.session_scope() as session:
+        session.get(Entry, manual_id).memo = "Paid online"
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    record = next(
+        record
+        for record in _records(db)
+        if record.fitid == "1uwatnrqmon40"
+    )
+
+    approve_tentative_match(record.id)
+
+    with db.session_scope() as session:
+        manual = session.get(Entry, manual_id)
+        # The user's name and memo are untouched by the backfill.
+        assert manual.name == "My electric bill"
+        assert manual.memo == "Paid online"
+
+
 def test_unmatch_reconciled_entry_leaves_it_alive(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
