@@ -134,7 +134,7 @@ def fetch_deletable_account_ids() -> set[int]:
             )
         )
         booked = set(session.scalars(select(Entry.account_id).distinct()))
-    return all_ids - branching - booked
+        return all_ids - (branching | booked)
 
 
 def fetch_account_by_bank_ids(bank_id: str | None, acct_id: str | None) -> int | None:
