@@ -84,6 +84,14 @@ class ReportsItem(SourceItem):
 
     def detail(self) -> QWidget:
         container = QWidget()
+        # The generate row packs its controls onto a single line, so the
+        # container's natural minimum width is large (~680px). QSplitter
+        # treats that as a hard floor for the detail pane, which squeezes
+        # the sources pane when Reports is selected and locks the splitter
+        # handle. An explicit, smaller minimum — comparable to the other
+        # views' footprints — keeps the pane resizable; the row compresses
+        # at narrower widths, as it already does at the default window size.
+        container.setMinimumWidth(440)
         layout = QVBoxLayout(container)
 
         template_list = QListWidget()
