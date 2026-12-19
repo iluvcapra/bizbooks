@@ -450,7 +450,14 @@ class ImportReviewItem(SourceItem):
                 lambda: self._approve(imported.id)
             )
         if awaiting_review:
-            match_action = menu.addAction("Match...")
+            # A tentative-match line already has a suggested counterpart,
+            # so matching picks a different one; a parked line has none.
+            match_title = (
+                "Select different match..."
+                if imported.status is ImportStatus.TENTATIVE_MATCH
+                else "Select Match..."
+            )
+            match_action = menu.addAction(match_title)
             book_action = menu.addAction("Book")
             ignore_action = menu.addAction("Ignore")
             match_action.triggered.connect(

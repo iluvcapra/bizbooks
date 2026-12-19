@@ -242,13 +242,13 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
     item = ImportReviewItem()
 
     assert _menu_labels(item, ImportStatus.UNMATCHED) == [
-        "Match...",
+        "Select Match...",
         "Book",
         "Ignore",
     ]
     assert _menu_labels(item, ImportStatus.TENTATIVE_MATCH) == [
         "Approve",
-        "Match...",
+        "Select different match...",
         "Book",
         "Ignore",
     ]
