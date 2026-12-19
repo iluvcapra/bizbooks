@@ -23,7 +23,7 @@ from app.core.fetch import fetch_imported_rows
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
 from app.core.types import (
-    IMPORT_IGNORED_SYMBOL,
+    IMPORT_EXCLUDED_SYMBOL,
     IMPORT_MATCHED_SYMBOL,
     IMPORT_TENTATIVE_MATCH_SYMBOL,
     IMPORT_UNMATCHED_SYMBOL,
@@ -219,7 +219,7 @@ def test_detail_status_filter(qtbot, review_db):
     assert table.rowCount() == 1
     combo.setCurrentIndex(2)  # Matched
     assert table.rowCount() == 1
-    combo.setCurrentIndex(3)  # Ignored
+    combo.setCurrentIndex(3)  # Excluded
     assert table.rowCount() == 0
     combo.setCurrentIndex(4)  # All
     assert table.rowCount() == 20
@@ -252,22 +252,22 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
     assert _menu_labels(item, ImportStatus.UNMATCHED) == [
         "Select Match...",
         "Book",
-        "Ignore",
+        "Exclude",
     ]
     assert _menu_labels(item, ImportStatus.TENTATIVE_MATCH) == [
         "Approve",
         "Select different match...",
         "Book",
-        "Ignore",
+        "Exclude",
     ]
     assert _menu_labels(item, ImportStatus.MATCHED) == [
         "View transaction",
         "Unmatch",
     ]
 
-    # Ignoring the parked line gives it the ignored menu.
-    import_review_mod.ignore_import(review_db.parked_id)
-    assert _menu_labels(item, ImportStatus.IGNORED) == ["Restore"]
+    # Excluding the parked line gives it the excluded menu.
+    import_review_mod.exclude_import(review_db.parked_id)
+    assert _menu_labels(item, ImportStatus.EXCLUDED) == ["Restore"]
 
 
 # --- The action handlers ---
@@ -307,20 +307,20 @@ def test_book_handler_books_and_reloads(qtbot, review_db, monkeypatch):
     assert record.booked_entry is True
 
 
-def test_ignore_and_restore_handlers(qtbot, review_db):
+def test_exclude_and_restore_handlers(qtbot, review_db):
     item = ImportReviewItem()
     detail, table = _detail(item)
     qtbot.addWidget(detail)
 
-    item._ignore(review_db.parked_id)
+    item._exclude(review_db.parked_id)
     assert table.rowCount() == 18  # left the awaiting-review filter
 
     combo = _status_combo(detail)
-    combo.setCurrentIndex(3)  # Ignored
+    combo.setCurrentIndex(3)  # Excluded
     assert table.rowCount() == 1
 
     item._restore(review_db.parked_id)
-    assert table.rowCount() == 0  # left the ignored filter
+    assert table.rowCount() == 0  # left the excluded filter
 
 
 def test_unmatch_handler_unlinks_and_leaves_entry_alive(qtbot, review_db):
@@ -532,7 +532,7 @@ def test_status_column_shows_icons(qtbot, review_db):
     assert table.horizontalHeaderItem(1).text() == "Status"
 
     _status_combo(detail).setCurrentIndex(4)  # All
-    item._ignore(review_db.parked_id)
+    item._exclude(review_db.parked_id)
 
     expected = {
         ImportStatus.UNMATCHED: (IMPORT_UNMATCHED_SYMBOL, "Awaiting review"),
@@ -541,7 +541,7 @@ def test_status_column_shows_icons(qtbot, review_db):
             "Tentative match",
         ),
         ImportStatus.MATCHED: (IMPORT_MATCHED_SYMBOL, "Matched"),
-        ImportStatus.IGNORED: (IMPORT_IGNORED_SYMBOL, "Ignored"),
+        ImportStatus.EXCLUDED: (IMPORT_EXCLUDED_SYMBOL, "Excluded"),
     }
     seen: dict[ImportStatus, tuple[str, str]] = {}
     for row in range(table.rowCount()):

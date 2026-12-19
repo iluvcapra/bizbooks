@@ -36,7 +36,7 @@ RECONCILED_SYMBOL = "R"
 IMPORT_UNMATCHED_SYMBOL = "❓"
 IMPORT_TENTATIVE_MATCH_SYMBOL = "🔍"
 IMPORT_MATCHED_SYMBOL = "✅"
-IMPORT_IGNORED_SYMBOL = "🚫"
+IMPORT_EXCLUDED_SYMBOL = "🚫"
 
 
 class AccountSide(Enum):
@@ -90,14 +90,14 @@ class ImportStatus(Enum):
     entry the line could match and linked it, but the user has not
     approved the match yet — the entry is untouched until they do.
     MATCHED: linked to its counterpart entry through
-    ImportedTransaction.entry_id and approved by the user. IGNORED:
+    ImportedTransaction.entry_id and approved by the user. EXCLUDED:
     the user decided the line needs no counterpart at all.
     """
 
     UNMATCHED = auto()
     TENTATIVE_MATCH = auto()
     MATCHED = auto()
-    IGNORED = auto()
+    EXCLUDED = auto()
 
 
 class EntryStatus(StrEnum):

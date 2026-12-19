@@ -23,7 +23,7 @@ from app.core.modify.accounts import delete_account
 from app.core.modify.matching import (
     approve_tentative_match,
     book_import,
-    ignore_import,
+    exclude_import,
     match_import,
     restore_import,
     undo_import,
@@ -672,7 +672,7 @@ def test_deleting_entry_unlinks_its_record(tmp_path):
         assert record.entry_id is None
 
 
-# --- Review actions: book, ignore, restore ---
+# --- Review actions: book, exclude, restore ---
 
 
 def test_book_import_books_entry_from_record_fields(tmp_path):
@@ -740,13 +740,13 @@ def test_book_import_refuses_matched_record(tmp_path):
         book_import(record_id)
 
 
-def test_ignore_and_restore_round_trip(tmp_path):
+def test_exclude_and_restore_round_trip(tmp_path):
     setup = _ambiguous_db(tmp_path)
 
-    ignore_import(setup.record_id)
+    exclude_import(setup.record_id)
     with setup.db.session_scope() as session:
         record = session.get(ImportedTransaction, setup.record_id)
-        assert record.status is ImportStatus.IGNORED
+        assert record.status is ImportStatus.EXCLUDED
 
     restore_import(setup.record_id)
     with setup.db.session_scope() as session:
@@ -754,14 +754,14 @@ def test_ignore_and_restore_round_trip(tmp_path):
         assert record.status is ImportStatus.UNMATCHED
 
 
-def test_ignore_refuses_matched_record(tmp_path):
+def test_exclude_refuses_matched_record(tmp_path):
     db = _cash_db(tmp_path)
     cash_id = _account_id(db, "Cash")
     import_qfx(BANK_QFX, Account(id=cash_id), db)
     record_id = _records(db)[0].id
     book_import(record_id)
     with pytest.raises(ValueError):
-        ignore_import(record_id)
+        exclude_import(record_id)
 
 
 def test_restore_refuses_unmatched_record(tmp_path):

@@ -93,7 +93,7 @@ def resolve_line(
         )
     ).one_or_none()
     if record is not None:
-        # Already handled — matched, ignored, parked, or unmatched on
+        # Already handled — matched, excluded, parked, or unmatched on
         # purpose — so re-importing leaves it alone.
         return "skipped"
 

@@ -34,7 +34,7 @@ from app.core.modify.accounts import set_account_bank_ids
 from app.core.modify.matching import (
     approve_tentative_match,
     book_import,
-    ignore_import,
+    exclude_import,
     match_import,
     restore_import,
     undo_import,
@@ -43,7 +43,7 @@ from app.core.modify.matching import (
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
 from app.core.types import (
-    IMPORT_IGNORED_SYMBOL,
+    IMPORT_EXCLUDED_SYMBOL,
     IMPORT_MATCHED_SYMBOL,
     IMPORT_TENTATIVE_MATCH_SYMBOL,
     IMPORT_UNMATCHED_SYMBOL,
@@ -80,7 +80,7 @@ _STATUS_FILTERS: list[tuple[str, list[ImportStatus] | None]] = [
     ),
     ("Tentative match", [ImportStatus.TENTATIVE_MATCH]),
     ("Matched", [ImportStatus.MATCHED]),
-    ("Ignored", [ImportStatus.IGNORED]),
+    ("Excluded", [ImportStatus.EXCLUDED]),
     ("All", None),
 ]
 
@@ -90,7 +90,7 @@ _STATUS_LABELS = {
     ImportStatus.UNMATCHED: "Awaiting review",
     ImportStatus.TENTATIVE_MATCH: "Tentative match",
     ImportStatus.MATCHED: "Matched",
-    ImportStatus.IGNORED: "Ignored",
+    ImportStatus.EXCLUDED: "Excluded",
 }
 
 # The icon drawn in the table's Status column for each status.
@@ -98,7 +98,7 @@ _STATUS_ICONS = {
     ImportStatus.UNMATCHED: IMPORT_UNMATCHED_SYMBOL,
     ImportStatus.TENTATIVE_MATCH: IMPORT_TENTATIVE_MATCH_SYMBOL,
     ImportStatus.MATCHED: IMPORT_MATCHED_SYMBOL,
-    ImportStatus.IGNORED: IMPORT_IGNORED_SYMBOL,
+    ImportStatus.EXCLUDED: IMPORT_EXCLUDED_SYMBOL,
 }
 
 # Settings key under which the import dialog stores the account the
@@ -172,10 +172,10 @@ class ImportReviewItem(SourceItem):
     line can be Approved (confirming the entry the import found),
     Matched to a different existing entry, Booked as a fresh one (the
     split dialog then opens so it can gain counterpart legs), or
-    Ignored; a parked line can be Matched, Booked, or Ignored; a
+    Excluded; a parked line can be Matched, Booked, or Excluded; a
     matched line can be viewed in its transaction or Unmatched, which
     unlinks it, leaving the entry alive, and puts it back in review; an
-    ignored line can be Restored. Clicking a column header sorts the
+    excluded line can be Restored. Clicking a column header sorts the
     table by that column.
     """
 
@@ -459,9 +459,9 @@ class ImportReviewItem(SourceItem):
 
         Which actions apply follows the line's status: a tentative-match
         line can be Approved (confirming the entry the import found) or
-        moved off it by matching, booking, or ignoring; a parked line can
-        be matched, booked, or ignored; matched lines can be viewed in
-        their transaction or unmatched; ignored lines can be restored to
+        moved off it by matching, booking, or excluding; a parked line can
+        be matched, booked, or excluded; matched lines can be viewed in
+        their transaction or unmatched; excluded lines can be restored to
         review.
         """
         menu = QMenu()
@@ -484,12 +484,12 @@ class ImportReviewItem(SourceItem):
             )
             match_action = menu.addAction(match_title)
             book_action = menu.addAction("Book")
-            ignore_action = menu.addAction("Ignore")
+            exclude_action = menu.addAction("Exclude")
             match_action.triggered.connect(
                 lambda: self._match(imported.id)
             )
             book_action.triggered.connect(lambda: self._book(imported.id))
-            ignore_action.triggered.connect(lambda: self._ignore(imported.id))
+            exclude_action.triggered.connect(lambda: self._exclude(imported.id))
         elif imported.status is ImportStatus.MATCHED:
             view_action = menu.addAction("View transaction")
             view_action.triggered.connect(
@@ -499,7 +499,7 @@ class ImportReviewItem(SourceItem):
             unmatch_action.triggered.connect(
                 lambda: self._unmatch(imported.id)
             )
-        elif imported.status is ImportStatus.IGNORED:
+        elif imported.status is ImportStatus.EXCLUDED:
             restore_action = menu.addAction("Restore")
             restore_action.triggered.connect(
                 lambda: self._restore(imported.id)
@@ -597,12 +597,12 @@ class ImportReviewItem(SourceItem):
         self._reload_imports()
         self._notify_counts()
 
-    def _ignore(self, import_id: int) -> None:
+    def _exclude(self, import_id: int) -> None:
         """Mark a line as needing no counterpart entry."""
         try:
-            ignore_import(import_id)
+            exclude_import(import_id)
         except ValueError as exc:
-            QMessageBox.warning(self._table, "Ignore Transaction", str(exc))
+            QMessageBox.warning(self._table, "Exclude Transaction", str(exc))
             return
         self._reload_imports()
         self._notify_counts()
@@ -619,7 +619,7 @@ class ImportReviewItem(SourceItem):
         self._notify_counts()
 
     def _restore(self, import_id: int) -> None:
-        """Return an ignored line to awaiting review."""
+        """Return an excluded line to awaiting review."""
         try:
             restore_import(import_id)
         except ValueError as exc:

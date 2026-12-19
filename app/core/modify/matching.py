@@ -15,7 +15,7 @@ def unmatch_import(import_id: int) -> None:
 
     Unmatching only unlinks: both the record and the entry survive. The
     record returns to UNMATCHED, so the review UI can match it again,
-    book it again, or ignore it; re-importing the file skips the line,
+    book it again, or exclude it; re-importing the file skips the line,
     record and all. A match's backfill is reverted on the entry it wrote
     — status demoted past CLEARED, and the FITID/reference/name/memo
     filled only where the entry held none — leaving the user's own edits
@@ -181,10 +181,10 @@ def book_import(import_id: int) -> int:
         return txn.id
 
 
-def ignore_import(import_id: int) -> None:
-    """Mark an awaiting-review line as ignored; no counterpart entry.
+def exclude_import(import_id: int) -> None:
+    """Mark an awaiting-review line as excluded; no counterpart entry.
 
-    A tentative match is released first: ignoring decides the line needs
+    A tentative match is released first: excluding decides the line needs
     no counterpart, so the suggested entry is let go — it was never
     modified. Raises ValueError if the id is unknown or the record is
     not awaiting review — a matched line must be unmatched first.
@@ -203,13 +203,13 @@ def ignore_import(import_id: int) -> None:
                 f"Imported transaction {import_id!r} is not awaiting review"
             )
         record.entry = None
-        record.status = ImportStatus.IGNORED
+        record.status = ImportStatus.EXCLUDED
 
 
 def restore_import(import_id: int) -> None:
-    """Return an ignored line to awaiting review.
+    """Return an excluded line to awaiting review.
 
-    Raises ValueError if the id is unknown or the record is not ignored.
+    Raises ValueError if the id is unknown or the record is not excluded.
     """
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
@@ -217,9 +217,9 @@ def restore_import(import_id: int) -> None:
             raise ValueError(
                 f"Imported transaction {import_id!r} was not found"
             )
-        if record.status is not ImportStatus.IGNORED:
+        if record.status is not ImportStatus.EXCLUDED:
             raise ValueError(
-                f"Imported transaction {import_id!r} is not ignored"
+                f"Imported transaction {import_id!r} is not excluded"
             )
         record.status = ImportStatus.UNMATCHED
 
