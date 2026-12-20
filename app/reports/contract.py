@@ -6,8 +6,8 @@ report type identifier and the company profile — plus a report-specific body.
 Amounts are pre-formatted strings and every subtotal and total is computed in
 the application layer, so templates format and lay out without calculating.
 
-The trial balance, income statement, and balance sheet contracts are defined
-here; the general ledger contract joins as that report type is built.
+The trial balance, income statement, balance sheet, and general ledger
+contracts are defined here.
 """
 
 from __future__ import annotations
@@ -135,3 +135,46 @@ class BalanceSheetReport(TypedDict):
     liabilities: BalanceSheetLiabilities
     equity: BalanceSheetEquity
     totals: BalanceSheetTotals
+
+
+class GeneralLedgerEntry(TypedDict):
+    """One entry's line in the general ledger.
+
+    ``account`` is the account the entry was booked to, ``name`` and
+    ``memo`` are the entry's own description fields, and ``debit`` and
+    ``credit`` hold the amount in the ledger's debit-positive scale as a
+    formatted string, or None when the amount is not in that column.
+    """
+
+    account: str
+    name: str
+    memo: str
+    debit: str | None
+    credit: str | None
+
+
+class GeneralLedgerTransaction(TypedDict):
+    """One transaction's block in the general ledger."""
+
+    date: str  # ISO date
+    is_balanced: bool
+    entries: list[GeneralLedgerEntry]
+
+
+class GeneralLedgerTotals(TypedDict):
+    """The general ledger's precomputed debit and credit totals."""
+
+    debits: str
+    credits: str
+    balanced: bool
+
+
+class GeneralLedgerReport(TypedDict):
+    """The general ledger payload: every transaction in a date range."""
+
+    report: str  # "general_ledger"
+    company: Company
+    start: str  # ISO date
+    end: str  # ISO date
+    transactions: list[GeneralLedgerTransaction]
+    totals: GeneralLedgerTotals

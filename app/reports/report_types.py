@@ -14,9 +14,15 @@ from typing import Any, Final, Literal, overload
 
 from sqlalchemy.orm import Session
 
-from app.reports import balance_sheet, income_statement, trial_balance
+from app.reports import (
+    balance_sheet,
+    general_ledger,
+    income_statement,
+    trial_balance,
+)
 from app.reports.contract import (
     BalanceSheetReport,
+    GeneralLedgerReport,
     IncomeStatementReport,
     TrialBalanceReport,
 )
@@ -25,6 +31,7 @@ from app.reports.registry import registered_reports, report_class
 TRIAL_BALANCE: Final = trial_balance.TRIAL_BALANCE
 INCOME_STATEMENT: Final = income_statement.INCOME_STATEMENT
 BALANCE_SHEET: Final = balance_sheet.BALANCE_SHEET
+GENERAL_LEDGER: Final = general_ledger.GENERAL_LEDGER
 
 REPORT_TYPE_LABELS: dict[str, str] = {
     report.report_type: report.name for report in registered_reports()
@@ -84,6 +91,18 @@ def collect_report(
     end: date | None = None,
     exclude_unbalanced: bool = False,
 ) -> BalanceSheetReport: ...
+
+
+@overload
+def collect_report(
+    report_type: Literal["general_ledger"],
+    session: Session,
+    *,
+    as_of: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    exclude_unbalanced: bool = False,
+) -> GeneralLedgerReport: ...
 
 
 @overload
