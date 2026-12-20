@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from app.core.reports.profile import (
+from app.reports.profile import (
     CompanyProfile,
     get_company_profile,
     set_company_profile,

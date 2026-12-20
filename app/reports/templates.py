@@ -20,7 +20,7 @@ class BuiltInTemplate(NamedTuple):
 
 
 # The built-in templates for the report types whose data contracts are
-# defined in app.core.reports.contract and REPORTS_PLAN.md ("Report types").
+# defined in app.reports.contract and REPORTS_PLAN.md ("Report types").
 # The general ledger template joins this list as that report type is built.
 BUILT_IN_TEMPLATES: list[BuiltInTemplate] = [
     BuiltInTemplate(

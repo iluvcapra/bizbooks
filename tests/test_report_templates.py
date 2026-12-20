@@ -14,7 +14,7 @@ from app.core.modify.report_templates import (
     reset_report_template,
     update_report_template,
 )
-from app.core.reports.templates import BUILT_IN_TEMPLATES
+from app.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import ReportTemplate
 
 

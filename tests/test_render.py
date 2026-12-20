@@ -11,11 +11,11 @@ from PySide6.QtPdf import QPdfDocument
 from sqlalchemy import select
 
 from app.core.database import session_scope
-from app.core.reports.balance_sheet import collect_balance_sheet
-from app.core.reports.income_statement import collect_income_statement
-from app.core.reports.render import RenderError, render_report
-from app.core.reports.templates import BUILT_IN_TEMPLATES
-from app.core.reports.trial_balance import collect_trial_balance
+from app.reports.balance_sheet import collect_balance_sheet
+from app.reports.income_statement import collect_income_statement
+from app.reports.render import RenderError, render_report
+from app.reports.templates import BUILT_IN_TEMPLATES
+from app.reports.trial_balance import collect_trial_balance
 from app.core.schema import Account, Entry, Transaction
 
 PAYLOAD = {

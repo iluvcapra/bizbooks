@@ -12,14 +12,14 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.core.reports.balance_sheet import collect_balance_sheet
-from app.core.reports.contract import (
+from app.reports.balance_sheet import collect_balance_sheet
+from app.reports.contract import (
     BalanceSheetReport,
     IncomeStatementReport,
     TrialBalanceReport,
 )
-from app.core.reports.income_statement import collect_income_statement
-from app.core.reports.trial_balance import collect_trial_balance
+from app.reports.income_statement import collect_income_statement
+from app.reports.trial_balance import collect_trial_balance
 
 TRIAL_BALANCE = "trial_balance"
 INCOME_STATEMENT = "income_statement"

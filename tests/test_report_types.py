@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 
 from app.core.database import session_scope
-from app.core.reports.report_types import (
+from app.reports.report_types import (
     BALANCE_SHEET,
     INCOME_STATEMENT,
     TRIAL_BALANCE,

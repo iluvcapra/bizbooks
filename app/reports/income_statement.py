@@ -14,14 +14,14 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.reports.common import (
+from app.reports.common import (
     account_children,
     balances_between,
     collect_section,
     company_envelope,
     format_amount,
 )
-from app.core.reports.contract import (
+from app.reports.contract import (
     IncomeStatementReport,
     StatementSection,
 )

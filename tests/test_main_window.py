@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
-from app.core.reports.profile import (
+from app.reports.profile import (
     CompanyProfile,
     get_company_profile,
     set_company_profile,

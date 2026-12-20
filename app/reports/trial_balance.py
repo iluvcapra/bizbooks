@@ -14,13 +14,13 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.reports.common import (
+from app.reports.common import (
     account_children,
     as_of_balances,
     company_envelope,
     format_amount,
 )
-from app.core.reports.contract import (
+from app.reports.contract import (
     TrialBalanceLine,
     TrialBalanceReport,
     TrialBalanceTotals,

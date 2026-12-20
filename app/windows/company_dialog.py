@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.reports.profile import CompanyProfile
+from app.reports.profile import CompanyProfile
 
 # Minimum width of the form's fields, so they start out roomy rather
 # than hugging their (short) content.

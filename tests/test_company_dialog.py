@@ -6,7 +6,7 @@ from datetime import date
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton
 
-from app.core.reports.profile import CompanyProfile
+from app.reports.profile import CompanyProfile
 from app.windows.company_dialog import CompanyDialog, prompt_for_company_profile
 
 

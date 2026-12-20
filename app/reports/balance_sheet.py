@@ -16,7 +16,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.reports.common import (
+from app.reports.common import (
     account_children,
     as_of_balances,
     collect_section,
@@ -24,7 +24,7 @@ from app.core.reports.common import (
     format_amount,
     total_for_classes,
 )
-from app.core.reports.contract import (
+from app.reports.contract import (
     BalanceSheetAssets,
     BalanceSheetEquity,
     BalanceSheetLiabilities,
@@ -33,7 +33,7 @@ from app.core.reports.contract import (
     ReportLine,
     StatementSection,
 )
-from app.core.reports.profile import get_company_profile
+from app.reports.profile import get_company_profile
 from app.core.schema import Account
 from app.core.types import AccountClass
 

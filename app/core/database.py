@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.reports.templates import BUILT_IN_TEMPLATES
+from app.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import Account, Base, Entry, ReportTemplate, Transaction
 
 

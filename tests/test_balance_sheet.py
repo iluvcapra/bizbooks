@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.core.reports.balance_sheet import collect_balance_sheet
-from app.core.reports.profile import set_company_profile
+from app.reports.balance_sheet import collect_balance_sheet
+from app.reports.profile import set_company_profile
 from app.core.schema import Account, Entry, Transaction
 
 

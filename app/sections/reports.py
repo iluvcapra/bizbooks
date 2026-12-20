@@ -33,8 +33,8 @@ from app.core.modify.report_templates import (
     reset_report_template,
     update_report_template,
 )
-from app.core.reports.render import RenderError, render_report
-from app.core.reports.report_types import (
+from app.reports.render import RenderError, render_report
+from app.reports.report_types import (
     INCOME_STATEMENT,
     REPORT_TYPE_LABELS,
     collect_report,

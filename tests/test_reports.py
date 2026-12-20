@@ -18,8 +18,8 @@ from app.core.modify.report_templates import (
     create_report_template,
     update_report_template,
 )
-from app.core.reports.render import RenderError
-from app.core.reports.templates import BUILT_IN_TEMPLATES
+from app.reports.render import RenderError
+from app.reports.templates import BUILT_IN_TEMPLATES
 from app.sections.reports import ReportsItem
 from app.windows.report_template_dialog import ReportTemplateDialog
 
