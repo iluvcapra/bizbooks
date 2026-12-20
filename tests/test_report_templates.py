@@ -14,8 +14,8 @@ from app.core.modify.report_templates import (
     reset_report_template,
     update_report_template,
 )
-from app.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import ReportTemplate
+from app.reports.templates import BUILT_IN_TEMPLATES
 
 
 def test_built_in_templates_seeded_on_open(tmp_path):

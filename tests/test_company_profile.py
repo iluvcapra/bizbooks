@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import date
 
+from app.core.settings import set_setting
 from app.reports.profile import (
     CompanyProfile,
     get_company_profile,
     set_company_profile,
 )
-from app.core.settings import set_setting
 
 
 def test_get_company_profile_returns_none_when_unset(initialized_db):

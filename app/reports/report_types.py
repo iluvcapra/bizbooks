@@ -1,9 +1,9 @@
 """Report type identifiers, labels, and template-name inference.
 
 The reporting engine emits a different payload shape per report type.
-Templates are identified by name; built-in templates carry the default
-names, and user-created templates are matched by keywords in their name
-when no explicit type is chosen.
+Report types are registered in :mod:`app.reports.registry`; this module
+exposes their identifiers, labels, name-based inference, and collection
+dispatch. Importing the report modules here registers them.
 """
 
 from __future__ import annotations
@@ -12,29 +12,25 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from app.reports.balance_sheet import collect_balance_sheet
-from app.reports.contract import (
-    BalanceSheetReport,
-    IncomeStatementReport,
-    TrialBalanceReport,
+from app.reports.balance_sheet import BalanceSheet
+from app.reports.income_statement import IncomeStatement
+from app.reports.registry import (
+    ReportPayload,
+    registered_reports,
+    report_class,
 )
-from app.reports.income_statement import collect_income_statement
-from app.reports.trial_balance import collect_trial_balance
+from app.reports.trial_balance import TrialBalance
 
-TRIAL_BALANCE = "trial_balance"
-INCOME_STATEMENT = "income_statement"
-BALANCE_SHEET = "balance_sheet"
+TRIAL_BALANCE = TrialBalance.report_type
+INCOME_STATEMENT = IncomeStatement.report_type
+BALANCE_SHEET = BalanceSheet.report_type
 
 REPORT_TYPE_LABELS: dict[str, str] = {
-    TRIAL_BALANCE: "Trial Balance",
-    INCOME_STATEMENT: "Income Statement",
-    BALANCE_SHEET: "Balance Sheet",
+    report.report_type: report.name for report in registered_reports()
 }
 
 _BUILT_IN_NAMES: dict[str, str] = {
-    "Trial Balance": TRIAL_BALANCE,
-    "Income Statement": INCOME_STATEMENT,
-    "Balance Sheet": BALANCE_SHEET,
+    report.name: report.report_type for report in registered_reports()
 }
 
 
@@ -47,17 +43,9 @@ def report_type_for_template_name(name: str) -> str:
     if name in _BUILT_IN_NAMES:
         return _BUILT_IN_NAMES[name]
     lowered = name.lower()
-    if (
-        "income" in lowered
-        or "profit" in lowered
-        or "p&l" in lowered
-        or "p and l" in lowered
-    ):
-        return INCOME_STATEMENT
-    if "balance" in lowered:
-        return BALANCE_SHEET
-    if "trial" in lowered:
-        return TRIAL_BALANCE
+    for report in registered_reports():
+        if any(keyword in lowered for keyword in report.template_name_keywords):
+            return report.report_type
     return TRIAL_BALANCE
 
 
@@ -69,28 +57,16 @@ def collect_report(
     start: date | None = None,
     end: date | None = None,
     exclude_unbalanced: bool = False,
-) -> TrialBalanceReport | IncomeStatementReport | BalanceSheetReport:
+) -> ReportPayload:
     """Collect the payload for *report_type*.
 
-    Trial balance and balance sheet use *as_of*; the income statement uses
-    the inclusive *start*..*end* range.
+    The registered report class generates the payload. A report missing a
+    date it needs, or an unknown report type, raises ValueError.
     """
-    if report_type == TRIAL_BALANCE:
-        if as_of is None:
-            raise ValueError("The trial balance needs an as-of date")
-        return collect_trial_balance(
-            session, as_of, exclude_unbalanced=exclude_unbalanced
-        )
-    if report_type == INCOME_STATEMENT:
-        if start is None or end is None:
-            raise ValueError("The income statement needs a date range")
-        return collect_income_statement(
-            session, start, end, exclude_unbalanced=exclude_unbalanced
-        )
-    if report_type == BALANCE_SHEET:
-        if as_of is None:
-            raise ValueError("The balance sheet needs an as-of date")
-        return collect_balance_sheet(
-            session, as_of, exclude_unbalanced=exclude_unbalanced
-        )
-    raise ValueError(f"Unknown report type {report_type!r}")
+    return report_class(report_type).collect(
+        session,
+        as_of=as_of,
+        start=start,
+        end=end,
+        exclude_unbalanced=exclude_unbalanced,
+    )

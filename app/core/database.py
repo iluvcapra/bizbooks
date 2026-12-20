@@ -4,12 +4,26 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import Account, Base, Entry, ReportTemplate, Transaction
+
+if TYPE_CHECKING:
+    from app.reports.templates import BuiltInTemplate
+
+
+def _built_in_templates() -> list[BuiltInTemplate]:
+    """The built-in report templates, imported lazily to avoid a cycle.
+
+    Loading the templates imports the report classes, which read the
+    company profile through app.core.settings, which imports this module.
+    """
+    from app.reports.templates import BUILT_IN_TEMPLATES
+
+    return BUILT_IN_TEMPLATES
 
 
 def has_accounts(session: Session) -> bool:
@@ -65,7 +79,7 @@ def has_report_templates(session: Session) -> bool:
 
 def seed_report_templates(session: Session) -> None:
     """Persist the app's built-in report templates into the document."""
-    for template in BUILT_IN_TEMPLATES:
+    for template in _built_in_templates():
         session.add(
             ReportTemplate(
                 name=template.name, source=template.source, built_in=True
@@ -80,7 +94,7 @@ def ensure_report_templates(session: Session) -> None:
     template on open; existing templates keep their edits.
     """
     existing_names = set(session.scalars(select(ReportTemplate.name)))
-    for template in BUILT_IN_TEMPLATES:
+    for template in _built_in_templates():
         if template.name not in existing_names:
             session.add(
                 ReportTemplate(

@@ -12,15 +12,15 @@ from sqlalchemy import select
 
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
+from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.core.schema import Account, Entry, Settings, Transaction
+from app.core.settings import get_setting
+from app.ingest.qfx import import_qfx
 from app.reports.profile import (
     CompanyProfile,
     get_company_profile,
     set_company_profile,
 )
-from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.core.schema import Account, Entry, Settings, Transaction
-from app.core.settings import get_setting
-from app.ingest.qfx import import_qfx
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem

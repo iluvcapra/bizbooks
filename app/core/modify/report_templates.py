@@ -7,8 +7,8 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app.core.database import session_scope
-from app.reports.templates import BUILT_IN_TEMPLATES
 from app.core.schema import ReportTemplate
+from app.reports.templates import BUILT_IN_TEMPLATES
 
 
 class ReportTemplateData(NamedTuple):

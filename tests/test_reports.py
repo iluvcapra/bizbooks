@@ -203,7 +203,8 @@ def test_reset_template_restores_factory_source(
 
     row = fetch_report_template(template_id)
     assert row is not None
-    assert row.source == BUILT_IN_TEMPLATES[0].source
+    factory = next(t for t in BUILT_IN_TEMPLATES if t.name == "Trial Balance")
+    assert row.source == factory.source
 
 
 def test_delete_template_removes_user_template(

@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.reports.balance_sheet import collect_balance_sheet
-from app.reports.profile import set_company_profile
 from app.core.schema import Account, Entry, Transaction
+from app.reports.balance_sheet import BalanceSheet
+from app.reports.profile import set_company_profile
 
 
 def _book(
@@ -62,7 +62,7 @@ def test_balance_sheet_groups_and_balances(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_balance_sheet(session, date(2026, 3, 31))
+        data = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
 
     assert data["report"] == "balance_sheet"
     assert data["as_of"] == "2026-03-31"
@@ -119,7 +119,7 @@ def test_balance_sheet_contra_accounts(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_balance_sheet(session, date(2026, 3, 31))
+        data = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
 
     fixed_assets = _lines(data["assets"]["non_current"])
     assert fixed_assets["Equipment"]["amount"] == "1,000.00"
@@ -146,7 +146,7 @@ def test_balance_sheet_fiscal_year_end_split(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_balance_sheet(session, date(2026, 3, 31))
+        data = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
 
     equity = _lines(data["equity"])
     assert equity["Retained Earnings"]["amount"] == "100.00"
@@ -164,7 +164,7 @@ def test_balance_sheet_no_profile_puts_income_in_net_income(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_balance_sheet(session, date(2026, 3, 31))
+        data = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
 
     equity = _lines(data["equity"])
     assert equity["Retained Earnings"]["amount"] == "0.00"
@@ -177,9 +177,9 @@ def test_balance_sheet_unbalanced_transactions(initialized_db):
         _book(session, [("Cash", Decimal("100.00"))], date(2026, 1, 15))
 
     with session_scope() as session:
-        included = collect_balance_sheet(session, date(2026, 3, 31))
-        excluded = collect_balance_sheet(
-            session, date(2026, 3, 31), exclude_unbalanced=True
+        included = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
+        excluded = BalanceSheet.collect(
+            session, as_of=date(2026, 3, 31), exclude_unbalanced=True
         )
 
     assert included["totals"]["balanced"] is False
@@ -190,7 +190,7 @@ def test_balance_sheet_company_envelope(initialized_db):
     set_company_profile("Acme Co", date(2025, 12, 31))
 
     with session_scope() as session:
-        data = collect_balance_sheet(session, date(2026, 3, 31))
+        data = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
 
     assert data["company"] == {
         "name": "Acme Co",

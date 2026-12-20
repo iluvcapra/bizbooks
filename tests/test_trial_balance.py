@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.reports.profile import set_company_profile
-from app.reports.trial_balance import collect_trial_balance
 from app.core.schema import Account, Entry, Transaction
+from app.reports.profile import set_company_profile
+from app.reports.trial_balance import TrialBalance
 
 
 def _book(
@@ -42,7 +42,7 @@ def test_trial_balance_split_and_totals(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     lines = _lines(data)
     assert lines["Cash"]["debit"] == "500.00"
@@ -69,7 +69,7 @@ def test_trial_balance_as_of_date(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     lines = _lines(data)
     assert lines["Cash"]["debit"] == "500.00"
@@ -79,7 +79,7 @@ def test_trial_balance_as_of_date(initialized_db):
 def test_trial_balance_zero_balance(initialized_db):
     """Accounts with no entries leave both columns empty."""
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     lines = _lines(data)
     assert lines["Equipment"]["debit"] is None
@@ -95,7 +95,7 @@ def test_trial_balance_negative_balance(initialized_db):
         _book(session, [("Cash", Decimal("-500.00"))], date(2026, 1, 15))
 
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     lines = _lines(data)
     assert lines["Cash"]["credit"] == "500.00"
@@ -105,7 +105,7 @@ def test_trial_balance_negative_balance(initialized_db):
 def test_trial_balance_depth_and_order(initialized_db):
     """Lines are depth-first with siblings sorted by name."""
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     names = [(line["name"], line["depth"]) for line in data["lines"]]
     assert names[0] == ("Current Assets", 0)
@@ -120,7 +120,7 @@ def test_trial_balance_company_envelope(initialized_db):
     set_company_profile("Acme Co", date(2025, 12, 31))
 
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     assert data["company"] == {
         "name": "Acme Co",
@@ -131,7 +131,7 @@ def test_trial_balance_company_envelope(initialized_db):
 def test_trial_balance_company_fallback(initialized_db):
     """A document with no stored profile falls back to an empty name."""
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     assert data["company"]["name"] == ""
 
@@ -147,9 +147,9 @@ def test_trial_balance_exclude_unbalanced(initialized_db):
         _book(session, [("Cash", Decimal("100.00"))], date(2026, 2, 15))
 
     with session_scope() as session:
-        included = collect_trial_balance(session, date(2026, 3, 31))
-        excluded = collect_trial_balance(
-            session, date(2026, 3, 31), exclude_unbalanced=True
+        included = TrialBalance.collect(session, as_of=date(2026, 3, 31))
+        excluded = TrialBalance.collect(
+            session, as_of=date(2026, 3, 31), exclude_unbalanced=True
         )
 
     assert _lines(included)["Cash"]["debit"] == "600.00"

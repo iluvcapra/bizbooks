@@ -33,9 +33,9 @@ from app.core.modify.report_templates import (
     reset_report_template,
     update_report_template,
 )
+from app.reports.registry import report_class
 from app.reports.render import RenderError, render_report
 from app.reports.report_types import (
-    INCOME_STATEMENT,
     REPORT_TYPE_LABELS,
     collect_report,
     report_type_for_template_name,
@@ -256,10 +256,12 @@ class ReportsItem(SourceItem):
         """Show the as-of date or the date range for the chosen report type."""
         if self._report_combo is None:
             return
-        is_income = self._report_combo.currentData() == INCOME_STATEMENT
+        uses_date_range = report_class(
+            self._report_combo.currentData()
+        ).uses_date_range
         for widget in (self._as_of_label, self._as_of_edit):
             if widget is not None:
-                widget.setVisible(not is_income)
+                widget.setVisible(not uses_date_range)
         for widget in (
             self._start_label,
             self._start_edit,
@@ -267,7 +269,7 @@ class ReportsItem(SourceItem):
             self._end_edit,
         ):
             if widget is not None:
-                widget.setVisible(is_income)
+                widget.setVisible(uses_date_range)
 
     def _update_actions_enabled(self) -> None:
         """Enable template actions only when a template is selected.
@@ -392,7 +394,7 @@ class ReportsItem(SourceItem):
             if self._exclude_unbalanced_check is not None
             else False
         )
-        if report_type == INCOME_STATEMENT and start > end:
+        if report_class(report_type).uses_date_range and start > end:
             QMessageBox.warning(
                 self._list,
                 "Generate Report",

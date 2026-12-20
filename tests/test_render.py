@@ -11,12 +11,12 @@ from PySide6.QtPdf import QPdfDocument
 from sqlalchemy import select
 
 from app.core.database import session_scope
-from app.reports.balance_sheet import collect_balance_sheet
-from app.reports.income_statement import collect_income_statement
+from app.core.schema import Account, Entry, Transaction
+from app.reports.balance_sheet import BalanceSheet
+from app.reports.income_statement import IncomeStatement
 from app.reports.render import RenderError, render_report
 from app.reports.templates import BUILT_IN_TEMPLATES
-from app.reports.trial_balance import collect_trial_balance
-from app.core.schema import Account, Entry, Transaction
+from app.reports.trial_balance import TrialBalance
 
 PAYLOAD = {
     "report": "trial_balance",
@@ -130,7 +130,7 @@ def test_built_in_trial_balance_template_renders(initialized_db, qtbot):
         )
 
     with session_scope() as session:
-        data = collect_trial_balance(session, date(2026, 3, 31))
+        data = TrialBalance.collect(session, as_of=date(2026, 3, 31))
 
     pdf = render_report(_template("Trial Balance"), data)
     assert pdf.startswith(b"%PDF-")
@@ -153,8 +153,8 @@ def test_built_in_income_statement_template_renders(initialized_db, qtbot):
         )
 
     with session_scope() as session:
-        data = collect_income_statement(
-            session, date(2026, 1, 1), date(2026, 3, 31)
+        data = IncomeStatement.collect(
+            session, start=date(2026, 1, 1), end=date(2026, 3, 31)
         )
 
     pdf = render_report(_template("Income Statement"), data)
@@ -177,7 +177,7 @@ def test_built_in_balance_sheet_template_renders(initialized_db, qtbot):
         )
 
     with session_scope() as session:
-        data = collect_balance_sheet(session, date(2026, 3, 31))
+        data = BalanceSheet.collect(session, as_of=date(2026, 3, 31))
 
     pdf = render_report(_template("Balance Sheet"), data)
     assert pdf.startswith(b"%PDF-")

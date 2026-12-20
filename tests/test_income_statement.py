@@ -13,10 +13,10 @@ from app.core.modify.accounts import (
     AccountData,
     create_account,
 )
-from app.reports.income_statement import collect_income_statement
-from app.reports.profile import set_company_profile
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountClass, AccountSide
+from app.reports.income_statement import IncomeStatement
+from app.reports.profile import set_company_profile
 
 
 def _book(
@@ -78,8 +78,8 @@ def test_income_statement_sections_and_net_income(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_income_statement(
-            session, date(2026, 1, 1), date(2026, 3, 31)
+        data = IncomeStatement.collect(
+            session, start=date(2026, 1, 1), end=date(2026, 3, 31)
         )
 
     assert data["report"] == "income_statement"
@@ -117,8 +117,8 @@ def test_income_statement_date_range(initialized_db):
         )
 
     with session_scope() as session:
-        data = collect_income_statement(
-            session, date(2026, 1, 1), date(2026, 3, 31)
+        data = IncomeStatement.collect(
+            session, start=date(2026, 1, 1), end=date(2026, 3, 31)
         )
 
     operating = _lines(data["operating"])
@@ -137,13 +137,13 @@ def test_income_statement_exclude_unbalanced(initialized_db):
         _book(session, [("Sales Revenue", Decimal("50.00"))], date(2026, 2, 15))
 
     with session_scope() as session:
-        included = collect_income_statement(
-            session, date(2026, 1, 1), date(2026, 3, 31)
+        included = IncomeStatement.collect(
+            session, start=date(2026, 1, 1), end=date(2026, 3, 31)
         )
-        excluded = collect_income_statement(
+        excluded = IncomeStatement.collect(
             session,
-            date(2026, 1, 1),
-            date(2026, 3, 31),
+            start=date(2026, 1, 1),
+            end=date(2026, 3, 31),
             exclude_unbalanced=True,
         )
 
@@ -154,8 +154,8 @@ def test_income_statement_exclude_unbalanced(initialized_db):
 def test_income_statement_depth_and_order(initialized_db):
     """Roots are sorted by name and children follow at depth 1."""
     with session_scope() as session:
-        data = collect_income_statement(
-            session, date(2026, 1, 1), date(2026, 3, 31)
+        data = IncomeStatement.collect(
+            session, start=date(2026, 1, 1), end=date(2026, 3, 31)
         )
 
     names = [
@@ -171,8 +171,8 @@ def test_income_statement_company_envelope(initialized_db):
     set_company_profile("Acme Co", date(2025, 12, 31))
 
     with session_scope() as session:
-        data = collect_income_statement(
-            session, date(2026, 1, 1), date(2026, 3, 31)
+        data = IncomeStatement.collect(
+            session, start=date(2026, 1, 1), end=date(2026, 3, 31)
         )
 
     assert data["company"] == {

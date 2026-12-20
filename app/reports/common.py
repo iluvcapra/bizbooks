@@ -15,10 +15,10 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.reports.contract import Company, ReportLine
-from app.reports.profile import CompanyProfile, get_company_profile
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import AccountClass, AccountSide, Cents
+from app.reports.contract import Company, ReportLine
+from app.reports.profile import CompanyProfile, get_company_profile
 
 
 def format_amount(amount: Decimal) -> str:
