@@ -9,6 +9,8 @@ factory source; user-created templates can be renamed, edited, or deleted.
 from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication, QDate, Qt
+from PySide6.QtGui import QPageLayout
+from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -28,7 +30,6 @@ from PySide6.QtWidgets import (
 from app.core.database import session_scope
 from app.core.fetch import fetch_report_template, fetch_report_templates
 from app.core.modify.report_templates import (
-    create_report_template,
     delete_report_template,
     reset_report_template,
     update_report_template,
@@ -41,22 +42,43 @@ from app.reports.report_types import (
     report_type_for_template_name,
 )
 from app.util import qdate_to_date
-from app.views.report_preview import ReportPreview
+from app.views.report_preview import ReportPreview, _paint_pdf, pdf_page_size
 from app.views.source_item import SourceItem
 from app.windows.report_template_dialog import ReportTemplateDialog
+
+
+def print_pdf(parent: QWidget | None, pdf: bytes) -> bool:
+    """Send *pdf* to the OS print dialog and print it.
+
+    Returns True when the document was sent to the printer and False when
+    the user cancelled the print dialog.
+    """
+    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+    page_size = pdf_page_size(pdf)
+    if page_size is not None:
+        orientation = (
+            QPageLayout.Orientation.Landscape
+            if page_size.width() > page_size.height()
+            else QPageLayout.Orientation.Portrait
+        )
+        printer.setPageOrientation(orientation)
+    dialog = QPrintDialog(printer, parent)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return False
+    return _paint_pdf(printer, pdf)
 
 
 class ReportsItem(SourceItem):
     """The Reports view.
 
-    Lists the document's report templates. New Template opens the editor
-    for a new template, Edit opens it on the selected template, Reset
-    restores a built-in template's factory source, and Delete removes a
-    user-created template. Generate compiles the selected template with
-    the chosen report's data — an as-of date for the trial balance and
-    balance sheet, or a date range for the income statement — optionally
-    leaving out unbalanced transactions, and shows the resulting PDF in
-    the preview.
+    Lists the document's report templates. Edit opens the editor on the
+    selected template, Reset restores a built-in template's factory
+    source, and Delete removes a user-created template. Generate compiles
+    the selected template with the chosen report's data — an as-of date
+    for the trial balance and balance sheet, or a date range for the
+    income statement — optionally leaving out unbalanced transactions,
+    and shows the resulting PDF in the preview. Print sends the generated
+    PDF to the OS print dialog.
     """
 
     def __init__(self) -> None:
@@ -77,6 +99,7 @@ class ReportsItem(SourceItem):
         self._reset_button: QPushButton | None = None
         self._delete_button: QPushButton | None = None
         self._generate_button: QPushButton | None = None
+        self._print_button: QPushButton | None = None
         # Ids of the built-in templates currently listed.
         self._built_in_ids: set[int] = set()
         # The most recently generated PDF, kept for callers and tests.
@@ -102,7 +125,6 @@ class ReportsItem(SourceItem):
         self._list = template_list
         layout.addWidget(template_list, 1)
 
-        new_button = QPushButton("New Template...")
         edit_button = QPushButton("Edit...")
         reset_button = QPushButton("Reset")
         delete_button = QPushButton("Delete...")
@@ -110,7 +132,6 @@ class ReportsItem(SourceItem):
         self._reset_button = reset_button
         self._delete_button = delete_button
         button_row = QHBoxLayout()
-        button_row.addWidget(new_button)
         button_row.addStretch()
         button_row.addWidget(edit_button)
         button_row.addWidget(reset_button)
@@ -169,11 +190,19 @@ class ReportsItem(SourceItem):
         self._preview = preview
         layout.addWidget(preview, 2)
 
-        new_button.clicked.connect(self._new_template)
+        print_button = QPushButton("Print...")
+        print_button.setEnabled(False)
+        self._print_button = print_button
+        print_row = QHBoxLayout()
+        print_row.addStretch()
+        print_row.addWidget(print_button)
+        layout.addLayout(print_row)
+
         edit_button.clicked.connect(self._edit_selected)
         reset_button.clicked.connect(self._reset_selected)
         delete_button.clicked.connect(self._delete_selected)
         generate_button.clicked.connect(self._generate_selected)
+        print_button.clicked.connect(self._print_report)
         report_combo.currentIndexChanged.connect(
             lambda _index: self._update_date_controls()
         )
@@ -288,18 +317,8 @@ class ReportsItem(SourceItem):
             self._delete_button.setEnabled(has_selection and not is_built_in)
         if self._generate_button is not None:
             self._generate_button.setEnabled(has_selection)
-
-    def _new_template(self) -> None:
-        """Open the editor for a new template; saving adds it to the list."""
-        dialog = ReportTemplateDialog(self._list)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        try:
-            template_id = create_report_template(dialog.template_data())
-        except ValueError as exc:
-            QMessageBox.warning(self._list, "New Report Template", str(exc))
-            return
-        self._reload_templates(select_id=template_id)
+        if self._print_button is not None:
+            self._print_button.setEnabled(self._last_pdf is not None)
 
     def _edit_selected(self) -> None:
         template_id = self._selected_template_id()
@@ -422,3 +441,11 @@ class ReportsItem(SourceItem):
         self._last_pdf = pdf
         if self._preview is not None:
             self._preview.set_pdf(pdf)
+        if self._print_button is not None:
+            self._print_button.setEnabled(True)
+
+    def _print_report(self) -> None:
+        """Send the generated PDF to the OS print dialog."""
+        if self._last_pdf is None:
+            return
+        print_pdf(self._list, self._last_pdf)

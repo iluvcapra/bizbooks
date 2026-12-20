@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.fetch import fetch_report_template, fetch_report_templates
+from app.core.fetch import fetch_report_template
 from app.core.modify.report_templates import (
     ReportTemplateData,
     create_report_template,
@@ -20,7 +20,7 @@ from app.core.modify.report_templates import (
 )
 from app.reports.render import RenderError
 from app.reports.templates import BUILT_IN_TEMPLATES
-from app.sections.reports import ReportsItem
+from app.sections.reports import ReportsItem, print_pdf
 from app.windows.report_template_dialog import ReportTemplateDialog
 
 
@@ -95,56 +95,6 @@ def test_report_type_inferred_for_user_template(qtbot, initialized_db):
     _select(template_list, "My P&L")
     assert reports._report_combo is not None
     assert reports._report_combo.currentData() == "income_statement"
-
-
-def test_new_template_button_creates_template(
-    qtbot, initialized_db, monkeypatch
-):
-    class _FakeDialog:
-        def __init__(self, parent=None, template_id=None):
-            pass
-
-        def exec(self):
-            return QDialog.DialogCode.Accepted
-
-        def template_data(self):
-            return ReportTemplateData(name="My Report", source="Hello")
-
-    monkeypatch.setattr(
-        "app.sections.reports.ReportTemplateDialog", _FakeDialog
-    )
-
-    reports = ReportsItem()
-    detail, template_list = _detail(reports)
-    _button(detail, "New Template...").click()
-
-    assert "My Report" in _names(template_list)
-    assert any(row.name == "My Report" for row in fetch_report_templates())
-
-
-def test_new_template_cancel_creates_nothing(
-    qtbot, initialized_db, monkeypatch
-):
-    class _FakeDialog:
-        def __init__(self, parent=None, template_id=None):
-            pass
-
-        def exec(self):
-            return QDialog.DialogCode.Rejected
-
-        def template_data(self):
-            raise AssertionError("template_data must not be read on cancel")
-
-    monkeypatch.setattr(
-        "app.sections.reports.ReportTemplateDialog", _FakeDialog
-    )
-
-    reports = ReportsItem()
-    detail, template_list = _detail(reports)
-    before = _names(template_list)
-    _button(detail, "New Template...").click()
-
-    assert _names(template_list) == before
 
 
 def test_edit_template_updates_source(qtbot, initialized_db, monkeypatch):
@@ -294,6 +244,104 @@ def test_generate_income_statement_rejects_inverted_range(
 
     assert shown
     assert reports._last_pdf is None
+
+
+def test_print_button_disabled_until_report_generated(qtbot, initialized_db):
+    reports = ReportsItem()
+    detail, template_list = _detail(reports)
+    print_button = _button(detail, "Print...")
+    assert not print_button.isEnabled()
+
+    _select(template_list, "Trial Balance")
+    _button(detail, "Generate...").click()
+
+    assert print_button.isEnabled()
+
+
+def test_print_button_sends_generated_pdf(
+    qtbot, initialized_db, monkeypatch
+):
+    printed: list[bytes] = []
+
+    def fake_print(parent, pdf):
+        printed.append(pdf)
+        return True
+
+    monkeypatch.setattr("app.sections.reports.print_pdf", fake_print)
+
+    reports = ReportsItem()
+    detail, template_list = _detail(reports)
+    _select(template_list, "Trial Balance")
+    _button(detail, "Generate...").click()
+    _button(detail, "Print...").click()
+
+    assert printed == [reports._last_pdf]
+
+
+def test_print_without_generated_pdf_does_nothing(
+    qtbot, initialized_db, monkeypatch
+):
+    printed: list = []
+
+    def fake_print(parent, pdf):
+        printed.append(pdf)
+        return True
+
+    monkeypatch.setattr("app.sections.reports.print_pdf", fake_print)
+
+    reports = ReportsItem()
+    _detail(reports)
+    reports._print_report()
+
+    assert printed == []
+
+
+def test_print_pdf_sets_landscape_orientation(qtbot, monkeypatch):
+    from PySide6.QtGui import QPageLayout
+    from PySide6.QtPrintSupport import QPrinter
+
+    from app.reports.render import render_report
+
+    orientations: list = []
+
+    class _FakePrinter:
+        PrinterMode = QPrinter.PrinterMode
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def setPageOrientation(self, orientation):
+            orientations.append(orientation)
+
+    class _FakeDialog:
+        def __init__(self, printer, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.reports.QPrinter", _FakePrinter)
+    monkeypatch.setattr("app.sections.reports.QPrintDialog", _FakeDialog)
+
+    pdf = render_report("#set page(width: 297mm, height: 210mm)\nHello", {})
+    assert print_pdf(None, pdf) is False
+    assert orientations == [QPageLayout.Orientation.Landscape]
+
+
+def test_paint_pdf_writes_pages_to_printer(qtbot, tmp_path):
+    from PySide6.QtPrintSupport import QPrinter
+
+    from app.reports.render import render_report
+    from app.views.report_preview import _paint_pdf
+
+    pdf = render_report("#set page(margin: 2cm)\nHello world", {})
+    output = tmp_path / "printed.pdf"
+    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    printer.setOutputFileName(str(output))
+
+    assert _paint_pdf(printer, pdf) is True
+    assert output.read_bytes().startswith(b"%PDF-")
 
 
 def test_generate_report_shows_compile_error(

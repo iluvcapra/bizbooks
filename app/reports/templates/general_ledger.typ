@@ -17,7 +17,7 @@
 // computed by the app before it reaches this template - templates lay out,
 // they do not calculate.
 
-#set page(margin: 2.5cm)
+#set page(margin: 2.5cm, flipped: true)
 #set text(size: 11pt)
 
 #align(center)[
