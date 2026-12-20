@@ -143,7 +143,7 @@ class Cents(TypeDecorator):
         return Decimal(value).scaleb(-2)
 
 
-class Gzip(TypeDecorator):
+class GzipStorage(TypeDecorator):
     """Stores binary content gzipped in the database.
 
     Application code sees and sets plain bytes; the database stores the

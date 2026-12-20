@@ -34,7 +34,7 @@ from app.core.types import (
     Amount,
     Cents,
     ContactKind,
-    Gzip,
+    GzipStorage,
     ImportStatus,
     Json,
 )
@@ -364,7 +364,7 @@ class Attachment(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(255))
-    content: Mapped[bytes] = mapped_column(Gzip())
+    content: Mapped[bytes] = mapped_column(GzipStorage())
     mime_type: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC)
