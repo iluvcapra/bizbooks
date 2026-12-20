@@ -389,6 +389,39 @@ def test_legacy_fitid_entry_blocks_rebooking(tmp_path):
     assert len(_records(db)) == 19
 
 
+def test_credit_side_account_flips_signs_for_matching_and_booking(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        [Account(name="Credit Card", side=AccountSide.CREDIT)],
+    )
+    card_id = _account_id(db, "Credit Card")
+    # The first line's TRNAMT is +3850.00; on a credit-side account that
+    # is a payment — a negative Amount, which the manual entry mirrors.
+    manual_id = _add_entry(
+        db, card_id, FIRST_LINE_DATE, -FIRST_LINE_AMOUNT, name="Payment"
+    )
+    import_qfx(BANK_QFX, Account(id=card_id), db)
+
+    record = next(
+        record for record in _records(db) if record.fitid == FIRST_LINE_FITID
+    )
+    assert record.amount == -FIRST_LINE_AMOUNT
+    assert record.status is ImportStatus.TENTATIVE_MATCH
+    assert record.entry_id == manual_id
+
+    # A card charge — negative TRNAMT in the file — normalizes to a
+    # positive Amount and books as a credit increasing what the card owes.
+    charge = next(
+        record for record in _records(db) if record.fitid == "1uwatnrqmon40"
+    )
+    assert charge.amount == Decimal("128.50")
+    book_import(charge.id)
+    with db.session_scope() as session:
+        live = session.get(ImportedTransaction, charge.id)
+        assert live.entry is not None
+        assert live.entry.amount == Decimal("128.50")
+
+
 def test_qfx_line_without_fitid_is_tracked_by_hash(tmp_path):
     path = tmp_path / "bare.qfx"
     path.write_text(

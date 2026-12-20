@@ -17,6 +17,7 @@ from app.core.types import Amount
 from app.i18n import format_placeholders
 from app.ingest.matching import (
     StatementLine,
+    line_amount,
     resolve_line,
     source_key,
 )
@@ -24,7 +25,12 @@ from app.ingest.result import ImportResult
 
 
 class QfxTransaction(NamedTuple):
-    """One transaction parsed from a QFX file."""
+    """One transaction parsed from a QFX file.
+
+    ``amount`` is the raw TRNAMT as the file carries it, signed from the
+    customer's perspective (negative for money out, such as a credit-card
+    purchase); import_qfx converts it to the account's Amount convention.
+    """
 
     date: date
     amount: Amount
@@ -112,6 +118,9 @@ def parse_qfx(path: str | Path) -> list[QfxTransaction]:
     Every STMTTRN record is parsed regardless of which message set it
     appears in. Transactions missing a posted date or amount are skipped.
     A CHECKNUM, when present, is captured as the transaction's reference.
+    Amounts come back as the file's raw TRNAMT values, signed from the
+    customer's perspective; import_qfx converts them to the account's
+    Amount convention.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     soup = _parse_ofx(text)
@@ -145,10 +154,12 @@ def import_qfx(
     is already recorded for the account, or carried by one of its entries
     (from an import made before the record table existed), is skipped, so
     re-importing a statement does not duplicate it; lines without a FITID
-    are tracked by the hash of their fields instead. The account must
-    already be persisted in *db* and must not be locked; everything is
-    added in a single session. Returns an ImportResult counting what was
-    imported and skipped.
+    are tracked by the hash of their fields instead. Each line's amount is
+    converted from the file's customer-perspective sign to the account's
+    Amount convention (see line_amount), so credit-side accounts book
+    charges as credits. The account must already be persisted in *db* and
+    must not be locked; everything is added in a single session. Returns
+    an ImportResult counting what was imported and skipped.
     """
     transactions = parse_qfx(path)
     with db.session_scope() as session:
@@ -196,7 +207,7 @@ def import_qfx(
         for txn in transactions:
             line = StatementLine(
                 date=txn.date,
-                amount=txn.amount,
+                amount=line_amount(txn.amount, target),
                 name=txn.name,
                 memo=txn.memo,
                 reference=txn.reference,

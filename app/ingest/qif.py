@@ -15,6 +15,7 @@ from app.core.types import Amount
 from app.i18n import format_placeholders
 from app.ingest.matching import (
     StatementLine,
+    line_amount,
     resolve_line,
     source_key,
 )
@@ -22,7 +23,12 @@ from app.ingest.result import ImportResult
 
 
 class QifTransaction(NamedTuple):
-    """One transaction parsed from a QIF file."""
+    """One transaction parsed from a QIF file.
+
+    ``amount`` is the raw T field as the file carries it, signed from the
+    customer's perspective (negative for money out, such as a credit-card
+    purchase); import_qif converts it to the account's Amount convention.
+    """
 
     date: date
     amount: Amount
@@ -62,6 +68,9 @@ def parse_qif(path: str | Path) -> list[QifTransaction]:
     also drops section headers such as "!Type:Bank". Every transaction
     record is parsed regardless of its section type. An N field (check
     number), when present, is captured as the transaction's reference.
+    Amounts come back as the file's raw T values, signed from the
+    customer's perspective; import_qif converts them to the account's
+    Amount convention.
     """
     text = Path(path).read_text(encoding="utf-8", errors="replace")
     transactions: list[QifTransaction] = []
@@ -97,10 +106,12 @@ def import_qif(
     reference, and name; a line whose key is already recorded for the
     account — or matching one of its entries (from an import or manual
     entry made before the record table existed) — is skipped, so
-    re-importing a statement does not duplicate it. The account must
-    already be persisted in *db* and must not be locked; everything is
-    added in a single session. Returns an ImportResult counting what was
-    imported and skipped.
+    re-importing a statement does not duplicate it. Each line's amount is
+    converted from the file's customer-perspective sign to the account's
+    Amount convention (see line_amount), so credit-side accounts book
+    charges as credits. The account must already be persisted in *db* and
+    must not be locked; everything is added in a single session. Returns
+    an ImportResult counting what was imported and skipped.
     """
     transactions = parse_qif(path)
     with db.session_scope() as session:
@@ -148,7 +159,7 @@ def import_qif(
         for txn in transactions:
             line = StatementLine(
                 date=txn.date,
-                amount=txn.amount,
+                amount=line_amount(txn.amount, target),
                 name=txn.name,
                 memo=txn.memo,
                 reference=txn.reference,

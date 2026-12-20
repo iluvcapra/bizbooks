@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
-from app.core.types import Amount, ImportStatus
+from app.core.types import AccountSide, Amount, ImportStatus
 
 # What resolve_line decided about one line: a record was written
 # awaiting review ("imported"), or the line was already recorded
@@ -36,7 +36,12 @@ DATE_MATCH_WINDOW = timedelta(days=3)
 
 
 class StatementLine(NamedTuple):
-    """One statement line as the file carried it, ready to resolve."""
+    """One statement line as the file carried it, ready to resolve.
+
+    ``amount`` is already expressed as an Amount — signed relative to the
+    account's natural balance (see line_amount) — so matching and booking
+    compare it directly against entries.
+    """
 
     date: date
     amount: Amount
@@ -45,6 +50,20 @@ class StatementLine(NamedTuple):
     reference: str | None
     # A QFX line carries the bank's FITID; a QIF line has none.
     fitid: str | None
+
+
+def line_amount(amount: Amount, account: Account) -> Amount:
+    """Convert a statement amount to the account's Amount convention.
+
+    Statement files sign a line from the customer's perspective — money
+    leaving the account is negative and money entering it positive (an
+    OFX credit-card purchase is negative, a payment positive; QIF follows
+    the same convention). An Amount is signed relative to the account's
+    natural balance, which coincides on a debit-side account and is
+    inverted on a credit-side one. Flip the sign for credit-side accounts
+    so matching and booking compare like with like.
+    """
+    return amount if account.side == AccountSide.DEBIT else -amount
 
 
 def source_key(

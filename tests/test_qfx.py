@@ -264,3 +264,24 @@ def test_import_qfx_rejects_locked_account(tmp_path):
     with db.session_scope() as session:
         cash = session.scalars(select(Account)).one()
         assert cash.entries == []
+
+
+def test_import_qfx_flips_signs_for_credit_side_accounts(tmp_path):
+    db = Database.create(
+        tmp_path / "test.books",
+        [Account(name="Credit Card", side=AccountSide.CREDIT)],
+    )
+    with db.session_scope() as session:
+        card = session.scalars(select(Account)).one()
+
+    import_qfx(CARD_QFX, card, db)
+
+    with db.session_scope() as session:
+        records = session.scalars(select(ImportedTransaction)).all()
+        by_name = {r.name: r for r in records}
+        # TRNAMT is signed from the customer's perspective: a card
+        # purchase is negative in the file but a credit (positive Amount,
+        # increasing the card's natural balance) here.
+        assert by_name["Electric Company"].amount == Decimal("128.50")
+        # A payment is positive in the file, and a debit here.
+        assert by_name["Direct Deposit - Payroll"].amount == Decimal("-3850.00")

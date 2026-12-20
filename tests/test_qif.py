@@ -291,3 +291,22 @@ def test_import_qif_rejects_locked_account(tmp_path):
     with db.session_scope() as session:
         cash = session.scalars(select(Account)).one()
         assert cash.entries == []
+
+
+def test_import_qif_flips_signs_for_credit_side_accounts(tmp_path):
+    db = Database.create(
+        tmp_path / "test.books",
+        [Account(name="Credit Card", side=AccountSide.CREDIT)],
+    )
+    with db.session_scope() as session:
+        card = session.scalars(select(Account)).one()
+
+    import_qif(CARD_QIF, card, db)
+
+    with db.session_scope() as session:
+        records = session.scalars(select(ImportedTransaction)).all()
+        by_name = {r.name: r for r in records}
+        # QIF signs from the customer's perspective too: a card purchase
+        # is negative in the file but a credit (positive Amount) here.
+        assert by_name["Electric Company"].amount == Decimal("128.50")
+        assert by_name["Direct Deposit - Payroll"].amount == Decimal("-3850.00")
