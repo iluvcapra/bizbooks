@@ -259,13 +259,15 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
 
     assert _menu_labels(item, ImportStatus.UNMATCHED) == [
         "Select Match...",
-        "Book",
+        "New Split...",
+        "Balance With",
         "Exclude",
     ]
     assert _menu_labels(item, ImportStatus.TENTATIVE_MATCH) == [
         "Approve",
         "Select different match...",
-        "Book",
+        "New Split...",
+        "Balance With",
         "Exclude",
     ]
     assert _menu_labels(item, ImportStatus.MATCHED) == [
@@ -276,6 +278,47 @@ def test_context_menu_actions_follow_status(qtbot, review_db):
     # Excluding the parked line gives it the excluded menu.
     import_review_mod.exclude_import(review_db.parked_id)
     assert _menu_labels(item, ImportStatus.EXCLUDED) == ["Restore"]
+
+
+def test_context_menu_balance_with_lists_accounts(qtbot, review_db):
+    with review_db.db.session_scope() as session:
+        locked = Account(name="Locked", side=AccountSide.DEBIT, locked=True)
+        session.add(locked)
+        session.flush()
+        locked_id = locked.id
+
+    item = ImportReviewItem()
+    line = fetch_imported_rows(status=ImportStatus.UNMATCHED)[0]
+    menu = item._build_context_menu(line)
+    balance_action = next(
+        action for action in menu.actions() if action.text() == "Balance With"
+    )
+    submenu = balance_action.menu()
+    assert submenu is not None
+    sub_actions = {
+        action.data(): action
+        for action in submenu.actions()
+        if action.data() is not None
+    }
+    # The line's own account is offered; a locked account is listed but
+    # disabled, since booking a counterpart onto one is refused.
+    assert sub_actions[review_db.cash_id].isEnabled()
+    assert not sub_actions[locked_id].isEnabled()
+    assert any(action.text() == "New Account..." for action in submenu.actions())
+
+
+def test_context_menu_disables_booking_on_locked_account(qtbot, review_db):
+    with review_db.db.session_scope() as session:
+        session.get(Account, review_db.cash_id).locked = True
+
+    item = ImportReviewItem()
+    line = fetch_imported_rows(status=ImportStatus.UNMATCHED)[0]
+    menu = item._build_context_menu(line)
+    actions = {action.text(): action for action in menu.actions()}
+    # A locked line account refuses both new transactions and their
+    # balancing counterparts.
+    assert not actions["New Split..."].isEnabled()
+    assert not actions["Balance With"].isEnabled()
 
 
 # --- The action handlers ---
@@ -313,6 +356,65 @@ def test_book_handler_books_and_reloads(qtbot, review_db, monkeypatch):
     )
     assert record.status is ImportStatus.MATCHED
     assert record.booked_entry is True
+
+
+def test_balance_with_handler_books_and_balances(qtbot, review_db):
+    with review_db.db.session_scope() as session:
+        income = Account(name="Income", side=AccountSide.CREDIT)
+        session.add(income)
+        session.flush()
+        income_id = income.id
+
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    assert table.rowCount() == 19
+
+    item._balance_with(review_db.parked_id, income_id)
+
+    # The line left the awaiting-review filter, booked and balanced
+    # against the chosen account in one go.
+    assert table.rowCount() == 18
+    with review_db.db.session_scope() as session:
+        record = session.get(ImportedTransaction, review_db.parked_id)
+        assert record.status is ImportStatus.MATCHED
+        assert record.booked_entry is True
+        entry = record.entry
+        assert entry is not None
+        txn = entry.transaction
+        assert txn.is_balanced
+        assert len(txn.entries) == 2
+        counterpart = next(
+            leg for leg in txn.entries if leg.account_id == income_id
+        )
+        assert counterpart.amount == record.amount
+        assert counterpart.name == entry.name
+
+
+def test_balance_with_new_account_handler(qtbot, review_db, monkeypatch):
+    with review_db.db.session_scope() as session:
+        income = Account(name="Income", side=AccountSide.CREDIT)
+        session.add(income)
+        session.flush()
+        income_id = income.id
+    monkeypatch.setattr(
+        import_review_mod,
+        "create_account_via_dialog",
+        lambda parent: income_id,
+    )
+
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._balance_with_new_account(review_db.parked_id)
+
+    assert table.rowCount() == 18
+    with review_db.db.session_scope() as session:
+        record = session.get(ImportedTransaction, review_db.parked_id)
+        assert record.status is ImportStatus.MATCHED
+        assert record.entry is not None
+        assert record.entry.transaction.is_balanced
 
 
 def test_exclude_and_restore_handlers(qtbot, review_db):

@@ -22,6 +22,7 @@ from app.core.fetch import (
 from app.core.modify.accounts import delete_account
 from app.core.modify.matching import (
     approve_tentative_match,
+    balance_import,
     book_import,
     exclude_import,
     match_import,
@@ -64,6 +65,17 @@ def _account_id(db, name: str) -> int:
         return session.scalars(
             select(Account).where(Account.name == name)
         ).one().id
+
+
+def _add_account(
+    db, name: str, side: AccountSide, locked: bool = False
+) -> int:
+    """Add a leaf account and return its id."""
+    with db.session_scope() as session:
+        account = Account(name=name, side=side, locked=locked)
+        session.add(account)
+        session.flush()
+        return account.id
 
 
 def _add_entry(
@@ -738,6 +750,164 @@ def test_book_import_refuses_matched_record(tmp_path):
     # The line is now matched; booking it again is refused.
     with pytest.raises(ValueError):
         book_import(record_id)
+
+
+def test_balance_import_books_balanced_transaction(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    income_id = _add_account(setup.db, "Income", AccountSide.CREDIT)
+
+    transaction_id = balance_import(setup.record_id, income_id)
+
+    with setup.db.session_scope() as session:
+        record = session.get(ImportedTransaction, setup.record_id)
+        assert record.status is ImportStatus.MATCHED
+        assert record.booked_entry is True
+        entry = record.entry
+        assert entry is not None
+        # The booked leg carries the line's fields on its own account.
+        assert entry.account_id == setup.cash_id
+        assert entry.amount == FIRST_LINE_AMOUNT
+        assert entry.name == "Direct Deposit - Payroll"
+        assert entry.status == EntryStatus.CLEARED
+        # The counterpart leg balances the new transaction on the
+        # chosen account, copying the booked leg's name and memo.
+        txn = session.get(Transaction, transaction_id)
+        assert txn.date == FIRST_LINE_DATE
+        assert txn.is_balanced
+        assert {leg.account_id for leg in txn.entries} == {
+            setup.cash_id,
+            income_id,
+        }
+        counterpart = next(
+            leg for leg in txn.entries if leg.account_id == income_id
+        )
+        assert counterpart.amount == FIRST_LINE_AMOUNT
+        assert counterpart.name == entry.name
+        assert counterpart.memo == entry.memo
+        assert counterpart.reference is None
+
+
+def test_balance_import_flips_sign_for_debit_side_account(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    expense_id = _add_account(setup.db, "Expense", AccountSide.DEBIT)
+
+    transaction_id = balance_import(setup.record_id, expense_id)
+
+    with setup.db.session_scope() as session:
+        txn = session.get(Transaction, transaction_id)
+        assert txn.is_balanced
+        counterpart = next(
+            leg for leg in txn.entries if leg.account_id == expense_id
+        )
+        assert counterpart.amount == -FIRST_LINE_AMOUNT
+
+
+def test_balance_import_releases_tentative_match(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    manual_id = _add_entry(
+        db, cash_id, FIRST_LINE_DATE, FIRST_LINE_AMOUNT, name="My deposit"
+    )
+    income_id = _add_account(db, "Income", AccountSide.CREDIT)
+    import_qfx(BANK_QFX, Account(id=cash_id), db)
+    record = next(
+        record for record in _records(db) if record.fitid == FIRST_LINE_FITID
+    )
+    assert record.status is ImportStatus.TENTATIVE_MATCH
+
+    balance_import(record.id, income_id)
+
+    with db.session_scope() as session:
+        live = session.get(ImportedTransaction, record.id)
+        assert live.status is ImportStatus.MATCHED
+        assert live.booked_entry is True
+        # The line got a fresh entry of its own instead of the suggested
+        # one, which was released untouched.
+        assert live.entry_id is not None
+        assert live.entry_id != manual_id
+        manual = session.get(Entry, manual_id)
+        assert manual.status == EntryStatus.UNSET
+        assert manual.fitid is None
+
+
+def test_balance_import_refuses_locked_line_account(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    income_id = _add_account(setup.db, "Income", AccountSide.CREDIT)
+    with setup.db.session_scope() as session:
+        session.get(Account, setup.cash_id).locked = True
+
+    with pytest.raises(ValueError):
+        balance_import(setup.record_id, income_id)
+
+    # Nothing was booked: the record stays parked and no leg landed.
+    with setup.db.session_scope() as session:
+        record = session.get(ImportedTransaction, setup.record_id)
+        assert record.status is ImportStatus.UNMATCHED
+        assert record.entry_id is None
+    assert _entry_count(setup.db, setup.cash_id) == 2
+    assert _entry_count(setup.db, income_id) == 0
+
+
+def test_balance_import_refuses_locked_target_account(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    income_id = _add_account(
+        setup.db, "Income", AccountSide.CREDIT, locked=True
+    )
+
+    with pytest.raises(ValueError):
+        balance_import(setup.record_id, income_id)
+
+    # The refusal rolls the whole booking back, leaving no orphan leg.
+    with setup.db.session_scope() as session:
+        record = session.get(ImportedTransaction, setup.record_id)
+        assert record.status is ImportStatus.UNMATCHED
+        assert record.entry_id is None
+    assert _entry_count(setup.db, setup.cash_id) == 2
+    assert _entry_count(setup.db, income_id) == 0
+
+
+def test_balance_import_refuses_unknown_account(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    with pytest.raises(ValueError):
+        balance_import(setup.record_id, 999999)
+    with setup.db.session_scope() as session:
+        record = session.get(ImportedTransaction, setup.record_id)
+        assert record.status is ImportStatus.UNMATCHED
+
+
+def test_balance_import_refuses_matched_record(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    income_id = _add_account(setup.db, "Income", AccountSide.CREDIT)
+    book_import(setup.record_id)
+    with pytest.raises(ValueError):
+        balance_import(setup.record_id, income_id)
+
+
+def test_balance_import_refuses_zero_line(tmp_path):
+    db = _cash_db(tmp_path)
+    cash_id = _account_id(db, "Cash")
+    expense_id = _add_account(db, "Expense", AccountSide.DEBIT)
+    with db.session_scope() as session:
+        record = ImportedTransaction(
+            account_id=cash_id,
+            source="QIF",
+            source_key="zero",
+            date=FIRST_LINE_DATE,
+            amount=Decimal("0.00"),
+            name="Zero",
+            status=ImportStatus.UNMATCHED,
+        )
+        session.add(record)
+        session.flush()
+        record_id = record.id
+
+    with pytest.raises(ValueError):
+        balance_import(record_id, expense_id)
+
+    with db.session_scope() as session:
+        live = session.get(ImportedTransaction, record_id)
+        assert live.status is ImportStatus.UNMATCHED
+        assert live.entry_id is None
 
 
 def test_exclude_and_restore_round_trip(tmp_path):

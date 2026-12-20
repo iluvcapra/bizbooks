@@ -27,12 +27,14 @@ from app.core.database import default_database, session_scope
 from app.core.fetch import (
     ImportedRow,
     fetch_account_by_bank_ids,
+    fetch_accounts,
     fetch_imported_rows,
     fetch_last_import_run,
 )
 from app.core.modify.accounts import set_account_bank_ids
 from app.core.modify.matching import (
     approve_tentative_match,
+    balance_import,
     book_import,
     exclude_import,
     match_import,
@@ -54,7 +56,7 @@ from app.i18n import format_placeholders
 from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
 from app.ingest.qif import import_qif
 from app.ingest.result import ImportResult
-from app.util import money_item
+from app.util import create_account_via_dialog, money_item
 from app.views.source_item import SourceItem
 from app.windows.import_dialog import ImportDialog
 from app.windows.match_dialog import MatchDialog
@@ -202,13 +204,15 @@ class ImportReviewItem(SourceItem):
     status filter and a search box, shows the decisions on them. Every
     imported line starts life awaiting a decision: a tentative-match
     line can be Approved (confirming the entry the import found),
-    Matched to a different existing entry, Booked as a fresh one (the
-    split dialog then opens so it can gain counterpart legs), or
-    Excluded; a parked line can be Matched, Booked, or Excluded; a
-    matched line can be viewed in its transaction or Unmatched, which
-    unlinks it, leaving the entry alive, and puts it back in review; an
-    excluded line can be Restored. Clicking a column header sorts the
-    table by that column.
+    Matched to a different existing entry, started as a new split (the
+    split dialog then opens so it can gain counterpart legs), balanced
+    against another account with Balance With (booking the line and its
+    counterpart at once), or Excluded; a parked line can be Matched,
+    started as a new split, balanced, or Excluded; a matched line can
+    be viewed in its transaction or Unmatched, which unlinks it,
+    leaving the entry alive, and puts it back in review; an excluded
+    line can be Restored. Clicking a column header sorts the table by
+    that column.
     """
 
     def __init__(self) -> None:
@@ -547,10 +551,12 @@ class ImportReviewItem(SourceItem):
 
         Which actions apply follows the line's status: a tentative-match
         line can be Approved (confirming the entry the import found) or
-        moved off it by matching, booking, or excluding; a parked line can
-        be matched, booked, or excluded; matched lines can be viewed in
-        their transaction or unmatched; excluded lines can be restored to
-        review.
+        moved off it by matching, starting a new split, balancing, or
+        excluding; a parked line can be matched, started as a new split,
+        balanced, or excluded; matched lines can be viewed in their
+        transaction or unmatched; excluded lines can be restored to
+        review. Balance With picks an account to book the counterpart
+        leg against, booking the line first and balancing it at once.
         """
         menu = QMenu()
         awaiting_review = imported.status in (
@@ -577,8 +583,48 @@ class ImportReviewItem(SourceItem):
                 )
             )
             match_action = menu.addAction(match_title)
+            # Booking and balancing both land a new transaction on the
+            # line's account, which a locked account refuses outright.
+            accounts = fetch_accounts()
+            account_locked = any(
+                account.id == imported.account_id and account.locked
+                for account in accounts
+            )
             book_action = menu.addAction(
-                QCoreApplication.translate("ImportReviewItem", "Book")
+                QCoreApplication.translate("ImportReviewItem", "New Split...")
+            )
+            book_action.setEnabled(not account_locked)
+            balance_menu = menu.addMenu(
+                QCoreApplication.translate("ImportReviewItem", "Balance With")
+            )
+            # Balancing books the line first, so a locked account or a
+            # zero line leaves nothing for the counterpart to cancel.
+            balance_menu.menuAction().setEnabled(
+                not account_locked and imported.amount != 0
+            )
+            for account in accounts:
+                balance_action = balance_menu.addAction(account.label)
+                balance_action.setData(account.id)
+                # A locked account refuses new transactions, so booking
+                # a counterpart onto one is disabled.
+                balance_action.setEnabled(not account.locked)
+                balance_action.triggered.connect(
+                    lambda checked=False, iid=imported.id, aid=account.id: (
+                        self._balance_with(iid, aid)
+                    )
+                )
+            # An account that doesn't exist yet can be created here and
+            # balanced against straight away.
+            balance_menu.addSeparator()
+            new_account_action = balance_menu.addAction(
+                QCoreApplication.translate(
+                    "ImportReviewItem", "New Account..."
+                )
+            )
+            new_account_action.triggered.connect(
+                lambda checked=False, iid=imported.id: (
+                    self._balance_with_new_account(iid)
+                )
             )
             exclude_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "Exclude")
@@ -747,6 +793,26 @@ class ImportReviewItem(SourceItem):
         dialog.exec()
         self._reload_imports()
         self._notify_counts()
+
+    def _balance_with(self, import_id: int, account_id: int) -> None:
+        """Book a line and balance it against the chosen account at once."""
+        try:
+            balance_import(import_id, account_id)
+        except ValueError as exc:
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Balance With"),
+                str(exc),
+            )
+            return
+        self._reload_imports()
+        self._notify_counts()
+
+    def _balance_with_new_account(self, import_id: int) -> None:
+        """Create an account via the dialog and balance the line against it."""
+        account_id = create_account_via_dialog(self._table)
+        if account_id is not None:
+            self._balance_with(import_id, account_id)
 
     def _exclude(self, import_id: int) -> None:
         """Mark a line as needing no counterpart entry."""

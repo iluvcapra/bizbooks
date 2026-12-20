@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
 from app.core.modify.accounts import locked_message
-from app.core.schema import Entry, ImportedTransaction, ImportRun, Transaction
-from app.core.types import EntryStatus, ImportStatus
+from app.core.schema import (
+    Account,
+    Entry,
+    ImportedTransaction,
+    ImportRun,
+    Transaction,
+)
+from app.core.types import AccountSide, EntryStatus, ImportStatus
 from app.i18n import format_placeholders
 
 
@@ -166,6 +173,74 @@ def approve_tentative_match(import_id: int) -> None:
         record.status = ImportStatus.MATCHED
 
 
+def _awaiting_record(session: Session, import_id: int) -> ImportedTransaction:
+    """The record for *import_id*, if it is awaiting review.
+
+    Raises ValueError if the id is unknown or the record is not
+    UNMATCHED or TENTATIVE_MATCH.
+    """
+    record = session.get(ImportedTransaction, import_id)
+    if record is None:
+        raise ValueError(
+            format_placeholders(
+                QCoreApplication.translate(
+                    "matching", "Imported transaction %1 was not found"
+                ),
+                repr(import_id),
+            )
+        )
+    if record.status not in (
+        ImportStatus.UNMATCHED,
+        ImportStatus.TENTATIVE_MATCH,
+    ):
+        raise ValueError(
+            format_placeholders(
+                QCoreApplication.translate(
+                    "matching",
+                    "Imported transaction %1 is not awaiting review",
+                ),
+                repr(import_id),
+            )
+        )
+    return record
+
+
+def _book_record(
+    record: ImportedTransaction,
+) -> tuple[Transaction, Entry]:
+    """Book an awaiting-review record as a fresh entry and link it.
+
+    The entry carries the record's own fields — date, amount, name,
+    memo, reference, and FITID — cleared as an import would book it,
+    and the account's locked guard applies here as everywhere new
+    transactions land. A tentative match is released first: booking
+    decides the line needs a fresh entry, so the suggested counterpart
+    is let go — it was never modified, so there is nothing to revert.
+    Returns the new transaction and the linked entry.
+    """
+    account = record.account
+    if account.locked:
+        raise ValueError(locked_message(account.name))
+    # Release a tentative match: booking decides the line needs a
+    # fresh entry, so the suggested counterpart is let go.
+    record.entry = None
+    txn = Transaction(date=record.date)
+    entry = Entry(
+        amount=record.amount,
+        name=record.name,
+        memo=record.memo,
+        fitid=record.fitid,
+        reference=record.reference,
+        status=EntryStatus.CLEARED,
+    )
+    entry.transaction = txn
+    account.entries.append(entry)
+    record.entry = entry
+    record.status = ImportStatus.MATCHED
+    record.booked_entry = True
+    return txn, entry
+
+
 def book_import(import_id: int) -> int:
     """Book an awaiting-review line as a fresh entry and link it.
 
@@ -180,49 +255,74 @@ def book_import(import_id: int) -> int:
     the record is not awaiting review.
     """
     with session_scope() as session:
-        record = session.get(ImportedTransaction, import_id)
-        if record is None:
+        record = _awaiting_record(session, import_id)
+        txn, _ = _book_record(record)
+        # Assign the transaction's id so it can be returned.
+        session.flush()
+        return txn.id
+
+
+def balance_import(import_id: int, account_id: int) -> int:
+    """Book an awaiting-review line and balance it against an account.
+
+    The line is booked as a fresh entry exactly as book_import does —
+    releasing a tentative match and linking the record — and a
+    counterpart entry is then booked against *account_id* to cancel it,
+    so the new transaction balances on the spot. The counterpart leg
+    copies the line's name and memo, mirroring add_counterpart_entry.
+    Both accounts' locked guards apply: the line's own account takes a
+    new entry as much as the chosen one does. Returns the id of the new
+    transaction. Raises ValueError if the id is unknown, the record is
+    not awaiting review, the line is zero (there is nothing to cancel),
+    the account is unknown, or either account is locked.
+    """
+    with session_scope() as session:
+        record = _awaiting_record(session, import_id)
+        account = session.get(Account, account_id)
+        if account is None:
             raise ValueError(
                 format_placeholders(
                     QCoreApplication.translate(
-                        "matching", "Imported transaction %1 was not found"
+                        "matching", "Account %1 was not found"
                     ),
-                    repr(import_id),
+                    repr(account_id),
                 )
             )
-        if record.status not in (
-            ImportStatus.UNMATCHED,
-            ImportStatus.TENTATIVE_MATCH,
-        ):
+        if record.amount == 0:
             raise ValueError(
                 format_placeholders(
                     QCoreApplication.translate(
                         "matching",
-                        "Imported transaction %1 is not awaiting review",
+                        "Imported transaction %1 is zero and needs no "
+                        "counterpart",
                     ),
                     repr(import_id),
                 )
             )
-        account = record.account
         if account.locked:
             raise ValueError(locked_message(account.name))
-        # Release a tentative match: booking decides the line needs a
-        # fresh entry, so the suggested counterpart is let go.
-        record.entry = None
-        txn = Transaction(date=record.date)
-        entry = Entry(
-            amount=record.amount,
-            name=record.name,
-            memo=record.memo,
-            fitid=record.fitid,
-            reference=record.reference,
-            status=EntryStatus.CLEARED,
+        txn, entry = _book_record(record)
+        # The booked entry's signed amount on the debit-positive scale
+        # is the whole imbalance; the counterpart leg contributes the
+        # negation, its stored sign flipped again for a credit-side
+        # account (see add_counterpart_entry).
+        imbalance = (
+            entry.amount
+            if record.account.side == AccountSide.DEBIT
+            else -entry.amount
         )
-        entry.transaction = txn
-        account.entries.append(entry)
-        record.entry = entry
-        record.status = ImportStatus.MATCHED
-        record.booked_entry = True
+        amount = (
+            -imbalance if account.side == AccountSide.DEBIT else imbalance
+        )
+        session.add(
+            Entry(
+                amount=amount,
+                name=entry.name,
+                memo=entry.memo,
+                account=account,
+                transaction=txn,
+            )
+        )
         # Assign the transaction's id so it can be returned.
         session.flush()
         return txn.id
