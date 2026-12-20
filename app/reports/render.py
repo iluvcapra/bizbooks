@@ -9,6 +9,7 @@ maps Python values to Typst syntax.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import typst
@@ -55,7 +56,7 @@ def _typst_list(items: list[Any] | tuple[Any, ...]) -> str:
     return "(" + ", ".join(parts) + ")"
 
 
-def _typst_dict(mapping: dict[str, Any]) -> str:
+def _typst_dict(mapping: Mapping[str, Any]) -> str:
     """Render a Python dict as a Typst dictionary with identifier keys."""
     parts = [f"{key}: {_typst_value(val)}" for key, val in mapping.items()]
     return "(" + ", ".join(parts) + ")"
@@ -80,17 +81,17 @@ def _typst_value(value: Any) -> str:
         return _typst_string(value)
     if isinstance(value, (list, tuple)):
         return _typst_list(value)
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return _typst_dict(value)
     raise TypeError(f"cannot render {type(value).__name__} as a Typst value")
 
 
-def _build_source(template_source: str, payload: dict[str, Any]) -> str:
+def _build_source(template_source: str, payload: Mapping[str, Any]) -> str:
     """Prepend the ``#let data = ...`` binding to the template source."""
     return f"#let data = {_typst_value(payload)}\n{template_source}"
 
 
-def render_report(template_source: str, payload: dict[str, Any]) -> bytes:
+def render_report(template_source: str, payload: Mapping[str, Any]) -> bytes:
     """Compile *template_source* with *payload* bound to ``data`` into PDF bytes.
 
     The template receives the payload as a Typst dictionary named ``data``.

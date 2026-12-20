@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,11 +30,11 @@ from app.reports.contract import (
 )
 from app.reports.registry import Report, register_report
 
-TRIAL_BALANCE = "trial_balance"
+TRIAL_BALANCE: Final = "trial_balance"
 
 
 @register_report
-class TrialBalance(Report):
+class TrialBalance(Report[TrialBalanceReport]):
     """The trial balance: every account's balance as of a date."""
 
     report_type = TRIAL_BALANCE

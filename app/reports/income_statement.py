@@ -10,6 +10,7 @@ total and net income is computed here so the Typst template only lays out.
 from __future__ import annotations
 
 from datetime import date
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,11 +30,11 @@ from app.reports.contract import (
 )
 from app.reports.registry import Report, register_report
 
-INCOME_STATEMENT = "income_statement"
+INCOME_STATEMENT: Final = "income_statement"
 
 
 @register_report
-class IncomeStatement(Report):
+class IncomeStatement(Report[IncomeStatementReport]):
     """The income statement: operating and non-recurring results for a period."""
 
     report_type = INCOME_STATEMENT

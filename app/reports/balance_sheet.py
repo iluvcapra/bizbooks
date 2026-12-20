@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import Final
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -38,7 +39,7 @@ from app.reports.contract import (
 from app.reports.profile import get_company_profile
 from app.reports.registry import Report, register_report
 
-BALANCE_SHEET = "balance_sheet"
+BALANCE_SHEET: Final = "balance_sheet"
 
 _INCOME_CLASSES = {AccountClass.OPERATING, AccountClass.NON_RECURRING}
 
@@ -71,7 +72,7 @@ def _last_fiscal_year_end(
 
 
 @register_report
-class BalanceSheet(Report):
+class BalanceSheet(Report[BalanceSheetReport]):
     """The balance sheet: assets, liabilities, and equity as of a date."""
 
     report_type = BALANCE_SHEET

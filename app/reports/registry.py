@@ -10,24 +10,19 @@ collection, type inference, and the Reports view read the global
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from datetime import date
 from importlib import resources
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from sqlalchemy.orm import Session
 
-from app.reports.contract import (
-    BalanceSheetReport,
-    IncomeStatementReport,
-    TrialBalanceReport,
-)
 
-# Every report payload shape a registered report can generate.
-ReportData = TrialBalanceReport | IncomeStatementReport | BalanceSheetReport
+class Report[PayloadT: Mapping[str, Any]](ABC):
+    """A report type: its identity and how it generates its payload.
 
-
-class Report(ABC):
-    """A report type: its identity and how it generates its payload."""
+    ``PayloadT`` is the contracted payload shape the report generates.
+    """
 
     # Stable identifier used in payloads and in the Reports view.
     report_type: ClassVar[str]
@@ -48,7 +43,7 @@ class Report(ABC):
         start: date | None = None,
         end: date | None = None,
         exclude_unbalanced: bool = False,
-    ) -> ReportData:
+    ) -> PayloadT:
         """Generate this report's payload from *session*.
 
         A report that is missing a date it needs raises ValueError.
@@ -68,10 +63,10 @@ class Report(ABC):
 
 
 # Every registered report type, keyed by report type identifier.
-REPORTS: dict[str, type[Report]] = {}
+REPORTS: dict[str, type[Report[Any]]] = {}
 
 
-def register_report(cls: type[Report]) -> type[Report]:
+def register_report[ReportT: Report[Any]](cls: type[ReportT]) -> type[ReportT]:
     """Register a report class in :data:`REPORTS`; use as a decorator."""
     if not (isinstance(cls, type) and issubclass(cls, Report)):
         raise TypeError(f"{cls!r} must be a Report subclass")
@@ -91,7 +86,7 @@ def register_report(cls: type[Report]) -> type[Report]:
     return cls
 
 
-def report_class(report_type: str) -> type[Report]:
+def report_class(report_type: str) -> type[Report[Any]]:
     """Return the registered report class for *report_type*."""
     try:
         return REPORTS[report_type]
@@ -99,6 +94,6 @@ def report_class(report_type: str) -> type[Report]:
         raise ValueError(f"Unknown report type {report_type!r}") from None
 
 
-def registered_reports() -> list[type[Report]]:
+def registered_reports() -> list[type[Report[Any]]]:
     """The registered report classes, ordered by report type identifier."""
     return sorted(REPORTS.values(), key=lambda report: report.report_type)

@@ -8,22 +8,23 @@ dispatch. Importing the report modules here registers them.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date
+from typing import Any, Final, Literal, overload
 
 from sqlalchemy.orm import Session
 
-from app.reports.balance_sheet import BalanceSheet
-from app.reports.income_statement import IncomeStatement
-from app.reports.registry import (
-    ReportData,
-    registered_reports,
-    report_class,
+from app.reports import balance_sheet, income_statement, trial_balance
+from app.reports.contract import (
+    BalanceSheetReport,
+    IncomeStatementReport,
+    TrialBalanceReport,
 )
-from app.reports.trial_balance import TrialBalance
+from app.reports.registry import registered_reports, report_class
 
-TRIAL_BALANCE = TrialBalance.report_type
-INCOME_STATEMENT = IncomeStatement.report_type
-BALANCE_SHEET = BalanceSheet.report_type
+TRIAL_BALANCE: Final = trial_balance.TRIAL_BALANCE
+INCOME_STATEMENT: Final = income_statement.INCOME_STATEMENT
+BALANCE_SHEET: Final = balance_sheet.BALANCE_SHEET
 
 REPORT_TYPE_LABELS: dict[str, str] = {
     report.report_type: report.name for report in registered_reports()
@@ -49,6 +50,43 @@ def report_type_for_template_name(name: str) -> str:
     return TRIAL_BALANCE
 
 
+@overload
+def collect_report(
+    report_type: Literal["trial_balance"],
+    session: Session,
+    *,
+    as_of: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    exclude_unbalanced: bool = False,
+) -> TrialBalanceReport: ...
+
+
+@overload
+def collect_report(
+    report_type: Literal["income_statement"],
+    session: Session,
+    *,
+    as_of: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    exclude_unbalanced: bool = False,
+) -> IncomeStatementReport: ...
+
+
+@overload
+def collect_report(
+    report_type: Literal["balance_sheet"],
+    session: Session,
+    *,
+    as_of: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    exclude_unbalanced: bool = False,
+) -> BalanceSheetReport: ...
+
+
+@overload
 def collect_report(
     report_type: str,
     session: Session,
@@ -57,7 +95,18 @@ def collect_report(
     start: date | None = None,
     end: date | None = None,
     exclude_unbalanced: bool = False,
-) -> ReportData:
+) -> Mapping[str, Any]: ...
+
+
+def collect_report(
+    report_type: str,
+    session: Session,
+    *,
+    as_of: date | None = None,
+    start: date | None = None,
+    end: date | None = None,
+    exclude_unbalanced: bool = False,
+) -> Mapping[str, Any]:
     """Collect the payload for *report_type*.
 
     The registered report class generates the payload. A report missing a
