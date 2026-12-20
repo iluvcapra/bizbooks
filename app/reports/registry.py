@@ -23,7 +23,7 @@ from app.reports.contract import (
 )
 
 # Every report payload shape a registered report can generate.
-ReportPayload = TrialBalanceReport | IncomeStatementReport | BalanceSheetReport
+ReportData = TrialBalanceReport | IncomeStatementReport | BalanceSheetReport
 
 
 class Report(ABC):
@@ -48,7 +48,7 @@ class Report(ABC):
         start: date | None = None,
         end: date | None = None,
         exclude_unbalanced: bool = False,
-    ) -> ReportPayload:
+    ) -> ReportData:
         """Generate this report's payload from *session*.
 
         A report that is missing a date it needs raises ValueError.

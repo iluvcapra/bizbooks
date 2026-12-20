@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.reports.balance_sheet import BalanceSheet
 from app.reports.income_statement import IncomeStatement
 from app.reports.registry import (
-    ReportPayload,
+    ReportData,
     registered_reports,
     report_class,
 )
@@ -57,7 +57,7 @@ def collect_report(
     start: date | None = None,
     end: date | None = None,
     exclude_unbalanced: bool = False,
-) -> ReportPayload:
+) -> ReportData:
     """Collect the payload for *report_type*.
 
     The registered report class generates the payload. A report missing a
