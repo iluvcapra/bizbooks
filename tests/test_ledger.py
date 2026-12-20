@@ -9,10 +9,12 @@ from typing import cast
 import pytest
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QDateEdit,
     QDialog,
     QMenu,
+    QMessageBox,
     QPushButton,
     QWidget,
 )
@@ -24,6 +26,7 @@ from app.core.modify.accounts import (
     AccountData,
     create_account,
 )
+from app.core.modify.transactions import set_entry_status
 from app.core.schema import (
     Account,
     Attachment,
@@ -752,3 +755,184 @@ def test_ledger_sub_rows_are_not_selectable(ledger_db, qtbot):
                 )
             row += 1
     assert row == table.rowCount()
+
+
+def _delete_action(table: LedgerTable, txn):
+    menu = table._context_menu_for(txn)
+    return next(
+        action
+        for action in menu.actions()
+        if action.text() == "Delete transaction..."
+    )
+
+
+def test_ledger_delete_action_enabled_for_deletable(ledger_db, qtbot):
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    txn = fetch_ledger_transactions()[0]
+    assert _delete_action(table, txn).isEnabled()
+
+
+def test_ledger_delete_action_disabled_for_confirmed_entry(ledger_db, qtbot):
+    txn = fetch_ledger_transactions()[0]
+    set_entry_status(txn.entries[0].entry_id, EntryStatus.CLEARED)
+
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    txn = fetch_ledger_transactions()[0]
+    assert not _delete_action(table, txn).isEnabled()
+
+
+def test_ledger_delete_action_disabled_for_locked_account(ledger_db, qtbot):
+    with ledger_db.session_scope() as session:
+        cash = session.scalars(
+            select(Account).where(Account.name == "Cash")
+        ).one()
+        cash.locked = True
+
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    txn = fetch_ledger_transactions()[0]
+    assert not _delete_action(table, txn).isEnabled()
+
+
+def test_ledger_delete_transaction_removes_and_reloads(
+    ledger_db, qtbot, monkeypatch
+):
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.Yes
+
+        @staticmethod
+        def warning(*args):
+            raise AssertionError("no warning expected on a successful delete")
+
+    monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.views.ledger_table.QMessageBox", _FakeMessageBox)
+
+    item = LedgerItem()
+    counts: list[int] = []
+    item.on_counts_changed = lambda: counts.append(1)
+    container = item.detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    txn = fetch_ledger_transactions()[0]
+    txn_id = txn.transaction_id
+    assert table.rowCount() == 9
+
+    _delete_action(table, txn).trigger()
+
+    with ledger_db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is None
+    # The Jan block (main row + two sub-rows) is gone.
+    assert table.rowCount() == 6
+    assert counts, "the unbalanced badge should refresh"
+
+
+def test_ledger_delete_cancel_keeps_transaction(ledger_db, qtbot, monkeypatch):
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.No
+
+        @staticmethod
+        def warning(*args):
+            raise AssertionError("no warning expected on cancel")
+
+    monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.views.ledger_table.QMessageBox", _FakeMessageBox)
+
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    txn = fetch_ledger_transactions()[0]
+    txn_id = txn.transaction_id
+    _delete_action(table, txn).trigger()
+
+    with ledger_db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is not None
+    assert table.rowCount() == 9
+
+
+def test_ledger_delete_warns_on_failure(ledger_db, qtbot, monkeypatch):
+    shown: list[str] = []
+
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.Yes
+
+        @staticmethod
+        def warning(parent, title, text):
+            shown.append(text)
+
+    monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.views.ledger_table.QMessageBox", _FakeMessageBox)
+
+    def fail(transaction_id):
+        raise ValueError("refused")
+
+    monkeypatch.setattr("app.views.ledger_table.delete_transaction", fail)
+
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    table._delete_transaction(123)
+    assert shown == ["refused"]
+
+
+def test_ledger_table_is_single_selection(ledger_db, qtbot):
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+    assert (
+        table.selectionMode()
+        == QAbstractItemView.SelectionMode.SingleSelection
+    )
+
+
+def test_ledger_right_click_selects_transaction_main_row(
+    ledger_db, qtbot, monkeypatch
+):
+    container = LedgerItem().detail()
+    qtbot.addWidget(container)
+    table = container.findChild(LedgerTable)
+    assert table is not None
+
+    class _FakeMenu:
+        def exec(self, *args):
+            pass
+
+    monkeypatch.setattr(table, "_context_menu_for", lambda txn: _FakeMenu())
+
+    # Row 1 is the first entry sub-row of the Jan transaction (main row 0).
+    item = table.item(1, 0)
+    assert item is not None
+    rect = table.visualItemRect(item)
+    table._show_context_menu(rect.center())
+
+    selected = {index.row() for index in table.selectionModel().selectedRows()}
+    assert selected == {0}

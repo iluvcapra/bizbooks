@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import pytest
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
@@ -1161,3 +1161,143 @@ def test_account_menu_new_account_creates_and_assigns(qtbot, split_db, monkeypat
     # The Cash leg moved onto the newly created account.
     assert dialog._entries[0].account_id == created[0]
     assert dialog._entries[0].account_name == "Misc Expense"
+
+
+# --- Deleting the transaction ---
+
+
+def test_delete_button_hidden_in_create_mode(qtbot, split_db):
+    dialog = SplitDialog(None)
+    qtbot.addWidget(dialog)
+    assert _button(dialog, "Delete transaction...").isHidden()
+
+
+def test_delete_button_enabled_for_deletable_transaction(qtbot, split_db):
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    delete_button = _button(dialog, "Delete transaction...")
+    assert not delete_button.isHidden()
+    assert delete_button.isEnabled()
+
+
+def test_delete_button_disabled_for_confirmed_entry(qtbot, split_db):
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [_Leg("Cash", Decimal("100.00"), status=EntryStatus.CLEARED)],
+    )
+    assert not _button(dialog, "Delete transaction...").isEnabled()
+
+
+def test_delete_button_disabled_for_locked_account(qtbot, split_db):
+    with split_db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        cash.locked = True
+
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    assert not _button(dialog, "Delete transaction...").isEnabled()
+
+    # Remove is disabled for the locked entry too.
+    dialog._table.selectRow(0)
+    assert not _button(dialog, "Remove").isEnabled()
+
+
+def test_delete_button_enables_after_moving_off_locked_account(qtbot, split_db):
+    with split_db.session_scope() as session:
+        cash = session.scalars(select(Account).where(Account.name == "Cash")).one()
+        cash.locked = True
+        rent_id = session.scalars(
+            select(Account).where(Account.name == "Rent Expense")
+        ).one().id
+
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    delete_button = _button(dialog, "Delete transaction...")
+    assert not delete_button.isEnabled()
+
+    dialog._assign_account(0, rent_id, "Rent Expense")
+
+    assert delete_button.isEnabled()
+
+
+def test_delete_button_deletes_and_accepts(qtbot, split_db, monkeypatch):
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.Yes
+
+        @staticmethod
+        def warning(*args):
+            raise AssertionError("no warning expected on a successful delete")
+
+    monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr(
+        "app.windows.transaction_window.QMessageBox", _FakeMessageBox
+    )
+
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    txn_id = dialog._transaction_id
+
+    _button(dialog, "Delete transaction...").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is None
+
+
+def test_delete_button_cancel_keeps_transaction(qtbot, split_db, monkeypatch):
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.No
+
+        @staticmethod
+        def warning(*args):
+            raise AssertionError("no warning expected on cancel")
+
+    monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr(
+        "app.windows.transaction_window.QMessageBox", _FakeMessageBox
+    )
+
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    txn_id = dialog._transaction_id
+
+    _button(dialog, "Delete transaction...").click()
+
+    assert dialog.result() == QDialog.DialogCode.Rejected
+    with split_db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is not None
+
+
+def test_delete_button_warns_on_failure(qtbot, split_db, monkeypatch):
+    shown: list[str] = []
+
+    class _FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return QMessageBox.StandardButton.Yes
+
+        @staticmethod
+        def warning(parent, title, text):
+            shown.append(text)
+
+    monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr(
+        "app.windows.transaction_window.QMessageBox", _FakeMessageBox
+    )
+
+    def fail(transaction_id):
+        raise ValueError("refused")
+
+    monkeypatch.setattr("app.windows.transaction_window.delete_transaction", fail)
+
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    _button(dialog, "Delete transaction...").click()
+
+    assert shown == ["refused"]
+    assert dialog.result() == QDialog.DialogCode.Rejected

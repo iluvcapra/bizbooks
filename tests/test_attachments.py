@@ -104,3 +104,21 @@ def test_attachment_requires_title(tmp_path):
             )
         )
         session.flush()
+
+
+def test_attachment_owner_columns_are_nullable(tmp_path):
+    db = Database.create(tmp_path / "test.books")
+    with db.session_scope() as session:
+        session.add(
+            Attachment(
+                title="Unlinked",
+                content=b"bytes",
+                mime_type="text/plain",
+                owner_id=None,
+                owner_type=None,
+            )
+        )
+    with db.session_scope() as session:
+        attachment = session.scalars(select(Attachment)).one()
+        assert attachment.owner_id is None
+        assert attachment.owner_type is None

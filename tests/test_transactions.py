@@ -20,7 +20,7 @@ from app.core.modify.transactions import (
     set_entry_status,
     update_transaction_entries,
 )
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, EntryStatus
 
 
@@ -918,6 +918,85 @@ def test_delete_transaction(tmp_path):
 
     with pytest.raises(ValueError):
         delete_transaction(999)
+
+
+def test_delete_entries_refuses_locked_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT, locked=True)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        entry_id = txn.entries[0].id
+
+    with pytest.raises(ValueError, match="locked"):
+        delete_entries([entry_id])
+
+    with db.session_scope() as session:
+        assert session.get(Entry, entry_id) is not None
+
+
+def test_delete_transaction_refuses_locked_account(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT, locked=True)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+
+    with pytest.raises(ValueError, match="locked"):
+        delete_transaction(txn_id)
+
+    with db.session_scope() as session:
+        assert session.get(Transaction, txn_id) is not None
+        assert len(session.scalars(select(Entry)).all()) == 1
+
+
+def test_delete_transaction_unlinks_attachments(tmp_path):
+    db = initialize(
+        tmp_path / "test.books",
+        seed_roots=[Account(name="Cash", side=AccountSide.DEBIT)],
+    )
+    with db.session_scope() as session:
+        cash = session.scalars(select(Account)).one()
+        txn = Transaction(
+            date=date(2026, 1, 15),
+            entries=[Entry(amount=Decimal("10.00"), account=cash)],
+        )
+        session.add(txn)
+        session.flush()
+        txn_id = txn.id
+        session.add(
+            Attachment(
+                title="receipt.pdf",
+                content=b"%PDF-1.4 fake",
+                mime_type="application/pdf",
+                owner_id=txn_id,
+                owner_type="Transaction",
+            )
+        )
+
+    delete_transaction(txn_id)
+
+    with db.session_scope() as session:
+        attachment = session.scalars(select(Attachment)).one()
+        assert attachment.title == "receipt.pdf"
+        assert attachment.content == b"%PDF-1.4 fake"
+        assert attachment.owner_id is None
+        assert attachment.owner_type is None
 
 
 def test_deleting_confirmed_entry_is_blocked(tmp_path):

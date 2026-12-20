@@ -373,8 +373,10 @@ class Attachment(Base):
     # Generic (polymorphic) owner reference: owner_type names the owning
     # entity's class (e.g. "Account") and owner_id is its primary key.
     # There is no foreign key, so the application resolves the owner.
-    owner_id: Mapped[int] = mapped_column()
-    owner_type: Mapped[str] = mapped_column(String(255))
+    # Both are nullable: deleting an owner unlinks its attachments by
+    # clearing them, leaving the content in the database.
+    owner_id: Mapped[int | None] = mapped_column()
+    owner_type: Mapped[str | None] = mapped_column(String(255))
 
     # Non-unique index: speeds up "all attachments for this owner" lookups
     # while still allowing any number of attachments per owner.

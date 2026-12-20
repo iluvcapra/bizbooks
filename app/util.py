@@ -349,6 +349,23 @@ def show_wip_dialog(parent: QWidget, title: str) -> None:
     dialog.exec()
 
 
+def confirm_delete_transaction(parent: QWidget) -> bool:
+    """Ask the user to confirm deleting a transaction.
+
+    Returns True when the user confirms. The prompt is deliberately
+    generic: it warns that the transaction will be deleted without
+    naming its date or entries.
+    """
+    answer = QMessageBox.question(
+        parent,
+        QCoreApplication.translate("util", "Delete Transaction"),
+        QCoreApplication.translate(
+            "util", "Delete this transaction? This cannot be undone."
+        ),
+    )
+    return answer == QMessageBox.StandardButton.Yes
+
+
 def create_account_via_dialog(parent: QWidget) -> int | None:
     """Open the account dialog and create the account it describes.
 

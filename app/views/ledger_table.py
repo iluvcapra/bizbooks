@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
     QMenu,
+    QMessageBox,
     QStyledItemDelegate,
     QStyleOptionViewItem,
     QTableWidget,
@@ -34,13 +35,21 @@ from app.core.fetch import (
 from app.core.modify.transactions import (
     add_counterpart_entry,
     can_counter,
+    delete_transaction,
 )
-from app.core.types import CLEARED_SYMBOL, PAPERCLIP_SYMBOL, AccountSide, EntryStatus
+from app.core.types import (
+    CLEARED_SYMBOL,
+    CONFIRMED_STATUSES,
+    PAPERCLIP_SYMBOL,
+    AccountSide,
+    EntryStatus,
+)
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
     AttachmentMixin,
     StatusToggleMixin,
+    confirm_delete_transaction,
     create_account_via_dialog,
     money_cell,
     money_pair,
@@ -82,6 +91,18 @@ class _BadgeDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+def _is_deletable(txn: LedgerTransaction) -> bool:
+    """True when delete_transaction would accept the transaction.
+
+    Confirmed entries (cleared or reconciled) are protected bank
+    records, and entries on a locked account may not be removed.
+    """
+    return all(
+        entry.status not in CONFIRMED_STATUSES and not entry.locked
+        for entry in txn.entries
+    )
+
+
 class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWidget):
     """Table of transactions, one block of rows per transaction.
 
@@ -89,7 +110,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
     the main row carries the date — transactions have no name — and
     each sub-row shows one entry's name, memo, account, and its amount
     as a Debit/Credit pair. Sub-row cells are unselectable, so a click
-    selects the transaction's main row alone.
+    selects the transaction's main row alone; selection is single-row.
 
     Sorting is manual so each transaction's block moves together; the
     active sort and the column widths persist across rebuilds and
@@ -100,7 +121,9 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
     the Attachment column shows a paperclip on the transaction's main
     row when it carries one. Right-clicking a transaction's block opens
     a context menu whose "Balance With" submenu books a counterpart leg
-    — enabled only when can_counter accepts the transaction — and emits
+    — enabled only when can_counter accepts the transaction — and whose
+    "Delete transaction..." action deletes it after confirming, enabled
+    only when no entry is confirmed or on a locked account. Both emit
     ``entries_changed`` so the host reloads.
     """
 
@@ -135,6 +158,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         )
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         # Native sorting is off: _repaint orders the transaction blocks
         # itself, so a block's rows always move together.
         self.setSortingEnabled(False)
@@ -274,7 +298,14 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         row = self.rowAt(pos.y())
         if row < 0 or row >= len(self._row_txns):
             return
-        menu = self._context_menu_for(self._row_txns[row])
+        txn = self._row_txns[row]
+        # Right-clicking a transaction's block selects its main row, so
+        # the selection matches the transaction the menu acts on.
+        main_row = row
+        while main_row > 0 and self._row_txns[main_row - 1] is txn:
+            main_row -= 1
+        self.selectRow(main_row)
+        menu = self._context_menu_for(txn)
         menu.exec(self.viewport().mapToGlobal(pos))
 
     def _context_menu_for(self, txn: LedgerTransaction) -> QMenu:
@@ -304,7 +335,30 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         new_action.triggered.connect(
             lambda: self._balance_with_new_account(txn.transaction_id)
         )
+        menu.addSeparator()
+        delete_action = menu.addAction(self.tr("Delete transaction..."))
+        delete_action.setEnabled(_is_deletable(txn))
+        delete_action.triggered.connect(
+            lambda checked=False, tid=txn.transaction_id: (
+                self._delete_transaction(tid)
+            )
+        )
         return menu
+
+    def _delete_transaction(self, transaction_id: int) -> None:
+        """Delete the transaction after confirming; ask the host to reload."""
+        if not confirm_delete_transaction(self):
+            return
+        try:
+            delete_transaction(transaction_id)
+        except ValueError as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Delete Transaction"),
+                str(exc),
+            )
+            return
+        self.entries_changed.emit()
 
     def _balance_with_new_account(self, transaction_id: int) -> None:
         """Create an account via the dialog and book it as the counterpart."""

@@ -31,6 +31,7 @@ class TransactionEntryRow(NamedTuple):
     status: EntryStatus
     matched: bool  # stands for an imported bank line (see fetch_matched_entry_ids)
     amount: Amount
+    locked: bool  # the entry's account is locked
 
 
 def _entry_query():
@@ -49,6 +50,7 @@ def _entry_query():
             Entry.fitid,
             Entry.status,
             Entry.amount,
+            Account.locked,
         )
         .join(Transaction, Entry.transaction_id == Transaction.id)
         .join(Account, Entry.account_id == Account.id)
@@ -70,6 +72,7 @@ def _entry_rows(
             str | None,  # fitid
             str,  # status
             Amount,
+            bool,  # account locked
         ]
     ],
     matched_ids: set[int],
@@ -94,8 +97,9 @@ def _entry_rows(
             status=EntryStatus(s),
             matched=entry_id in matched_ids,
             amount=a,
+            locked=locked,
         )
-        for txn_id, entry_id, d, acct, acct_id, side, n, m, r, f, s, a in rows
+        for txn_id, entry_id, d, acct, acct_id, side, n, m, r, f, s, a, locked in rows
     ]
 
 
@@ -167,6 +171,7 @@ class LedgerEntry(NamedTuple):
     status: EntryStatus
     matched: bool  # stands for an imported bank line (see fetch_matched_entry_ids)
     amount: Amount
+    locked: bool  # the entry's account is locked
 
 
 class LedgerTransaction(NamedTuple):
@@ -197,6 +202,7 @@ def _ledger_query(
             Entry.fitid,
             Entry.status,
             Entry.amount,
+            Account.locked,
         )
         .join(Transaction, Entry.transaction_id == Transaction.id)
         .join(Account, Entry.account_id == Account.id)
@@ -257,6 +263,7 @@ def _group_ledger_rows(
             str | None,  # fitid
             str,  # status
             Amount,
+            bool,  # account locked
         ]
     ],
     lookup: dict[int, AccountRow],
@@ -269,7 +276,7 @@ def _group_ledger_rows(
     stand for an imported bank line.
     """
     grouped: dict[int, tuple[date, list[LedgerEntry]]] = {}
-    for txn_id, d, entry_id, acct, acct_id, side, n, m, f, s, a in rows:
+    for txn_id, d, entry_id, acct, acct_id, side, n, m, f, s, a, locked in rows:
         if txn_id not in grouped:
             grouped[txn_id] = (d, [])
         grouped[txn_id][1].append(
@@ -286,6 +293,7 @@ def _group_ledger_rows(
                 status=EntryStatus(s),
                 matched=entry_id in matched_ids,
                 amount=a,
+                locked=locked,
             )
         )
     return grouped
@@ -333,4 +341,4 @@ def fetch_transaction_ids_with_attachments() -> set[int]:
             .where(Attachment.owner_type == "Transaction")
             .distinct()
         ).all()
-    return {owner_id for (owner_id,) in rows}
+    return {owner_id for (owner_id,) in rows if owner_id is not None}

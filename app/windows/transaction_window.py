@@ -51,6 +51,7 @@ from app.core.types import (
 from app.i18n import format_placeholders
 from app.util import (
     STATUS_COLUMN_WIDTH,
+    confirm_delete_transaction,
     create_account_via_dialog,
     money_cell,
     money_pair,
@@ -139,7 +140,9 @@ class SplitDialog(UiStateMixin, QDialog):
     place; the user may remove them or add counterpart legs. Posting
     saves the edited entries, deletes the removed ones, and books the
     added legs onto the same transaction — removing every entry deletes
-    the transaction itself.
+    the transaction itself. An existing transaction can also be deleted
+    outright with the Delete button, mirroring the ledger's context-menu
+    action.
     """
 
     def __init__(
@@ -264,11 +267,17 @@ class SplitDialog(UiStateMixin, QDialog):
         remove_button.setEnabled(False)
         remove_button.clicked.connect(self._remove_selected)
 
+        delete_button = QPushButton(self.tr("Delete transaction..."))
+        delete_button.setVisible(transaction_id is not None)
+        delete_button.clicked.connect(self._delete_transaction)
+        self._delete_button = delete_button
+
         post_transaction_button = QPushButton(self.tr("Save Transaction"))
         post_transaction_button.clicked.connect(self._post_split)
         self._post_button = post_transaction_button
 
         button_row = QHBoxLayout()
+        button_row.addWidget(delete_button)
         button_row.addStretch()
         button_row.addWidget(add_split_button)
         button_row.addWidget(remove_button)
@@ -276,18 +285,23 @@ class SplitDialog(UiStateMixin, QDialog):
         layout.addLayout(button_row)
 
         def sync_remove_button() -> None:
-            """Remove stays disabled while the selection holds a confirmed entry.
+            """Remove stays disabled while the selection holds a confirmed
+            entry or an entry on a locked account.
 
             Cleared and reconciled entries are confirmed bank records
-            and may not be deleted (see the Entry mapper's guard); added
-            legs carry no status and stay removable.
+            and may not be deleted (see the Entry mapper's guard); a
+            locked account refuses removal of its entries; added legs
+            carry no status and stay removable.
             """
             rows = {item.row() for item in table.selectedItems()}
             remove_button.setEnabled(
                 bool(rows)
                 and all(
                     row >= len(self._entries)
-                    or self._entries[row].status not in CONFIRMED_STATUSES
+                    or (
+                        self._entries[row].status not in CONFIRMED_STATUSES
+                        and not self._entries[row].locked
+                    )
                     for row in rows
                 )
             )
@@ -298,6 +312,7 @@ class SplitDialog(UiStateMixin, QDialog):
 
         self._repaint()
         self._update_totals()
+        self._sync_delete_button()
 
         self.resize(760, 360)
 
@@ -497,6 +512,38 @@ class SplitDialog(UiStateMixin, QDialog):
         rect = self._table.visualRect(self._table.model().index(row, _ACCOUNT_COLUMN))
         menu.exec(self._table.viewport().mapToGlobal(rect.bottomLeft()))
 
+    def _sync_delete_button(self) -> None:
+        """Delete stays disabled while any entry is confirmed or locked."""
+        self._delete_button.setEnabled(
+            self._transaction_id is not None
+            and all(
+                entry.status not in CONFIRMED_STATUSES and not entry.locked
+                for entry in self._entries
+            )
+        )
+
+    def _delete_transaction(self) -> None:
+        """Delete the transaction after confirming and close the dialog.
+
+        Mirrors the ledger's context-menu Delete: the same confirmation
+        and the same guards (confirmed entries and locked accounts block
+        it). Accepting the dialog tells the host to reload.
+        """
+        if self._transaction_id is None:
+            return
+        if not confirm_delete_transaction(self):
+            return
+        try:
+            delete_transaction(self._transaction_id)
+        except ValueError as exc:
+            QMessageBox.warning(
+                self,
+                self.tr("Delete Transaction"),
+                str(exc),
+            )
+            return
+        self.accept()
+
     def _assign_account(self, row: int, account_id: int, display_name: str) -> None:
         # fetch_accounts indents by depth for the menu; the cell shows
         # the bare name.
@@ -509,6 +556,7 @@ class SplitDialog(UiStateMixin, QDialog):
             leg.account_name = name
         self._repaint()
         self._update_totals()
+        self._sync_delete_button()
 
     def _move_entry_to_account(self, row: int, account_id: int, name: str) -> None:
         """Move a fetched leg to another account.
@@ -523,6 +571,7 @@ class SplitDialog(UiStateMixin, QDialog):
             account_name=name,
             account_full_name=info.full_name,
             side=info.side,
+            locked=info.locked,
         )
         self._entries[row] = entry
 
@@ -733,3 +782,4 @@ class SplitDialog(UiStateMixin, QDialog):
                 del self._added_legs[row - len(self._entries)]
         self._repaint()
         self._update_totals()
+        self._sync_delete_button()

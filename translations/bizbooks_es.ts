@@ -498,223 +498,238 @@ Las cuentas con asientos o subcuentas no se pueden eliminar.</translation>
 <context>
     <name>ImportReviewItem</name>
     <message>
-        <location filename="../app/sections/import_review.py" line="83"/>
-        <location filename="../app/sections/import_review.py" line="105"/>
+        <location filename="../app/sections/import_review.py" line="85"/>
+        <location filename="../app/sections/import_review.py" line="107"/>
         <source>Awaiting review</source>
         <translation>Pendiente de revisión</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="87"/>
-        <location filename="../app/sections/import_review.py" line="107"/>
+        <location filename="../app/sections/import_review.py" line="89"/>
+        <location filename="../app/sections/import_review.py" line="109"/>
         <source>Tentative match</source>
         <translation>Coincidencia tentativa</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="91"/>
-        <location filename="../app/sections/import_review.py" line="109"/>
+        <location filename="../app/sections/import_review.py" line="93"/>
+        <location filename="../app/sections/import_review.py" line="111"/>
         <source>Matched</source>
         <translation>Coincidente</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="95"/>
-        <location filename="../app/sections/import_review.py" line="110"/>
+        <location filename="../app/sections/import_review.py" line="97"/>
+        <location filename="../app/sections/import_review.py" line="112"/>
         <source>Excluded</source>
         <translation>Excluido</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="98"/>
+        <location filename="../app/sections/import_review.py" line="100"/>
         <source>All</source>
         <translation>Todos</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="136"/>
+        <location filename="../app/sections/import_review.py" line="138"/>
         <source>Import transactions</source>
         <translation>Importar transacciones</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="138"/>
+        <location filename="../app/sections/import_review.py" line="140"/>
         <source>Quicken files (*.qif *.qfx);;All files (*)</source>
         <translation>Archivos Quicken (*.qif *.qfx);;Todos los archivos (*)</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="170"/>
+        <location filename="../app/sections/import_review.py" line="172"/>
         <source>Imported 1 transaction</source>
         <translation>Se importó 1 transacción</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="175"/>
+        <location filename="../app/sections/import_review.py" line="177"/>
         <source>Imported %1 transactions</source>
         <translation>Se importaron %1 transacciones</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="182"/>
+        <location filename="../app/sections/import_review.py" line="184"/>
         <source>, matched 1 duplicate</source>
         <translation type="unfinished">, se encontró 1 duplicado</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="187"/>
+        <location filename="../app/sections/import_review.py" line="189"/>
         <source>, matched %1 duplicates</source>
         <translation type="unfinished">, se encontraron %1 duplicados</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="240"/>
+        <location filename="../app/sections/import_review.py" line="247"/>
         <source>Search imported transactions...</source>
         <translation>Buscar transacciones importadas...</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="258"/>
+        <location filename="../app/sections/import_review.py" line="265"/>
         <source>Date</source>
         <translation>Fecha</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="259"/>
+        <location filename="../app/sections/import_review.py" line="266"/>
         <source>Status</source>
         <translation>Estado</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="260"/>
+        <location filename="../app/sections/import_review.py" line="267"/>
         <source>Amount</source>
         <translation>Importe</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="261"/>
+        <location filename="../app/sections/import_review.py" line="268"/>
         <source>Name</source>
         <translation>Nombre</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="262"/>
+        <location filename="../app/sections/import_review.py" line="269"/>
         <source>Account</source>
         <translation>Cuenta</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="263"/>
+        <location filename="../app/sections/import_review.py" line="270"/>
         <source>Memo</source>
         <translation>Nota</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="264"/>
+        <location filename="../app/sections/import_review.py" line="271"/>
         <source>Reference</source>
         <translation>Referencia</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="265"/>
+        <location filename="../app/sections/import_review.py" line="272"/>
         <source>Source</source>
         <translation>Origen</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="326"/>
+        <location filename="../app/sections/import_review.py" line="333"/>
         <source>Undo last import...</source>
         <translation>Deshacer última importación...</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="329"/>
+        <location filename="../app/sections/import_review.py" line="338"/>
         <source>Import...</source>
         <translation type="unfinished">Importar...</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="346"/>
-        <location filename="../app/sections/import_review.py" line="359"/>
-        <location filename="../app/sections/import_review.py" line="376"/>
-        <location filename="../app/sections/import_review.py" line="402"/>
-        <location filename="../app/sections/import_review.py" line="415"/>
-        <location filename="../app/sections/import_review.py" line="433"/>
+        <location filename="../app/sections/import_review.py" line="355"/>
+        <location filename="../app/sections/import_review.py" line="368"/>
+        <location filename="../app/sections/import_review.py" line="385"/>
+        <location filename="../app/sections/import_review.py" line="411"/>
+        <location filename="../app/sections/import_review.py" line="424"/>
+        <location filename="../app/sections/import_review.py" line="443"/>
         <source>Import</source>
         <translation type="unfinished">Importar</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="348"/>
+        <location filename="../app/sections/import_review.py" line="357"/>
         <source>Unsupported file type: %1</source>
         <translation>Tipo de archivo no compatible: %1</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="360"/>
+        <location filename="../app/sections/import_review.py" line="369"/>
         <source>No database is open.</source>
         <translation type="unfinished">No hay ninguna base de datos abierta.</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="378"/>
+        <location filename="../app/sections/import_review.py" line="387"/>
         <source>Could not read file:
 %1</source>
         <translation>No se pudo leer el archivo:
 %1</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="403"/>
+        <location filename="../app/sections/import_review.py" line="412"/>
         <source>The selected account no longer exists.</source>
         <translation>La cuenta seleccionada ya no existe.</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="417"/>
+        <location filename="../app/sections/import_review.py" line="426"/>
         <source>Import failed:
 %1</source>
         <translation type="unfinished">Error al importar:
 %1</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="556"/>
+        <location filename="../app/sections/import_review.py" line="568"/>
         <source>Approve</source>
         <translation>Aprobar</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="565"/>
+        <location filename="../app/sections/import_review.py" line="577"/>
         <source>Select different match...</source>
         <translation>Seleccionar otra coincidencia...</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="569"/>
+        <location filename="../app/sections/import_review.py" line="581"/>
         <source>Select Match...</source>
         <translation>Seleccionar coincidencia...</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="575"/>
-        <source>Book</source>
-        <translation>Registrar</translation>
+        <location filename="../app/sections/import_review.py" line="594"/>
+        <source>New Split...</source>
+        <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="578"/>
+        <location filename="../app/sections/import_review.py" line="598"/>
+        <location filename="../app/sections/import_review.py" line="804"/>
+        <source>Balance With</source>
+        <translation type="unfinished">Compensar con</translation>
+    </message>
+    <message>
+        <location filename="../app/sections/import_review.py" line="620"/>
+        <source>New Account...</source>
+        <translation type="unfinished">Nueva cuenta...</translation>
+    </message>
+    <message>
+        <source>Book</source>
+        <translation type="vanished">Registrar</translation>
+    </message>
+    <message>
+        <location filename="../app/sections/import_review.py" line="630"/>
         <source>Exclude</source>
         <translation>Excluir</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="587"/>
+        <location filename="../app/sections/import_review.py" line="639"/>
         <source>View transaction</source>
         <translation>Ver transacción</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="593"/>
+        <location filename="../app/sections/import_review.py" line="645"/>
         <source>Unmatch</source>
         <translation>Desvincular</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="600"/>
+        <location filename="../app/sections/import_review.py" line="652"/>
         <source>Restore</source>
         <translation>Restaurar</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="629"/>
-        <location filename="../app/sections/import_review.py" line="646"/>
-        <location filename="../app/sections/import_review.py" line="666"/>
-        <location filename="../app/sections/import_review.py" line="685"/>
+        <location filename="../app/sections/import_review.py" line="687"/>
+        <location filename="../app/sections/import_review.py" line="704"/>
+        <location filename="../app/sections/import_review.py" line="724"/>
+        <location filename="../app/sections/import_review.py" line="744"/>
         <source>Undo Import</source>
         <translation>Deshacer importación</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="630"/>
+        <location filename="../app/sections/import_review.py" line="688"/>
         <source>There are no imports to undo.</source>
         <translation>No hay importaciones que deshacer.</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="636"/>
+        <location filename="../app/sections/import_review.py" line="694"/>
         <source>1 record</source>
         <translation>1 registro</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="641"/>
+        <location filename="../app/sections/import_review.py" line="699"/>
         <source>%1 records</source>
         <translation>%1 registros</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="648"/>
+        <location filename="../app/sections/import_review.py" line="706"/>
         <source>Undo the import of %1 into %2?
 
 This removes %3. Entries are not modified: any entries the lines were matched or booked to are left in place.</source>
@@ -723,42 +738,42 @@ This removes %3. Entries are not modified: any entries the lines were matched or
 Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincularon o registraron las líneas permanecen.</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="673"/>
+        <location filename="../app/sections/import_review.py" line="732"/>
         <source>Undid the import; 1 record removed.</source>
         <translation>Se deshizo la importación; se eliminó 1 registro.</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="678"/>
+        <location filename="../app/sections/import_review.py" line="737"/>
         <source>Undid the import; %1 records removed.</source>
         <translation>Se deshizo la importación; se eliminaron %1 registros.</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="696"/>
+        <location filename="../app/sections/import_review.py" line="755"/>
         <source>Approve Match</source>
         <translation>Aprobar coincidencia</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="713"/>
+        <location filename="../app/sections/import_review.py" line="772"/>
         <source>Match Transaction</source>
         <translation>Vincular transacción</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="727"/>
+        <location filename="../app/sections/import_review.py" line="786"/>
         <source>Book Transaction</source>
         <translation>Registrar transacción</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="745"/>
+        <location filename="../app/sections/import_review.py" line="824"/>
         <source>Exclude Transaction</source>
         <translation>Excluir transacción</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="760"/>
+        <location filename="../app/sections/import_review.py" line="839"/>
         <source>Unmatch Transaction</source>
         <translation>Desvincular transacción</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="774"/>
+        <location filename="../app/sections/import_review.py" line="853"/>
         <source>Restore Transaction</source>
         <translation>Restaurar transacción</translation>
     </message>
@@ -779,47 +794,57 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>LedgerTable</name>
     <message>
-        <location filename="../app/views/ledger_table.py" line="126"/>
+        <location filename="../app/views/ledger_table.py" line="149"/>
         <source>Date</source>
         <translation>Fecha</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="127"/>
+        <location filename="../app/views/ledger_table.py" line="150"/>
         <source>Name</source>
         <translation>Nombre</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="128"/>
+        <location filename="../app/views/ledger_table.py" line="151"/>
         <source>Memo</source>
         <translation>Nota</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="129"/>
+        <location filename="../app/views/ledger_table.py" line="152"/>
         <source>Account</source>
         <translation>Cuenta</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="132"/>
+        <location filename="../app/views/ledger_table.py" line="155"/>
         <source>Debit</source>
         <translation>Debe</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="133"/>
+        <location filename="../app/views/ledger_table.py" line="156"/>
         <source>Credit</source>
         <translation>Haber</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="287"/>
+        <location filename="../app/views/ledger_table.py" line="318"/>
         <source>Balance With</source>
         <translation>Compensar con</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="303"/>
+        <location filename="../app/views/ledger_table.py" line="334"/>
         <source>New Account...</source>
         <translation>Nueva cuenta...</translation>
     </message>
     <message>
-        <location filename="../app/views/ledger_table.py" line="337"/>
+        <location filename="../app/views/ledger_table.py" line="339"/>
+        <source>Delete transaction...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/views/ledger_table.py" line="357"/>
+        <source>Delete Transaction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/views/ledger_table.py" line="391"/>
         <source>Unbalanced</source>
         <translation>Desequilibrada</translation>
     </message>
@@ -975,112 +1000,122 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>SplitDialog</name>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="152"/>
-        <location filename="../app/windows/split_dialog.py" line="582"/>
-        <location filename="../app/windows/split_dialog.py" line="591"/>
+        <location filename="../app/windows/transaction_window.py" line="155"/>
+        <location filename="../app/windows/transaction_window.py" line="631"/>
+        <location filename="../app/windows/transaction_window.py" line="640"/>
         <source>New Transaction</source>
         <translation>Nueva transacción</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="154"/>
+        <location filename="../app/windows/transaction_window.py" line="157"/>
         <source>Split Transaction</source>
         <translation>Dividir transacción</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="195"/>
+        <location filename="../app/windows/transaction_window.py" line="198"/>
         <source>Date:</source>
         <translation>Fecha:</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="213"/>
+        <location filename="../app/windows/transaction_window.py" line="216"/>
         <source>Ref</source>
         <translation>Ref.</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="214"/>
+        <location filename="../app/windows/transaction_window.py" line="217"/>
         <source>Account</source>
         <translation>Cuenta</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="215"/>
+        <location filename="../app/windows/transaction_window.py" line="218"/>
         <source>Name</source>
         <translation>Nombre</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="216"/>
+        <location filename="../app/windows/transaction_window.py" line="219"/>
         <source>Memo</source>
         <translation>Nota</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="218"/>
+        <location filename="../app/windows/transaction_window.py" line="221"/>
         <source>Debit</source>
         <translation>Debe</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="219"/>
+        <location filename="../app/windows/transaction_window.py" line="222"/>
         <source>Credit</source>
         <translation>Haber</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="260"/>
+        <location filename="../app/windows/transaction_window.py" line="263"/>
         <source>Add Split...</source>
         <translation>Añadir división...</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="263"/>
+        <location filename="../app/windows/transaction_window.py" line="266"/>
         <source>Remove</source>
         <translation>Quitar</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="267"/>
+        <location filename="../app/windows/transaction_window.py" line="270"/>
+        <source>Delete transaction...</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/transaction_window.py" line="275"/>
         <source>Save Transaction</source>
         <translation>Guardar transacción</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="354"/>
+        <location filename="../app/windows/transaction_window.py" line="369"/>
         <source>Double-click to choose an account</source>
         <translation>Haga doble clic para elegir una cuenta</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="412"/>
+        <location filename="../app/windows/transaction_window.py" line="427"/>
         <source>Debits: &lt;b&gt;&lt;span style=&apos;color: %1&apos;&gt;%2&lt;/span&gt;&lt;/b&gt;</source>
         <translation>Debe: &lt;b&gt;&lt;span style=&apos;color: %1&apos;&gt;%2&lt;/span&gt;&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="419"/>
+        <location filename="../app/windows/transaction_window.py" line="434"/>
         <source>Credits: &lt;b&gt;&lt;span style=&apos;color: %1&apos;&gt;%2&lt;/span&gt;&lt;/b&gt;</source>
         <translation>Haber: &lt;b&gt;&lt;span style=&apos;color: %1&apos;&gt;%2&lt;/span&gt;&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="482"/>
+        <location filename="../app/windows/transaction_window.py" line="497"/>
         <source>New Account...</source>
         <translation>Nueva cuenta...</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="540"/>
-        <location filename="../app/windows/split_dialog.py" line="567"/>
-        <location filename="../app/windows/split_dialog.py" line="627"/>
+        <location filename="../app/windows/transaction_window.py" line="541"/>
+        <source>Delete Transaction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/transaction_window.py" line="589"/>
+        <location filename="../app/windows/transaction_window.py" line="616"/>
+        <location filename="../app/windows/transaction_window.py" line="676"/>
         <source>Post Split</source>
         <translation>Registrar división</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="542"/>
+        <location filename="../app/windows/transaction_window.py" line="591"/>
         <source>Assign an account to every added row before posting.</source>
         <translation>Asigne una cuenta a cada fila añadida antes de registrar.</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="567"/>
+        <location filename="../app/windows/transaction_window.py" line="616"/>
         <source>No database is open.</source>
         <translation>No hay ninguna base de datos abierta.</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="583"/>
+        <location filename="../app/windows/transaction_window.py" line="632"/>
         <source>Add at least one row before posting.</source>
         <translation>Añada al menos una fila antes de registrar.</translation>
     </message>
     <message>
-        <location filename="../app/windows/split_dialog.py" line="592"/>
-        <location filename="../app/windows/split_dialog.py" line="628"/>
+        <location filename="../app/windows/transaction_window.py" line="641"/>
+        <location filename="../app/windows/transaction_window.py" line="677"/>
         <source>Post failed:
 %1</source>
         <translation>Error al registrar:
@@ -1268,24 +1303,24 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>ingest</name>
     <message>
-        <location filename="../app/ingest/qfx.py" line="102"/>
+        <location filename="../app/ingest/qfx.py" line="108"/>
         <source>Unrecognized OFX date: %1</source>
         <translation>Fecha OFX no reconocida: %1</translation>
     </message>
     <message>
-        <location filename="../app/ingest/qif.py" line="52"/>
+        <location filename="../app/ingest/qif.py" line="58"/>
         <source>Unrecognized QIF date: %1</source>
         <translation>Fecha QIF no reconocida: %1</translation>
     </message>
     <message>
-        <location filename="../app/ingest/qfx.py" line="161"/>
-        <location filename="../app/ingest/qif.py" line="113"/>
+        <location filename="../app/ingest/qfx.py" line="172"/>
+        <location filename="../app/ingest/qif.py" line="124"/>
         <source>Account %1 was not found in the database</source>
         <translation>No se encontró la cuenta %1 en la base de datos</translation>
     </message>
     <message>
-        <location filename="../app/ingest/qfx.py" line="170"/>
-        <location filename="../app/ingest/qif.py" line="122"/>
+        <location filename="../app/ingest/qfx.py" line="181"/>
+        <location filename="../app/ingest/qif.py" line="133"/>
         <source>Account %1 is locked and cannot take new transactions</source>
         <translation>La cuenta %1 está bloqueada y no admite nuevas transacciones</translation>
     </message>
@@ -1293,60 +1328,70 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>matching</name>
     <message>
-        <location filename="../app/core/modify/matching.py" line="33"/>
-        <location filename="../app/core/modify/matching.py" line="116"/>
-        <location filename="../app/core/modify/matching.py" line="187"/>
-        <location filename="../app/core/modify/matching.py" line="244"/>
-        <location filename="../app/core/modify/matching.py" line="277"/>
-        <location filename="../app/core/modify/matching.py" line="314"/>
+        <location filename="../app/core/modify/matching.py" line="40"/>
+        <location filename="../app/core/modify/matching.py" line="123"/>
+        <location filename="../app/core/modify/matching.py" line="186"/>
+        <location filename="../app/core/modify/matching.py" line="344"/>
+        <location filename="../app/core/modify/matching.py" line="377"/>
+        <location filename="../app/core/modify/matching.py" line="414"/>
         <source>Imported transaction %1 was not found</source>
         <translation>No se encontró la transacción importada %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="42"/>
+        <location filename="../app/core/modify/matching.py" line="49"/>
         <source>Imported transaction %1 is not matched to an entry</source>
         <translation>La transacción importada %1 no está vinculada a un asiento</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="125"/>
+        <location filename="../app/core/modify/matching.py" line="132"/>
         <source>Imported transaction %1 is not a tentative match</source>
         <translation>La transacción importada %1 no es una coincidencia tentativa</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="136"/>
+        <location filename="../app/core/modify/matching.py" line="143"/>
         <source>Imported transaction %1 has no suggested entry</source>
         <translation>La transacción importada %1 no tiene asiento sugerido</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="156"/>
-        <location filename="../app/core/modify/matching.py" line="366"/>
+        <location filename="../app/core/modify/matching.py" line="163"/>
+        <location filename="../app/core/modify/matching.py" line="466"/>
         <source>Entry %1 already stands for another imported line</source>
         <translation>El asiento %1 ya representa otra línea importada</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="199"/>
-        <location filename="../app/core/modify/matching.py" line="256"/>
-        <location filename="../app/core/modify/matching.py" line="326"/>
+        <location filename="../app/core/modify/matching.py" line="198"/>
+        <location filename="../app/core/modify/matching.py" line="356"/>
+        <location filename="../app/core/modify/matching.py" line="426"/>
         <source>Imported transaction %1 is not awaiting review</source>
         <translation>La transacción importada %1 no está pendiente de revisión</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="286"/>
+        <location filename="../app/core/modify/matching.py" line="285"/>
+        <source>Account %1 was not found</source>
+        <translation type="unfinished">No se encontró la cuenta %1</translation>
+    </message>
+    <message>
+        <location filename="../app/core/modify/matching.py" line="294"/>
+        <source>Imported transaction %1 is zero and needs no counterpart</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/core/modify/matching.py" line="386"/>
         <source>Imported transaction %1 is not excluded</source>
         <translation>La transacción importada %1 no está excluida</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="337"/>
+        <location filename="../app/core/modify/matching.py" line="437"/>
         <source>Entry %1 was not found</source>
         <translation>No se encontró el asiento %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="346"/>
+        <location filename="../app/core/modify/matching.py" line="446"/>
         <source>Entry %1 must sit on the line&apos;s account</source>
         <translation>El asiento %1 debe estar en la cuenta de la línea</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/matching.py" line="398"/>
+        <location filename="../app/core/modify/matching.py" line="498"/>
         <source>Import run %1 was not found</source>
         <translation>No se encontró la ejecución de importación %1</translation>
     </message>
@@ -1374,7 +1419,7 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation>Informes</translation>
     </message>
     <message>
-        <location filename="../app/sections/import_review.py" line="232"/>
+        <location filename="../app/sections/import_review.py" line="239"/>
         <source>Import</source>
         <translation>Importar</translation>
     </message>
@@ -1387,32 +1432,37 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>transactions</name>
     <message>
-        <location filename="../app/core/modify/transactions.py" line="68"/>
+        <location filename="../app/core/modify/transactions.py" line="69"/>
         <source>Transaction %1 cannot be countered: it must hold exactly one non-zero entry</source>
         <translation>La transacción %1 no se puede compensar: debe tener exactamente un asiento distinto de cero</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/transactions.py" line="81"/>
-        <location filename="../app/core/modify/transactions.py" line="150"/>
-        <location filename="../app/core/modify/transactions.py" line="195"/>
-        <location filename="../app/core/modify/transactions.py" line="264"/>
+        <location filename="../app/core/modify/transactions.py" line="82"/>
+        <location filename="../app/core/modify/transactions.py" line="151"/>
+        <location filename="../app/core/modify/transactions.py" line="196"/>
+        <location filename="../app/core/modify/transactions.py" line="265"/>
         <source>Account %1 was not found</source>
         <translation>No se encontró la cuenta %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/transactions.py" line="95"/>
-        <location filename="../app/core/modify/transactions.py" line="139"/>
-        <location filename="../app/core/modify/transactions.py" line="316"/>
-        <location filename="../app/core/modify/transactions.py" line="337"/>
+        <location filename="../app/core/modify/transactions.py" line="96"/>
+        <location filename="../app/core/modify/transactions.py" line="140"/>
+        <location filename="../app/core/modify/transactions.py" line="334"/>
+        <location filename="../app/core/modify/transactions.py" line="366"/>
         <source>Transaction %1 was not found</source>
         <translation>No se encontró la transacción %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/transactions.py" line="254"/>
-        <location filename="../app/core/modify/transactions.py" line="294"/>
-        <location filename="../app/core/modify/transactions.py" line="357"/>
+        <location filename="../app/core/modify/transactions.py" line="255"/>
+        <location filename="../app/core/modify/transactions.py" line="307"/>
+        <location filename="../app/core/modify/transactions.py" line="386"/>
         <source>Entry %1 was not found</source>
         <translation>No se encontró el asiento %1</translation>
+    </message>
+    <message>
+        <location filename="../app/core/modify/transactions.py" line="285"/>
+        <source>Account %1 is locked; its entries cannot be removed</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1433,7 +1483,17 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation>Esta función está en desarrollo.</translation>
     </message>
     <message>
-        <location filename="../app/util.py" line="367"/>
+        <location filename="../app/util.py" line="361"/>
+        <source>Delete Transaction</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/util.py" line="362"/>
+        <source>Delete this transaction? This cannot be undone.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/util.py" line="384"/>
         <source>New Account</source>
         <translation>Nueva cuenta</translation>
     </message>

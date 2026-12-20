@@ -23,6 +23,7 @@ class AccountRow(NamedTuple):
     side: AccountSide
     parent_id: int | None
     balance: Amount | None = None
+    locked: bool = False
 
 
 class AccountMenuItem(NamedTuple):
@@ -172,9 +173,9 @@ def fetch_account_lookup() -> dict[int, AccountRow]:
 
     One light query over the account tree serves the views that need an
     account's full name path (entry and transaction tooltips) together
-    with its side (the split dialog's column choice), so they no longer
-    each run their own traversal. The balance aggregate is deliberately
-    not selected.
+    with its side (the split dialog's column choice) and lock state, so
+    they no longer each run their own traversal. The balance aggregate
+    is deliberately not selected.
     """
     account_tree = _account_tree_cte()
     stmt = select(
@@ -183,6 +184,7 @@ def fetch_account_lookup() -> dict[int, AccountRow]:
         account_tree.c.full_name,
         account_tree.c.side,
         account_tree.c.parent_id,
+        account_tree.c.locked,
     )
     with session_scope() as session:
         rows = session.execute(stmt).all()
@@ -193,8 +195,9 @@ def fetch_account_lookup() -> dict[int, AccountRow]:
             full_name=full_name,
             side=side,
             parent_id=parent_id,
+            locked=locked,
         )
-        for account_id, name, full_name, side, parent_id in rows
+        for account_id, name, full_name, side, parent_id, locked in rows
     }
 
 
@@ -214,6 +217,7 @@ def fetch_account_rows() -> list[AccountRow]:
         account_tree.c.side,
         account_tree.c.parent_id,
         account_tree.c.balance,
+        account_tree.c.locked,
     ).order_by(account_tree.c.full_name)
     with session_scope() as session:
         rows = session.execute(stmt).all()

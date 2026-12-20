@@ -7,10 +7,11 @@ from datetime import date
 from typing import NamedTuple
 
 from PySide6.QtCore import QCoreApplication
+from sqlalchemy import update as sql_update
 
 from app.core.database import session_scope
 from app.core.modify.accounts import locked_message
-from app.core.schema import Account, Entry, Transaction
+from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, Amount, Debit, EntryStatus
 from app.i18n import format_placeholders
 
@@ -278,12 +279,24 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
             entry.amount = update.amount
 
 
+def _locked_entry_message(name: str) -> str:
+    """The refusal raised when removing an entry on a locked account."""
+    return format_placeholders(
+        QCoreApplication.translate(
+            "transactions",
+            "Account %1 is locked; its entries cannot be removed",
+        ),
+        repr(name),
+    )
+
+
 def delete_entries(entry_ids: Sequence[int]) -> None:
     """Delete the listed entries in one session.
 
-    Raises ValueError if any entry id is unknown, or if any entry is a
-    confirmed bank record: the Entry mapper refuses to delete cleared or
-    reconciled entries, and the whole session rolls back.
+    Raises ValueError if any entry id is unknown, if any entry's
+    account is locked, or if any entry is a confirmed bank record: the
+    Entry mapper refuses to delete cleared or reconciled entries, and
+    the whole session rolls back.
     """
     with session_scope() as session:
         for entry_id in entry_ids:
@@ -297,16 +310,21 @@ def delete_entries(entry_ids: Sequence[int]) -> None:
                         repr(entry_id),
                     )
                 )
+            if entry.account.locked:
+                raise ValueError(_locked_entry_message(entry.account.name))
             session.delete(entry)
 
 
 def delete_transaction(transaction_id: int) -> None:
     """Delete the transaction, cascading its entries away with it.
 
-    Raises ValueError if the transaction id is unknown. The cascade
-    deletes the entries with the transaction, and confirmed entries
-    (cleared or reconciled) block it — the Entry mapper refuses to
-    delete them — so a transaction still holding any also raises.
+    Raises ValueError if the transaction id is unknown, if any entry's
+    account is locked, or if any entry is a confirmed bank record: the
+    cascade deletes the entries with the transaction, and confirmed
+    entries (cleared or reconciled) block it — the Entry mapper refuses
+    to delete them — so a transaction still holding any also raises.
+    Attachments owned by the transaction are unlinked rather than
+    deleted: their owner columns are cleared and the rows remain.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
@@ -319,6 +337,17 @@ def delete_transaction(transaction_id: int) -> None:
                     repr(transaction_id),
                 )
             )
+        for entry in txn.entries:
+            if entry.account.locked:
+                raise ValueError(_locked_entry_message(entry.account.name))
+        session.execute(
+            sql_update(Attachment)
+            .where(
+                Attachment.owner_type == "Transaction",
+                Attachment.owner_id == transaction_id,
+            )
+            .values(owner_id=None, owner_type=None)
+        )
         session.delete(txn)
 
 
