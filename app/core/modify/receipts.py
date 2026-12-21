@@ -12,21 +12,23 @@ from sqlalchemy.orm import Session
 from app.core.database import session_scope
 from app.core.modify.accounts import locked_message
 from app.core.schema import Account, Entry, Receipt, Transaction
-from app.core.types import AccountSide, Amount, ReceiptStatus
+from app.core.types import Amount, ReceiptStatus
 from app.i18n import format_placeholders
 
 
 class ReceiptDetails(NamedTuple):
     """The receipt's own details, as entered in the booking dialog.
 
-    ``amount`` is the receipt total as a positive magnitude; the entry's
-    sign is derived from the account's side when booking. ``name`` and
+    ``account_id`` and ``amount`` may be unset so a draft can be saved
+    before the user decides how to book the receipt; booking and matching
+    require both. ``amount`` is the receipt total signed relative to the
+    account's natural balance, like every other Amount. ``name`` and
     ``memo`` are the payee and note; either may be empty.
     """
 
     date: date
-    account_id: int
-    amount: Amount
+    account_id: int | None = None
+    amount: Amount | None = None
     name: str | None = None
     memo: str | None = None
 
@@ -60,13 +62,33 @@ def _pending_receipt(session: Session, receipt_id: int) -> Receipt:
 
 
 def _validate_amount(amount: Amount) -> None:
-    """Reject a receipt total that is not a positive finite value."""
-    if not amount.is_finite() or amount <= 0:
+    """Reject a receipt total that is zero or not finite."""
+    if not amount.is_finite() or amount == 0:
         raise ValueError(
             QCoreApplication.translate(
-                "receipts", "A receipt needs a positive amount"
+                "receipts", "A receipt needs a non-zero amount"
             )
         )
+
+
+def _booking_details(details: ReceiptDetails) -> tuple[int, Amount]:
+    """Validate and return the account id and amount required for booking.
+
+    Raises ValueError if the account is unset or the amount is unset or
+    not a positive finite value.
+    """
+    if details.account_id is None:
+        raise ValueError(
+            QCoreApplication.translate("receipts", "A receipt needs an account")
+        )
+    if details.amount is None:
+        raise ValueError(
+            QCoreApplication.translate(
+                "receipts", "A receipt needs a non-zero amount"
+            )
+        )
+    _validate_amount(details.amount)
+    return details.account_id, details.amount
 
 
 def _apply_details(receipt: Receipt, details: ReceiptDetails) -> None:
@@ -90,40 +112,34 @@ def book_receipt(receipt_id: int, details: ReceiptDetails) -> int:
     """Book a pending receipt as a new transaction; returns its id.
 
     The transaction carries one entry on the account that paid, dated
-    *details.date*, with the receipt total signed relative to the
-    account's natural balance (money out decreases a debit-side account
-    and increases a credit-side one). The receipt is linked to that
-    entry, its attachment is re-owned by the entry so the ledger's
-    paperclip and attachment viewer pick it up, and the receipt is
-    marked BOOKED with the entered details saved. Raises ValueError if
-    the receipt id is unknown, the receipt is not pending, the account
-    is unknown or locked, or the amount is not a positive finite value;
-    the whole booking rolls back in that case, so no partial transaction
-    is left behind.
+    *details.date*, with the receipt total already signed relative to
+    the account's natural balance. The receipt is linked to that entry,
+    its attachment is re-owned by the entry so the ledger's paperclip
+    and attachment viewer pick it up, and the receipt is marked BOOKED
+    with the entered details saved. Raises ValueError if the receipt id
+    is unknown, the receipt is not pending, the account is unset or
+    unknown or locked, or the amount is unset or zero or not finite; the
+    whole booking rolls back in that case, so no partial transaction is
+    left behind.
     """
-    _validate_amount(details.amount)
+    account_id, amount = _booking_details(details)
     with session_scope() as session:
         receipt = _pending_receipt(session, receipt_id)
-        account = session.get(Account, details.account_id)
+        account = session.get(Account, account_id)
         if account is None:
             raise ValueError(
                 format_placeholders(
                     QCoreApplication.translate(
                         "receipts", "Account %1 was not found"
                     ),
-                    repr(details.account_id),
+                    repr(account_id),
                 )
             )
         if account.locked:
             raise ValueError(locked_message(account.name))
         txn = Transaction(date=details.date)
-        signed = (
-            -details.amount
-            if account.side == AccountSide.DEBIT
-            else details.amount
-        )
         entry = Entry(
-            amount=signed,
+            amount=amount,
             name=details.name,
             memo=details.memo,
             account=account,
@@ -147,11 +163,11 @@ def match_receipt(
     saves the entered details, links to that entry, and its attachment
     is re-owned by the entry. The entry itself is left untouched — a
     receipt is evidence, not a bank confirmation. Raises ValueError if
-    the receipt id is unknown, the receipt is not pending, the entry is
-    unknown, sits on another account, or already has a receipt, or the
-    amount is not a positive finite value.
+    the receipt id is unknown, the receipt is not pending, the account
+    is unset, the entry is unknown, sits on another account, or already
+    has a receipt, or the amount is unset or zero or not finite.
     """
-    _validate_amount(details.amount)
+    account_id, _ = _booking_details(details)
     with session_scope() as session:
         receipt = _pending_receipt(session, receipt_id)
         entry = session.get(Entry, entry_id)
@@ -164,7 +180,7 @@ def match_receipt(
                     repr(entry_id),
                 )
             )
-        if entry.account_id != details.account_id:
+        if entry.account_id != account_id:
             raise ValueError(
                 format_placeholders(
                     QCoreApplication.translate(
@@ -187,6 +203,33 @@ def match_receipt(
             )
         _apply_details(receipt, details)
         _link_entry(receipt, entry)
+
+
+def save_receipt_details(receipt_id: int, details: ReceiptDetails) -> None:
+    """Save the receipt's entered details without booking it.
+
+    The receipt stays PENDING; the account and amount may be unset, so a
+    draft can be saved before the user decides how to book the receipt.
+    Raises ValueError if the receipt id is unknown, the receipt is not
+    pending, the account is unknown, or a provided amount is zero or not
+    finite.
+    """
+    if details.amount is not None:
+        _validate_amount(details.amount)
+    with session_scope() as session:
+        receipt = _pending_receipt(session, receipt_id)
+        if details.account_id is not None:
+            account = session.get(Account, details.account_id)
+            if account is None:
+                raise ValueError(
+                    format_placeholders(
+                        QCoreApplication.translate(
+                            "receipts", "Account %1 was not found"
+                        ),
+                        repr(details.account_id),
+                    )
+                )
+        _apply_details(receipt, details)
 
 
 def unmatch_receipt(receipt_id: int) -> None:

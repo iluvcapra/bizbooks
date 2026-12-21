@@ -56,7 +56,7 @@ def _book(db, receipt_id: int) -> int:
         ReceiptDetails(
             date=date(2026, 3, 1),
             account_id=cash_id,
-            amount=Decimal("10.00"),
+            amount=Decimal("-10.00"),
             name="Paper Co",
             memo="supplies",
         ),
@@ -133,7 +133,7 @@ def test_view_shows_booked_details(qtbot, receipt_db, tmp_path):
 
     assert _cell_text(source._table, 0, 1) == "Booked"
     assert _cell_text(source._table, 0, 3) == "Cash"
-    assert _cell_text(source._table, 0, 4) == "10.00"
+    assert _cell_text(source._table, 0, 4) == "-10.00"
     assert _cell_text(source._table, 0, 5) == "Paper Co"
     assert _cell_text(source._table, 0, 6) == "supplies"
 

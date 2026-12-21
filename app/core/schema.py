@@ -397,9 +397,10 @@ class Receipt(Base):
     ``date`` and ``memo`` are the defaults taken from the file at import
     time — its creation date and its name. ``account_id``, ``amount``,
     and ``name`` are the receipt's own details, filled in by the user
-    when booking: the account that paid, the receipt total (a positive
-    magnitude; the entry's sign is derived from the account's side), and
-    the payee. ``imported_at`` records when the receipt was added.
+    when booking: the account that paid, the receipt total signed
+    relative to the account's natural balance (money out is negative on
+    a debit-side account and positive on a credit-side one), and the
+    payee. ``imported_at`` records when the receipt was added.
 
     ``entry_id`` is unique: an entry carries at most one receipt. Extra
     evidence for the same entry goes through the Attachment workflow.

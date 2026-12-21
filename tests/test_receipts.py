@@ -21,6 +21,7 @@ from app.core.modify.receipts import (
     book_receipt,
     discard_receipt,
     match_receipt,
+    save_receipt_details,
     unmatch_receipt,
 )
 from app.core.modify.transactions import delete_transaction
@@ -64,7 +65,7 @@ def _import_one(db: Database, tmp_path: Path, name: str = "receipt.png") -> int:
 
 def _details(
     account_id: int,
-    amount: str = "12.50",
+    amount: str = "-12.50",
     *,
     name: str | None = "Paper Co",
     memo: str | None = "supplies",
@@ -219,7 +220,7 @@ def test_book_receipt_creates_entry_on_debit_account(tmp_path):
     receipt_id = _import_one(db, tmp_path, "supplies.png")
     cash_id = _account_id(db, "Cash")
 
-    txn_id = book_receipt(receipt_id, _details(cash_id, "12.50"))
+    txn_id = book_receipt(receipt_id, _details(cash_id, "-12.50"))
 
     with db.session_scope() as session:
         txn = session.get(Transaction, txn_id)
@@ -242,7 +243,7 @@ def test_book_receipt_creates_entry_on_debit_account(tmp_path):
     assert booked.transaction_id == txn_id
     assert booked.account_id == cash_id
     assert booked.account_name == "Cash"
-    assert booked.amount == Decimal("12.50")
+    assert booked.amount == Decimal("-12.50")
     assert booked.name == "Paper Co"
     assert booked.memo == "supplies"
     assert booked.date == date(2026, 3, 1)
@@ -254,7 +255,7 @@ def test_book_receipt_creates_entry_on_debit_account(tmp_path):
         assert attachment.owner_id == entry_id
 
 
-def test_book_receipt_flips_sign_for_credit_side_account(tmp_path):
+def test_book_receipt_uses_natural_balance_amount_for_credit_account(tmp_path):
     db = _make_db(tmp_path)
     receipt_id = _import_one(db, tmp_path, "lunch.png")
     card_id = _account_id(db, "Credit Card")
@@ -270,6 +271,9 @@ def test_book_receipt_flips_sign_for_credit_side_account(tmp_path):
         txn = session.get(Transaction, txn_id)
         assert txn is not None
         assert len(txn.entries) == 1
+    booked = fetch_receipt(receipt_id)
+    assert booked is not None
+    assert booked.amount == Decimal("20.00")
 
 
 def test_book_receipt_rejects_locked_account(tmp_path):
@@ -302,14 +306,13 @@ def test_book_receipt_rejects_unknown_account(tmp_path):
         book_receipt(receipt_id, _details(999))
 
 
-@pytest.mark.parametrize("amount", ["0", "-1.00"])
-def test_book_receipt_rejects_non_positive_amount(tmp_path, amount):
+def test_book_receipt_rejects_zero_amount(tmp_path):
     db = _make_db(tmp_path)
     receipt_id = _import_one(db, tmp_path)
     cash_id = _account_id(db, "Cash")
 
-    with pytest.raises(ValueError, match="positive amount"):
-        book_receipt(receipt_id, _details(cash_id, amount))
+    with pytest.raises(ValueError, match="non-zero amount"):
+        book_receipt(receipt_id, _details(cash_id, "0"))
 
     receipt = fetch_receipt(receipt_id)
     assert receipt is not None
@@ -331,7 +334,127 @@ def test_book_receipt_rejects_already_booked_receipt(tmp_path):
     book_receipt(receipt_id, _details(cash_id))
 
     with pytest.raises(ValueError, match="already booked"):
-        book_receipt(receipt_id, _details(cash_id, "5.00"))
+        book_receipt(receipt_id, _details(cash_id, "-5.00"))
+
+
+def test_book_receipt_requires_account(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path)
+
+    with pytest.raises(ValueError, match="needs an account"):
+        book_receipt(
+            receipt_id,
+            ReceiptDetails(date=date(2026, 3, 1), amount=Decimal("-12.50")),
+        )
+
+
+def test_book_receipt_requires_amount(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path)
+    cash_id = _account_id(db, "Cash")
+
+    with pytest.raises(ValueError, match="non-zero amount"):
+        book_receipt(
+            receipt_id,
+            ReceiptDetails(date=date(2026, 3, 1), account_id=cash_id),
+        )
+
+
+def test_save_receipt_details_keeps_receipt_pending(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path, "supplies.png")
+    cash_id = _account_id(db, "Cash")
+
+    save_receipt_details(
+        receipt_id,
+        ReceiptDetails(
+            date=date(2026, 3, 1),
+            account_id=cash_id,
+            amount=Decimal("-12.50"),
+            name="Paper Co",
+            memo="supplies",
+        ),
+    )
+
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.status is ReceiptStatus.PENDING
+    assert saved.entry_id is None
+    assert saved.transaction_id is None
+    assert saved.date == date(2026, 3, 1)
+    assert saved.account_id == cash_id
+    assert saved.account_name == "Cash"
+    assert saved.amount == Decimal("-12.50")
+    assert saved.name == "Paper Co"
+    assert saved.memo == "supplies"
+    assert fetch_pending_receipt_count() == 1
+    with db.session_scope() as session:
+        attachment = session.scalars(select(Attachment)).one()
+        assert attachment.owner_type is None
+        assert attachment.owner_id is None
+
+
+def test_save_receipt_details_allows_blank_account_and_amount(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path, "supplies.png")
+
+    save_receipt_details(
+        receipt_id,
+        ReceiptDetails(
+            date=date(2026, 3, 1),
+            name="Paper Co",
+            memo="supplies",
+        ),
+    )
+
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.status is ReceiptStatus.PENDING
+    assert saved.account_id is None
+    assert saved.amount is None
+    assert saved.name == "Paper Co"
+    assert saved.memo == "supplies"
+
+
+def test_save_receipt_details_rejects_booked_receipt(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path)
+    cash_id = _account_id(db, "Cash")
+    book_receipt(receipt_id, _details(cash_id))
+
+    with pytest.raises(ValueError, match="already booked"):
+        save_receipt_details(receipt_id, _details(cash_id))
+
+
+def test_save_receipt_details_rejects_unknown_account(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path)
+
+    with pytest.raises(ValueError, match="was not found"):
+        save_receipt_details(
+            receipt_id,
+            ReceiptDetails(
+                date=date(2026, 3, 1),
+                account_id=999,
+                amount=Decimal("-12.50"),
+            ),
+        )
+
+
+def test_save_receipt_details_rejects_zero_amount(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path)
+    cash_id = _account_id(db, "Cash")
+
+    with pytest.raises(ValueError, match="non-zero amount"):
+        save_receipt_details(
+            receipt_id,
+            ReceiptDetails(
+                date=date(2026, 3, 1),
+                account_id=cash_id,
+                amount=Decimal(0),
+            ),
+        )
 
 
 def test_match_receipt_links_existing_entry_without_modifying_it(tmp_path):
@@ -356,7 +479,7 @@ def test_match_receipt_links_existing_entry_without_modifying_it(tmp_path):
     assert matched.entry_id == entry_id
     assert matched.transaction_id == txn_id
     assert matched.account_id == cash_id
-    assert matched.amount == Decimal("12.50")
+    assert matched.amount == Decimal("-12.50")
     assert matched.name == "Paper Co"
     assert matched.memo == "supplies"
     assert fetch_pending_receipt_count() == 0
@@ -423,7 +546,7 @@ def test_unmatch_receipt_returns_it_to_pending(tmp_path):
     assert receipt.transaction_id is None
     # The entered details are kept for the next booking.
     assert receipt.account_id == cash_id
-    assert receipt.amount == Decimal("12.50")
+    assert receipt.amount == Decimal("-12.50")
     assert receipt.name == "Paper Co"
     assert receipt.memo == "supplies"
     assert fetch_pending_receipt_count() == 1

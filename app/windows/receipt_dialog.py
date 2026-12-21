@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
@@ -16,12 +17,14 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from app.core.database import default_database
 from app.core.fetch import (
+    fetch_account_lookup,
     fetch_accounts,
     fetch_receipt,
     fetch_receipt_content,
@@ -31,7 +34,9 @@ from app.core.modify.receipts import (
     ReceiptDetails,
     book_receipt,
     match_receipt,
+    save_receipt_details,
 )
+from app.core.types import AccountSide
 from app.i18n import format_placeholders
 from app.views.receipt_preview import ReceiptPreview
 from app.windows.match_dialog import MatchDialog
@@ -58,11 +63,12 @@ class ReceiptDialog(UiStateMixin, QDialog):
     Shows the receipt file on the left and the receipt's own details on
     the right: the date, the account that paid, the amount, the name,
     and the memo. The date and memo default from the receipt; the rest
-    start empty. The user can then either match the receipt to an
-    existing entry on the selected account, or create a new transaction
-    carrying an entry for the receipt. Creating a transaction leaves the
-    new transaction's id in ``created_transaction_id`` so the caller can
-    open it in the split dialog to add counterpart legs.
+    start empty. The user can save the entered details as a draft, match
+    the receipt to an existing entry on the selected account, or create
+    a new transaction carrying an entry for the receipt. Creating a
+    transaction leaves the new transaction's id in
+    ``created_transaction_id`` so the caller can open it in the split
+    dialog to add counterpart legs.
     """
 
     def __init__(self, receipt_id: int, parent: QWidget | None = None) -> None:
@@ -81,29 +87,36 @@ class ReceiptDialog(UiStateMixin, QDialog):
             self._content = None
 
         layout = QVBoxLayout(self)
-        body = QHBoxLayout()
-        layout.addLayout(body, 1)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+        layout.addWidget(splitter, 1)
 
         if self._content is not None:
-            preview = ReceiptPreview(
+            preview_widget: QWidget = ReceiptPreview(
                 self._content.content,
                 self._content.mime_type,
                 self._content.file_name,
                 self,
             )
-            body.addWidget(preview, 1)
         else:
             missing = QLabel(self.tr("Preview not available"))
             missing.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            body.addWidget(missing, 1)
+            preview_widget = missing
+        splitter.addWidget(preview_widget)
 
-        form = QVBoxLayout()
-        body.addLayout(form, 1)
+        form_widget = QWidget()
+        form = QVBoxLayout(form_widget)
+        form.setContentsMargins(0, 0, 0, 0)
+        splitter.addWidget(form_widget)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([450, 450])
+        self._splitter = splitter
 
         hint = QLabel(
             self.tr(
-                "Match this receipt to an existing entry, or create a new "
-                "transaction from it."
+                "Save the details, match this receipt to an existing entry, "
+                "or create a new transaction from it."
             )
         )
         hint.setWordWrap(True)
@@ -126,10 +139,15 @@ class ReceiptDialog(UiStateMixin, QDialog):
         self._account_combo = QComboBox()
         self._account_combo.addItem(self.tr("Select account..."), None)
         self._account_locked: dict[int, bool] = {}
+        self._account_sides: dict[int, AccountSide] = {}
         if default_database() is not None:
+            lookup = fetch_account_lookup()
             for account in fetch_accounts():
                 self._account_combo.addItem(account.label, account.id)
                 self._account_locked[account.id] = account.locked
+                row = lookup.get(account.id)
+                if row is not None:
+                    self._account_sides[account.id] = row.side
         if self._receipt is not None and self._receipt.account_id is not None:
             index = self._account_combo.findData(self._receipt.account_id)
             if index >= 0:
@@ -139,7 +157,7 @@ class ReceiptDialog(UiStateMixin, QDialog):
         self._amount_edit = QLineEdit()
         self._amount_edit.setPlaceholderText("0.00")
         if self._receipt is not None and self._receipt.amount is not None:
-            self._amount_edit.setText(f"{self._receipt.amount:,.2f}")
+            self._amount_edit.setText(f"{abs(self._receipt.amount):,.2f}")
         fields.addRow(self.tr("Amount:"), self._amount_edit)
 
         self._name_edit = QLineEdit()
@@ -152,6 +170,18 @@ class ReceiptDialog(UiStateMixin, QDialog):
             self._memo_edit.setText(self._receipt.memo)
         fields.addRow(self.tr("Memo:"), self._memo_edit)
 
+        field_font = QFont()
+        field_font.setPointSize(13)
+        for field in (
+            self._date_edit,
+            self._account_combo,
+            self._amount_edit,
+            self._name_edit,
+            self._memo_edit,
+        ):
+            field.setFont(field_font)
+            field.setMinimumHeight(34)
+
         form.addStretch()
 
         match_button = QPushButton(self.tr("Match to Entry..."))
@@ -160,12 +190,16 @@ class ReceiptDialog(UiStateMixin, QDialog):
         create_button = QPushButton(self.tr("Create Transaction..."))
         create_button.clicked.connect(self._create)
         self._create_button = create_button
+        save_button = QPushButton(self.tr("Save"))
+        save_button.clicked.connect(self._save)
+        self._save_button = save_button
         cancel_button = QPushButton(self.tr("Cancel"))
         cancel_button.clicked.connect(self.reject)
 
         button_row = QHBoxLayout()
         button_row.addStretch()
         button_row.addWidget(cancel_button)
+        button_row.addWidget(save_button)
         button_row.addWidget(match_button)
         button_row.addWidget(create_button)
         layout.addLayout(button_row)
@@ -202,24 +236,45 @@ class ReceiptDialog(UiStateMixin, QDialog):
         )
         self._create_button.setEnabled(not locked)
 
-    def _details(self) -> ReceiptDetails | None:
-        """Build the receipt details from the form, or None after a warning."""
+    def _draft_details(self) -> ReceiptDetails | None:
+        """Build the receipt details from the form, allowing blanks.
+
+        The account and amount may be left unset for a draft; a
+        non-empty amount must still be a valid positive value, and it is
+        converted to the account's natural-balance sign.
+        """
         account_id = self._selected_account_id()
-        if account_id is None:
-            QMessageBox.warning(
-                self,
-                self.tr("Book Receipt"),
-                self.tr("Select the account that paid the receipt."),
+        amount_text = self._amount_edit.text().strip()
+        amount: Decimal | None = None
+        if amount_text:
+            magnitude = _parse_amount(amount_text)
+            if magnitude is None:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Book Receipt"),
+                    self.tr("Enter a valid positive amount."),
+                )
+                return None
+            if account_id is None:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Book Receipt"),
+                    self.tr("Select the account that paid the receipt."),
+                )
+                return None
+            side = self._account_sides.get(account_id)
+            if side is None:
+                QMessageBox.warning(
+                    self,
+                    self.tr("Book Receipt"),
+                    self.tr("Select the account that paid the receipt."),
+                )
+                return None
+            amount = (
+                -magnitude
+                if side == AccountSide.DEBIT
+                else magnitude
             )
-            return None
-        amount = _parse_amount(self._amount_edit.text().strip())
-        if amount is None:
-            QMessageBox.warning(
-                self,
-                self.tr("Book Receipt"),
-                self.tr("Enter a valid positive amount."),
-            )
-            return None
         picked = self._date_edit.date()
         return ReceiptDetails(
             date=date(picked.year(), picked.month(), picked.day()),
@@ -229,9 +284,32 @@ class ReceiptDialog(UiStateMixin, QDialog):
             memo=self._memo_edit.text().strip() or None,
         )
 
+    def _details(self) -> ReceiptDetails | None:
+        """Build the receipt details, requiring an account and amount."""
+        details = self._draft_details()
+        if details is None:
+            return None
+        if details.account_id is None:
+            QMessageBox.warning(
+                self,
+                self.tr("Book Receipt"),
+                self.tr("Select the account that paid the receipt."),
+            )
+            return None
+        if details.amount is None:
+            QMessageBox.warning(
+                self,
+                self.tr("Book Receipt"),
+                self.tr("Enter a valid positive amount."),
+            )
+            return None
+        return details
+
     def _summary(self, details: ReceiptDetails) -> str:
         """A one-line summary of the receipt for the match picker."""
-        parts = [details.date.isoformat(), f"{details.amount:,.2f}"]
+        parts = [details.date.isoformat()]
+        if details.amount is not None:
+            parts.append(f"{details.amount:,.2f}")
         if details.name:
             parts.append(details.name)
         return "  ".join(parts)
@@ -248,11 +326,14 @@ class ReceiptDialog(UiStateMixin, QDialog):
         details = self._details()
         if details is None:
             return
+        account_id = details.account_id
+        if account_id is None:
+            return
         picker = MatchDialog(
             self,
-            account_id=details.account_id,
+            account_id=account_id,
             summary=self._summary(details),
-            candidates=fetch_receipt_match_candidates(details.account_id),
+            candidates=fetch_receipt_match_candidates(account_id),
             title=self.tr("Match Receipt to Entry"),
             claimed_tooltip=self.tr("Already has a receipt"),
         )
@@ -266,6 +347,29 @@ class ReceiptDialog(UiStateMixin, QDialog):
                 self,
                 self.tr("Book Receipt"),
                 format_placeholders(self.tr("Matching failed:\n%1"), exc),
+            )
+            return
+        self.accept()
+
+    def _save(self) -> None:
+        """Save the entered details without booking the receipt."""
+        if default_database() is None:
+            QMessageBox.warning(
+                self,
+                self.tr("Book Receipt"),
+                self.tr("No database is open."),
+            )
+            return
+        details = self._draft_details()
+        if details is None:
+            return
+        try:
+            save_receipt_details(self._receipt_id, details)
+        except ValueError as exc:
+            QMessageBox.critical(
+                self,
+                self.tr("Book Receipt"),
+                format_placeholders(self.tr("Saving failed:\n%1"), exc),
             )
             return
         self.accept()

@@ -1014,106 +1014,127 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>ReceiptDialog</name>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="70"/>
-        <location filename="../app/windows/receipt_dialog.py" line="211"/>
-        <location filename="../app/windows/receipt_dialog.py" line="219"/>
-        <location filename="../app/windows/receipt_dialog.py" line="244"/>
-        <location filename="../app/windows/receipt_dialog.py" line="267"/>
-        <location filename="../app/windows/receipt_dialog.py" line="278"/>
-        <location filename="../app/windows/receipt_dialog.py" line="292"/>
+        <location filename="../app/windows/receipt_dialog.py" line="76"/>
+        <location filename="../app/windows/receipt_dialog.py" line="254"/>
+        <location filename="../app/windows/receipt_dialog.py" line="261"/>
+        <location filename="../app/windows/receipt_dialog.py" line="269"/>
+        <location filename="../app/windows/receipt_dialog.py" line="295"/>
+        <location filename="../app/windows/receipt_dialog.py" line="302"/>
+        <location filename="../app/windows/receipt_dialog.py" line="322"/>
+        <location filename="../app/windows/receipt_dialog.py" line="348"/>
+        <location filename="../app/windows/receipt_dialog.py" line="359"/>
+        <location filename="../app/windows/receipt_dialog.py" line="371"/>
+        <location filename="../app/windows/receipt_dialog.py" line="382"/>
+        <location filename="../app/windows/receipt_dialog.py" line="396"/>
         <source>Book Receipt</source>
         <translation>Contabilizar recibo</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="96"/>
+        <location filename="../app/windows/receipt_dialog.py" line="102"/>
         <source>Preview not available</source>
         <translation>Vista previa no disponible</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="105"/>
-        <source>Match this receipt to an existing entry, or create a new transaction from it.</source>
-        <translation>Vincule este recibo a un asiento existente o cree una nueva transacción a partir de él.</translation>
-    </message>
-    <message>
-        <location filename="../app/windows/receipt_dialog.py" line="124"/>
+        <location filename="../app/windows/receipt_dialog.py" line="137"/>
         <source>Date:</source>
         <translation>Fecha:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="127"/>
+        <location filename="../app/windows/receipt_dialog.py" line="140"/>
         <source>Select account...</source>
         <translation>Seleccionar cuenta...</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="137"/>
+        <location filename="../app/windows/receipt_dialog.py" line="155"/>
         <source>Account:</source>
         <translation>Cuenta:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="143"/>
+        <location filename="../app/windows/receipt_dialog.py" line="161"/>
         <source>Amount:</source>
         <translation>Importe:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="148"/>
+        <location filename="../app/windows/receipt_dialog.py" line="166"/>
         <source>Name:</source>
         <translation>Nombre:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="153"/>
+        <location filename="../app/windows/receipt_dialog.py" line="171"/>
         <source>Memo:</source>
         <translation>Nota:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="157"/>
+        <location filename="../app/windows/receipt_dialog.py" line="187"/>
         <source>Match to Entry...</source>
         <translation>Vincular a asiento...</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="160"/>
+        <location filename="../app/windows/receipt_dialog.py" line="190"/>
         <source>Create Transaction...</source>
         <translation>Crear transacción...</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="163"/>
+        <location filename="../app/windows/receipt_dialog.py" line="193"/>
+        <source>Save</source>
+        <translation>Guardar</translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="196"/>
         <source>Cancel</source>
         <translation>Cancelar</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="212"/>
+        <location filename="../app/windows/receipt_dialog.py" line="262"/>
+        <location filename="../app/windows/receipt_dialog.py" line="270"/>
+        <location filename="../app/windows/receipt_dialog.py" line="296"/>
         <source>Select the account that paid the receipt.</source>
         <translation>Seleccione la cuenta que pagó el recibo.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="220"/>
+        <location filename="../app/windows/receipt_dialog.py" line="255"/>
+        <location filename="../app/windows/receipt_dialog.py" line="303"/>
         <source>Enter a valid positive amount.</source>
         <translation>Introduzca un importe positivo válido.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="245"/>
-        <location filename="../app/windows/receipt_dialog.py" line="279"/>
+        <location filename="../app/windows/receipt_dialog.py" line="118"/>
+        <source>Save the details, match this receipt to an existing entry, or create a new transaction from it.</source>
+        <translation>Guarde los datos, vincule este recibo a un asiento existente o cree una nueva transacción a partir de él.</translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="323"/>
+        <location filename="../app/windows/receipt_dialog.py" line="360"/>
+        <location filename="../app/windows/receipt_dialog.py" line="383"/>
         <source>No database is open.</source>
         <translation>No hay ninguna base de datos abierta.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="256"/>
+        <location filename="../app/windows/receipt_dialog.py" line="337"/>
         <source>Match Receipt to Entry</source>
         <translation>Vincular recibo a asiento</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="257"/>
+        <location filename="../app/windows/receipt_dialog.py" line="338"/>
         <source>Already has a receipt</source>
         <translation>Ya tiene un recibo</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="268"/>
+        <location filename="../app/windows/receipt_dialog.py" line="349"/>
         <source>Matching failed:
 %1</source>
         <translation>Error al vincular:
 %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="293"/>
+        <location filename="../app/windows/receipt_dialog.py" line="372"/>
+        <source>Saving failed:
+%1</source>
+        <translation>Error al guardar:
+%1</translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="397"/>
         <source>Booking failed:
 %1</source>
         <translation>Error al contabilizar:
@@ -1716,49 +1737,57 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>receipts</name>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="44"/>
-        <location filename="../app/core/modify/receipts.py" line="205"/>
-        <location filename="../app/core/modify/receipts.py" line="238"/>
+        <location filename="../app/core/modify/receipts.py" line="46"/>
+        <location filename="../app/core/modify/receipts.py" line="248"/>
+        <location filename="../app/core/modify/receipts.py" line="281"/>
         <source>Receipt %1 was not found</source>
         <translation>No se encontró el recibo %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="53"/>
+        <location filename="../app/core/modify/receipts.py" line="55"/>
         <source>Receipt %1 is already booked</source>
         <translation>El recibo %1 ya está contabilizado</translation>
     </message>
+
     <message>
-        <location filename="../app/core/modify/receipts.py" line="66"/>
-        <source>A receipt needs a positive amount</source>
-        <translation>Un recibo necesita un importe positivo</translation>
+        <location filename="../app/core/modify/receipts.py" line="68"/>
+        <location filename="../app/core/modify/receipts.py" line="86"/>
+        <source>A receipt needs a non-zero amount</source>
+        <translation>Un recibo necesita un importe distinto de cero</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="111"/>
+        <location filename="../app/core/modify/receipts.py" line="82"/>
+        <source>A receipt needs an account</source>
+        <translation>Un recibo necesita una cuenta</translation>
+    </message>
+    <message>
+        <location filename="../app/core/modify/receipts.py" line="132"/>
+        <location filename="../app/core/modify/receipts.py" line="226"/>
         <source>Account %1 was not found</source>
         <translation>No se encontró la cuenta %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="161"/>
+        <location filename="../app/core/modify/receipts.py" line="177"/>
         <source>Entry %1 was not found</source>
         <translation>No se encontró el asiento %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="170"/>
+        <location filename="../app/core/modify/receipts.py" line="186"/>
         <source>Entry %1 must sit on the receipt&apos;s account</source>
         <translation>El asiento %1 debe estar en la cuenta del recibo</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="182"/>
+        <location filename="../app/core/modify/receipts.py" line="198"/>
         <source>Entry %1 already has a receipt</source>
         <translation>El asiento %1 ya tiene un recibo</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="214"/>
+        <location filename="../app/core/modify/receipts.py" line="257"/>
         <source>Receipt %1 is not booked</source>
         <translation>El recibo %1 no está contabilizado</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="247"/>
+        <location filename="../app/core/modify/receipts.py" line="290"/>
         <source>Receipt %1 is already booked and cannot be discarded</source>
         <translation>El recibo %1 ya está contabilizado y no se puede descartar</translation>
     </message>

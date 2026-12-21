@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QSplitter
 from sqlalchemy import select
 
 from app.core.database import initialize, session_scope
@@ -71,7 +71,7 @@ def _import_receipt(
 
 def _details(
     account_id: int,
-    amount: str = "12.50",
+    amount: str = "-12.50",
     *,
     name: str | None = "Paper Co",
     memo: str | None = "supplies",
@@ -204,6 +204,7 @@ def test_dialog_creates_transaction(qtbot, receipt_db, tmp_path):
     assert receipt.status is ReceiptStatus.BOOKED
     assert receipt.entry_id is not None
     assert receipt.transaction_id == dialog.created_transaction_id
+    assert receipt.amount == Decimal("-12.50")
     with receipt_db.session_scope() as session:
         txn = session.get(Transaction, dialog.created_transaction_id)
         assert txn is not None
@@ -280,7 +281,7 @@ def test_dialog_matches_existing_entry(qtbot, receipt_db, tmp_path, monkeypatch)
     assert receipt.status is ReceiptStatus.BOOKED
     assert receipt.entry_id == entry_id
     assert receipt.transaction_id == txn_id
-    assert receipt.amount == Decimal("12.50")
+    assert receipt.amount == Decimal("-12.50")
     assert receipt.name == "Paper Co"
 
 
@@ -405,6 +406,111 @@ def test_dialog_reports_matching_failure(
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "critical"
     assert "Matching failed" in messages[0][1]
+
+
+def test_dialog_save_persists_details_without_booking(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "supplies.png")
+    dialog = _dialog(qtbot, receipt_id)
+    cash_id = _account_id("Cash")
+    _select_account(dialog, cash_id)
+    dialog._amount_edit.setText("12.50")
+    dialog._name_edit.setText("Paper Co")
+    dialog._memo_edit.setText("supplies")
+
+    _button(dialog, "Save").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert dialog.created_transaction_id is None
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.status is ReceiptStatus.PENDING
+    assert saved.entry_id is None
+    assert saved.transaction_id is None
+    assert saved.account_id == cash_id
+    assert saved.amount == Decimal("-12.50")
+    assert saved.name == "Paper Co"
+    assert saved.memo == "supplies"
+
+
+def test_dialog_save_allows_blank_account_and_amount(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "supplies.png")
+    dialog = _dialog(qtbot, receipt_id)
+    dialog._name_edit.setText("Paper Co")
+    dialog._memo_edit.setText("supplies")
+
+    _button(dialog, "Save").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.status is ReceiptStatus.PENDING
+    assert saved.account_id is None
+    assert saved.amount is None
+    assert saved.name == "Paper Co"
+    assert saved.memo == "supplies"
+
+
+def test_dialog_save_rejects_invalid_amount(
+    qtbot, receipt_db, tmp_path, monkeypatch
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    dialog._amount_edit.setText("abc")
+    messages = _record_messages(monkeypatch)
+
+    _button(dialog, "Save").click()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert messages[0][0] == "warning"
+    assert "positive amount" in messages[0][1]
+
+
+def test_dialog_uses_natural_balance_amount_for_credit_account(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "lunch.png")
+    dialog = _dialog(qtbot, receipt_id)
+    card_id = _account_id("Credit Card")
+    _select_account(dialog, card_id)
+    dialog._amount_edit.setText("20.00")
+
+    _button(dialog, "Save").click()
+
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.amount == Decimal("20.00")
+
+
+def test_dialog_save_requires_account_when_amount_entered(
+    qtbot, receipt_db, tmp_path, monkeypatch
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    dialog._amount_edit.setText("10.00")
+    messages = _record_messages(monkeypatch)
+
+    _button(dialog, "Save").click()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert messages[0][0] == "warning"
+    assert "account" in messages[0][1]
+
+
+def test_dialog_has_adjustable_splitter_and_larger_fields(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+
+    assert isinstance(dialog._splitter, QSplitter)
+    assert dialog._splitter.count() == 2
+    assert not dialog._splitter.childrenCollapsible()
+    assert dialog._amount_edit.minimumHeight() >= 34
+    assert dialog._name_edit.font().pointSize() >= 13
 
 
 def test_dialog_preview_falls_back_for_invalid_image(
