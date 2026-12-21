@@ -85,6 +85,86 @@ def validate_pattern(pattern: str) -> str | None:
     return None
 
 
+def rule_label(
+    *,
+    name_pattern: str | None,
+    memo_pattern: str | None,
+    amount_min: Amount | None,
+    amount_max: Amount | None,
+    account_name: str | None,
+    balancing_account_name: str,
+) -> str:
+    """A generated display name for a rule.
+
+    Built from the rule's conditions and balancing account, e.g.
+    ``Name matches 'Rent' -> Rent Expense``. No user-authored name is
+    stored, so the label follows the conditions and account names as
+    they change.
+    """
+    parts: list[str] = []
+    if name_pattern is not None:
+        parts.append(
+            format_placeholders(
+                QCoreApplication.translate("rules", "Name matches %1"),
+                repr(name_pattern),
+            )
+        )
+    if memo_pattern is not None:
+        parts.append(
+            format_placeholders(
+                QCoreApplication.translate("rules", "Memo matches %1"),
+                repr(memo_pattern),
+            )
+        )
+    if amount_min is not None and amount_max is not None:
+        if amount_min == amount_max:
+            parts.append(
+                format_placeholders(
+                    QCoreApplication.translate("rules", "Amount is %1"),
+                    f"{amount_min:,.2f}",
+                )
+            )
+        else:
+            parts.append(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "rules", "Amount between %1 and %2"
+                    ),
+                    f"{amount_min:,.2f}",
+                    f"{amount_max:,.2f}",
+                )
+            )
+    elif amount_min is not None:
+        parts.append(
+            format_placeholders(
+                QCoreApplication.translate("rules", "Amount at least %1"),
+                f"{amount_min:,.2f}",
+            )
+        )
+    elif amount_max is not None:
+        parts.append(
+            format_placeholders(
+                QCoreApplication.translate("rules", "Amount at most %1"),
+                f"{amount_max:,.2f}",
+            )
+        )
+    if account_name is not None:
+        parts.append(
+            format_placeholders(
+                QCoreApplication.translate("rules", "Source account %1"),
+                account_name,
+            )
+        )
+    conditions = ", ".join(parts)
+    if not conditions:
+        conditions = QCoreApplication.translate("rules", "Any line")
+    return format_placeholders(
+        QCoreApplication.translate("rules", "%1 → %2"),
+        conditions,
+        balancing_account_name,
+    )
+
+
 def rule_matches(rule: RuleSpec, target: RuleTarget) -> bool:
     """True when every condition *rule* sets holds for *target*."""
     if rule.account_id is not None and rule.account_id != target.account_id:

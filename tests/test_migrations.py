@@ -22,6 +22,7 @@ from app.core.migrations import (
     migrate,
 )
 from app.core.schema import Account, Base, ReportTemplate
+from app.core.types import AccountSide
 
 
 def _url(path: Path) -> str:
@@ -48,6 +49,12 @@ def _create_legacy_document(path: Path) -> None:
     with engine.begin() as connection:
         connection.execute(
             Account.__table__.insert().values(name="Cash", side="DEBIT", locked=False)
+        )
+        # The baseline's import_rules table still carries the name column
+        # that revision 0003 drops.
+        connection.exec_driver_sql(
+            "alter table import_rules "
+            "add column name varchar(255) not null default ''"
         )
     engine.dispose()
 
@@ -250,4 +257,51 @@ def test_failed_upgrade_rolls_back_to_previous_revision(tmp_path, monkeypatch):
         columns = {col["name"] for col in inspect(connection).get_columns("contacts")}
         assert "nickname" not in columns
         assert current_revision(connection) == base_head
+    engine.dispose()
+
+
+def test_revision_0003_drops_import_rule_name(tmp_path):
+    path = tmp_path / "book.books"
+    db = Database.create(
+        path, [Account(name="Cash", side=AccountSide.DEBIT)]
+    )
+    with db.session_scope() as session:
+        account_id = session.scalars(select(Account.id)).one()
+    db.dispose()
+    engine = create_engine(_url(path))
+    with engine.begin() as connection:
+        # Simulate a 0002 document: restore the dropped column, stamp the
+        # previous revision, and record a rule.
+        connection.exec_driver_sql(
+            "alter table import_rules "
+            "add column name varchar(255) not null default ''"
+        )
+        connection.exec_driver_sql(
+            "update alembic_version set version_num = '0002'"
+        )
+        connection.exec_driver_sql(
+            "insert into import_rules "
+            "(name, enabled, priority, name_pattern, balancing_account_id) "
+            "values ('Old', 1, 0, 'rent', ?)",
+            (account_id,),
+        )
+
+    outcome = migrate(engine, path)
+
+    assert outcome.action == "upgraded"
+    assert outcome.from_revision == "0002"
+    assert outcome.to_revision == "0003"
+    with engine.connect() as connection:
+        columns = {
+            col["name"]
+            for col in inspect(connection).get_columns("import_rules")
+        }
+        assert "name" not in columns
+        row = connection.execute(
+            text(
+                "select enabled, priority, name_pattern, balancing_account_id "
+                "from import_rules"
+            )
+        ).one()
+        assert tuple(row) == (1, 0, "rent", account_id)
     engine.dispose()

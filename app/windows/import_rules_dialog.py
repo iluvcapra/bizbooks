@@ -39,7 +39,7 @@ from app.core.modify.import_rules import (
     reorder_import_rules,
     update_import_rule,
 )
-from app.core.types import LOCK_SYMBOL, Amount
+from app.core.types import Amount
 from app.i18n import format_placeholders
 from app.ingest.rules import validate_pattern
 from app.windows.ui_state import UiStateMixin
@@ -49,20 +49,13 @@ _FIELD_MIN_WIDTH = 300
 # Table columns of the rules list.
 _COL_PRIORITY = 0
 _COL_ENABLED = 1
-_COL_NAME = 2
-_COL_NAME_PATTERN = 3
-_COL_MEMO_PATTERN = 4
-_COL_MIN = 5
-_COL_MAX = 6
-_COL_SOURCE = 7
-_COL_BALANCING = 8
-_COLUMN_COUNT = 9
+_COL_RULE = 2
+_COLUMN_COUNT = 3
 
 
 class ImportRuleDefaults(NamedTuple):
     """Prefill values for a new rule (e.g. from an imported line)."""
 
-    name: str = ""
     enabled: bool = True
     name_pattern: str | None = None
     memo_pattern: str | None = None
@@ -145,7 +138,6 @@ class ImportRuleDialog(UiStateMixin, QDialog):
                 )
             self.setWindowTitle(self.tr("Edit Import Rule"))
             initial = ImportRuleDefaults(
-                name=row.name,
                 enabled=row.enabled,
                 name_pattern=row.name_pattern,
                 memo_pattern=row.memo_pattern,
@@ -159,7 +151,6 @@ class ImportRuleDialog(UiStateMixin, QDialog):
             initial = defaults or ImportRuleDefaults()
             balancing_id = None
 
-        self._name_edit = QLineEdit(initial.name)
         self._enabled_check = QCheckBox(self.tr("Enabled"))
         self._enabled_check.setChecked(initial.enabled)
         self._name_pattern_edit = QLineEdit(initial.name_pattern or "")
@@ -206,7 +197,6 @@ class ImportRuleDialog(UiStateMixin, QDialog):
         form.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
-        form.addRow(self.tr("Name"), self._name_edit)
         form.addRow("", self._enabled_check)
         form.addRow(self.tr("Name pattern"), self._name_pattern_edit)
         form.addRow(self.tr("Memo pattern"), self._memo_pattern_edit)
@@ -325,7 +315,6 @@ class ImportRuleDialog(UiStateMixin, QDialog):
         if balancing_id is None:
             raise ValueError(self.tr("Select a balancing account"))
         return ImportRuleData(
-            name=self._name_edit.text().strip(),
             enabled=self._enabled_check.isChecked(),
             name_pattern=self._name_pattern_edit.text().strip() or None,
             memo_pattern=self._memo_pattern_edit.text().strip() or None,
@@ -362,13 +351,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
             [
                 self.tr("Priority"),
                 self.tr("Enabled"),
-                self.tr("Name"),
-                self.tr("Name pattern"),
-                self.tr("Memo pattern"),
-                self.tr("Min amount"),
-                self.tr("Max amount"),
-                self.tr("Source account"),
-                self.tr("Balancing account"),
+                self.tr("Rule"),
             ]
         )
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -380,7 +363,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
         )
         self._table.verticalHeader().setVisible(False)
         self._table.horizontalHeader().setSectionResizeMode(
-            _COL_NAME, QHeaderView.ResizeMode.Stretch
+            _COL_RULE, QHeaderView.ResizeMode.Stretch
         )
         self._table.cellDoubleClicked.connect(
             lambda _row, _column: self._edit()
@@ -427,18 +410,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
             values = [
                 str(rule.priority + 1),
                 self.tr("Yes") if rule.enabled else self.tr("No"),
-                rule.name,
-                rule.name_pattern or "",
-                rule.memo_pattern or "",
-                f"{rule.amount_min:,.2f}"
-                if rule.amount_min is not None
-                else "",
-                f"{rule.amount_max:,.2f}"
-                if rule.amount_max is not None
-                else "",
-                rule.account_name or self.tr("Any account"),
-                rule.balancing_account_name
-                + (f" {LOCK_SYMBOL}" if rule.balancing_locked else ""),
+                rule.label,
             ]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)

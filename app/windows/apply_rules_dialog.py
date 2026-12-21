@@ -246,10 +246,7 @@ class ApplyRulesDialog(UiStateMixin, QDialog):
         name_item = QTableWidgetItem(proposal.name or "")
         memo_item = QTableWidgetItem(proposal.memo or "")
         source_item = QTableWidgetItem(proposal.source_account_name)
-        rule_item = QTableWidgetItem(
-            proposal.rule_name
-            or format_placeholders(self.tr("Rule %1"), proposal.rule_id)
-        )
+        rule_item = QTableWidgetItem(proposal.rule_label)
         rule_item.setToolTip(
             _rule_tooltip(self._rules_by_id.get(proposal.rule_id))
         )

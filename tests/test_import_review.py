@@ -938,7 +938,6 @@ def test_import_reports_parked_lines(qtbot, initialized_db, monkeypatch):
 
 def _rule_data(balancing_account_id: int, name_pattern: str) -> ImportRuleData:
     return ImportRuleData(
-        name="Rule",
         enabled=True,
         name_pattern=name_pattern,
         memo_pattern=None,

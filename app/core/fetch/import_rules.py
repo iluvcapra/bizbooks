@@ -11,14 +11,14 @@ from sqlalchemy.orm import aliased
 
 from app.core.database import session_scope
 from app.core.schema import Account, ImportedTransaction, ImportRule
-from app.core.types import Amount, ImportStatus
+from app.core.types import LOCK_SYMBOL, Amount, ImportStatus
+from app.ingest.rules import rule_label
 
 
 class ImportRuleRow(NamedTuple):
     """One import rule as fetched for display or evaluation."""
 
     id: int
-    name: str
     enabled: bool
     priority: int
     name_pattern: str | None
@@ -30,6 +30,21 @@ class ImportRuleRow(NamedTuple):
     balancing_account_id: int
     balancing_account_name: str
     balancing_locked: bool
+
+    @property
+    def label(self) -> str:
+        """The rule's generated display name."""
+        balancing = self.balancing_account_name
+        if self.balancing_locked:
+            balancing = f"{balancing} {LOCK_SYMBOL}"
+        return rule_label(
+            name_pattern=self.name_pattern,
+            memo_pattern=self.memo_pattern,
+            amount_min=self.amount_min,
+            amount_max=self.amount_max,
+            account_name=self.account_name,
+            balancing_account_name=balancing,
+        )
 
 
 class RuleCandidateRow(NamedTuple):
@@ -54,7 +69,6 @@ def _rule_row(
 ) -> ImportRuleRow:
     return ImportRuleRow(
         id=rule.id,
-        name=rule.name,
         enabled=rule.enabled,
         priority=rule.priority,
         name_pattern=rule.name_pattern,

@@ -296,13 +296,14 @@ class ImportRule(Base):
     balancing against ``balancing_account``. Rules are evaluated in
     ascending ``priority`` order; the first enabled matching rule wins.
     A rule must set at least one positive condition — catch-all and
-    negation rules are not allowed.
+    negation rules are not allowed. Rules carry no user-authored name:
+    they are identified by a label generated from their conditions and
+    balancing account.
     """
 
     __tablename__ = "import_rules"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(255), default="")
     enabled: Mapped[bool] = mapped_column(default=True)
     priority: Mapped[int] = mapped_column(default=0)
 

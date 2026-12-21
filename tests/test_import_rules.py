@@ -32,6 +32,7 @@ from app.ingest.qif import import_qif
 from app.ingest.rules import (
     RuleSpec,
     RuleTarget,
+    rule_label,
     rule_matches,
     select_rule,
     validate_pattern,
@@ -104,7 +105,6 @@ def _add_run(db, account_id: int) -> int:
 
 def _rule_data(balancing_account_id: int, **overrides) -> ImportRuleData:
     values = {
-        "name": "Rule",
         "enabled": True,
         "name_pattern": None,
         "memo_pattern": None,
@@ -227,6 +227,67 @@ def test_validate_pattern_accepts_normal_pattern():
     assert validate_pattern(r"^AMZN\s+\d+") is None
 
 
+# --- Generated rule labels ---
+
+
+def test_rule_label_name_pattern():
+    assert (
+        rule_label(
+            name_pattern="Rent",
+            memo_pattern=None,
+            amount_min=None,
+            amount_max=None,
+            account_name=None,
+            balancing_account_name="Rent Expense",
+        )
+        == "Name matches 'Rent' → Rent Expense"
+    )
+
+
+def test_rule_label_combines_conditions():
+    label = rule_label(
+        name_pattern="AMZN",
+        memo_pattern="order",
+        amount_min=Decimal(-100),
+        amount_max=Decimal(-10),
+        account_name="Cash",
+        balancing_account_name="Office Expense",
+    )
+    assert label == (
+        "Name matches 'AMZN', Memo matches 'order', "
+        "Amount between -100.00 and -10.00, Source account Cash "
+        "→ Office Expense"
+    )
+
+
+def test_rule_label_amount_bounds():
+    base = {
+        "name_pattern": "x",
+        "memo_pattern": None,
+        "account_name": None,
+        "balancing_account_name": "Expenses",
+    }
+    assert "Amount is -45.50" in rule_label(
+        **base,
+        amount_min=Decimal("-45.50"),
+        amount_max=Decimal("-45.50"),
+    )
+    assert "Amount at least -50.00" in rule_label(
+        **base, amount_min=Decimal("-50.00"), amount_max=None
+    )
+    assert "Amount at most -10.00" in rule_label(
+        **base, amount_min=None, amount_max=Decimal("-10.00")
+    )
+
+
+def test_fetched_rule_label_uses_account_names(tmp_path):
+    db = _db(tmp_path)
+    expenses = _add_account(db, "Expenses")
+    create_import_rule(_rule_data(expenses, name_pattern="coffee"))
+    rule = fetch_import_rules()[0]
+    assert rule.label == "Name matches 'coffee' → Expenses"
+
+
 # --- Rule CRUD and validation ---
 
 
@@ -234,10 +295,10 @@ def test_create_rule_assigns_priorities(tmp_path):
     db = _db(tmp_path)
     expenses = _add_account(db, "Expenses")
     first = create_import_rule(
-        _rule_data(expenses, name="First", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
     second = create_import_rule(
-        _rule_data(expenses, name="Second", name_pattern="tea")
+        _rule_data(expenses, name_pattern="tea")
     )
     rules = fetch_import_rules()
     assert [(rule.id, rule.priority) for rule in rules] == [
@@ -286,14 +347,13 @@ def test_update_rule_preserves_priority(tmp_path):
     db = _db(tmp_path)
     expenses = _add_account(db, "Expenses")
     first = create_import_rule(
-        _rule_data(expenses, name="First", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
-    create_import_rule(_rule_data(expenses, name="Second", name_pattern="tea"))
+    create_import_rule(_rule_data(expenses, name_pattern="tea"))
     update_import_rule(
-        first, _rule_data(expenses, name="Renamed", name_pattern="cafe")
+        first, _rule_data(expenses, name_pattern="cafe")
     )
     rule = next(rule for rule in fetch_import_rules() if rule.id == first)
-    assert rule.name == "Renamed"
     assert rule.name_pattern == "cafe"
     assert rule.priority == 0
 
@@ -302,10 +362,10 @@ def test_reorder_rules(tmp_path):
     db = _db(tmp_path)
     expenses = _add_account(db, "Expenses")
     first = create_import_rule(
-        _rule_data(expenses, name="First", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
     second = create_import_rule(
-        _rule_data(expenses, name="Second", name_pattern="tea")
+        _rule_data(expenses, name_pattern="tea")
     )
     reorder_import_rules([second, first])
     assert [rule.id for rule in fetch_import_rules()] == [second, first]
@@ -342,7 +402,7 @@ def test_preview_returns_matching_proposal(tmp_path):
         db, cash, date(2025, 1, 15), Decimal("-45.50"), name="Coffee Shop"
     )
     rule_id = create_import_rule(
-        _rule_data(expenses, name="Coffee", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
     proposals = preview_import_rules()
     assert len(proposals) == 1

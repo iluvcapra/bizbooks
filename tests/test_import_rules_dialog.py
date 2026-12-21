@@ -69,7 +69,6 @@ def _add_imported(
 
 def _rule_data(balancing_account_id: int, **overrides) -> ImportRuleData:
     values = {
-        "name": "Rule",
         "enabled": True,
         "name_pattern": "coffee",
         "memo_pattern": None,
@@ -93,6 +92,8 @@ def test_rule_dialog_requires_a_condition(qtbot, tmp_path):
     assert not dialog._ok_button.isEnabled()
     dialog._name_pattern_edit.setText("coffee")
     assert dialog._ok_button.isEnabled()
+    # No user-authored name field remains.
+    assert not hasattr(dialog, "_name_edit")
 
 
 def test_rule_dialog_rejects_catch_all_and_negation(qtbot, tmp_path):
@@ -151,7 +152,6 @@ def test_rule_dialog_returns_rule_data(qtbot, tmp_path):
     dialog = ImportRuleDialog()
     qtbot.addWidget(dialog)
 
-    dialog._name_edit.setText("Coffee")
     dialog._name_pattern_edit.setText("coffee")
     dialog._memo_pattern_edit.setText("fuel")
     dialog._amount_min_edit.setText("-50")
@@ -160,7 +160,6 @@ def test_rule_dialog_returns_rule_data(qtbot, tmp_path):
         dialog._balancing_combo.findData(expenses)
     )
     data = dialog.rule_data()
-    assert data.name == "Coffee"
     assert data.name_pattern == "coffee"
     assert data.memo_pattern == "fuel"
     assert data.amount_min == Decimal(-50)
@@ -173,12 +172,11 @@ def test_rule_dialog_edits_existing_rule(qtbot, tmp_path):
     db = _db(tmp_path)
     expenses = _account_id(db, "Expenses")
     rule_id = create_import_rule(
-        _rule_data(expenses, name="Coffee", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
     dialog = ImportRuleDialog(rule_id=rule_id)
     qtbot.addWidget(dialog)
 
-    assert dialog._name_edit.text() == "Coffee"
     assert dialog._name_pattern_edit.text() == "coffee"
     assert dialog._balancing_combo.currentData() == expenses
     assert dialog._ok_button.isEnabled()
@@ -188,7 +186,7 @@ def test_rule_dialog_shows_locked_balancing_account(qtbot, tmp_path):
     db = _db(tmp_path)
     expenses = _account_id(db, "Expenses")
     rule_id = create_import_rule(
-        _rule_data(expenses, name="Coffee", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
     with db.session_scope() as session:
         session.get(Account, expenses).locked = True
@@ -206,17 +204,20 @@ def test_rules_dialog_lists_and_reorders(qtbot, tmp_path):
     db = _db(tmp_path)
     expenses = _account_id(db, "Expenses")
     first = create_import_rule(
-        _rule_data(expenses, name="First", name_pattern="coffee")
+        _rule_data(expenses, name_pattern="coffee")
     )
     second = create_import_rule(
-        _rule_data(expenses, name="Second", name_pattern="tea")
+        _rule_data(expenses, name_pattern="tea")
     )
     dialog = ImportRulesDialog()
     qtbot.addWidget(dialog)
 
     assert dialog._table.rowCount() == 2
+    assert dialog._table.columnCount() == 3
     assert dialog._table.item(0, 0).text() == "1"
     assert dialog._table.item(1, 0).text() == "2"
+    assert dialog._table.item(0, 2).text() == "Name matches 'coffee' → Expenses"
+    assert dialog._table.item(1, 2).text() == "Name matches 'tea' → Expenses"
 
     dialog._table.selectRow(1)
     dialog._move(-1)
@@ -253,7 +254,7 @@ def test_rules_dialog_adds_rule(qtbot, tmp_path, monkeypatch):
             return QDialog.DialogCode.Accepted
 
         def rule_data(self):
-            return _rule_data(expenses, name="New", name_pattern="coffee")
+            return _rule_data(expenses, name_pattern="coffee")
 
     monkeypatch.setattr(rules_dialog_mod, "ImportRuleDialog", FakeRuleDialog)
     dialog = ImportRulesDialog()
@@ -261,6 +262,10 @@ def test_rules_dialog_adds_rule(qtbot, tmp_path, monkeypatch):
     dialog._add()
     assert len(fetch_import_rules()) == 1
     assert dialog._table.rowCount() == 1
+    assert (
+        dialog._table.item(0, 2).text()
+        == "Name matches 'coffee' → Expenses"
+    )
 
 
 # --- ApplyRulesDialog ---
@@ -298,6 +303,10 @@ def test_apply_dialog_accept_books_and_balances(qtbot, tmp_path):
 
     assert dialog._table.rowCount() == 1
     assert dialog._table.item(0, 0).checkState() == Qt.CheckState.Checked
+    assert (
+        dialog._table.item(0, 6).text()
+        == "Name matches 'coffee' → Expenses"
+    )
     assert dialog._summary_label.text() == "1 to apply, 0 rejected, 0 blocked."
 
     dialog._apply()

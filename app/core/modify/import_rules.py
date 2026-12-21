@@ -27,7 +27,6 @@ from app.ingest.rules import RuleSpec, RuleTarget, select_rule, validate_pattern
 class ImportRuleData(NamedTuple):
     """One rule's fields as plain values, for creation or update."""
 
-    name: str
     enabled: bool
     name_pattern: str | None
     memo_pattern: str | None
@@ -52,7 +51,7 @@ class RuleProposal(NamedTuple):
     source_locked: bool
 
     rule_id: int
-    rule_name: str
+    rule_label: str
 
     balancing_account_id: int
     balancing_account_name: str
@@ -174,7 +173,6 @@ def create_import_rule(data: ImportRuleData) -> int:
         name_pattern, memo_pattern = _validate_rule_data(session, data)
         max_priority = session.scalar(select(func.max(ImportRule.priority)))
         rule = ImportRule(
-            name=data.name.strip(),
             enabled=data.enabled,
             priority=(max_priority + 1) if max_priority is not None else 0,
             name_pattern=name_pattern,
@@ -206,7 +204,6 @@ def update_import_rule(rule_id: int, data: ImportRuleData) -> None:
                 )
             )
         name_pattern, memo_pattern = _validate_rule_data(session, data)
-        rule.name = data.name.strip()
         rule.enabled = data.enabled
         rule.name_pattern = name_pattern
         rule.memo_pattern = memo_pattern
@@ -355,7 +352,7 @@ def preview_import_rules(
                 source_account_name=candidate.account_name,
                 source_locked=candidate.account_locked,
                 rule_id=row.id,
-                rule_name=row.name,
+                rule_label=row.label,
                 balancing_account_id=row.balancing_account_id,
                 balancing_account_name=row.balancing_account_name,
                 balancing_locked=row.balancing_locked,
