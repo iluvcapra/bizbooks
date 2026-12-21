@@ -4,6 +4,7 @@ import mimetypes
 import tempfile
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import cast
 
@@ -72,6 +73,25 @@ def money_item(amount: Amount) -> QTableWidgetItem:
         int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
     )
     return item
+
+
+def parse_money(text: str, *, allow_negative: bool = True) -> Decimal | None:
+    """Parse a money string into a Decimal, or None when unusable.
+
+    Commas and a leading dollar sign are ignored. With
+    ``allow_negative=False`` a negative value is rejected, as the split
+    dialog's Debit/Credit columns pick the sign themselves.
+    """
+    cleaned = text.strip().replace(",", "").lstrip("$")
+    if not cleaned:
+        return None
+    try:
+        amount = Decimal(cleaned)
+    except InvalidOperation:
+        return None
+    if not allow_negative and amount < 0:
+        return None
+    return amount
 
 
 def money_pair(amount: Debit) -> tuple[str, str]:
@@ -197,6 +217,67 @@ class StatusToggleMixin:
                 break
 
 
+def attach_document(
+    parent: QWidget, owner_type: str, owner_id: int
+) -> bool:
+    """Prompt for a file and attach it to the given owner.
+
+    Returns True when the file was attached. A read failure or a missing
+    database shows a warning and returns False.
+    """
+    path, _ = QFileDialog.getOpenFileName(
+        parent,
+        QCoreApplication.translate("AttachmentMixin", "Add attachment"),
+        "",
+        QCoreApplication.translate("AttachmentMixin", "All files (*)"),
+    )
+    if not path:
+        return False
+    try:
+        content = Path(path).read_bytes()
+    except OSError as exc:
+        QMessageBox.warning(
+            parent,
+            QCoreApplication.translate("AttachmentMixin", "Add attachment"),
+            format_placeholders(
+                QCoreApplication.translate(
+                    "AttachmentMixin", "Could not read file:\n%1"
+                ),
+                exc,
+            ),
+        )
+        return False
+    mime_type, _ = mimetypes.guess_type(path)
+    if default_database() is None:
+        QMessageBox.warning(
+            parent,
+            QCoreApplication.translate("AttachmentMixin", "Add attachment"),
+            QCoreApplication.translate(
+                "AttachmentMixin", "No database is open."
+            ),
+        )
+        return False
+    with session_scope() as session:
+        session.add(
+            Attachment(
+                title=Path(path).name,
+                content=content,
+                mime_type=mime_type or "application/octet-stream",
+                owner_id=owner_id,
+                owner_type=owner_type,
+            )
+        )
+    return True
+
+
+def open_attachment_file(title: str, content: bytes) -> None:
+    """Write an attachment's bytes to a temp file and open it."""
+    temp_dir = tempfile.mkdtemp()
+    file_path = Path(temp_dir) / Path(title).name
+    file_path.write_bytes(content)
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(file_path)))
+
+
 class AttachmentMixin:
     """Attachment behavior for tables that display transactions.
 
@@ -226,49 +307,7 @@ class AttachmentMixin:
         """Prompt for a file and attach it to the given transaction."""
         # The mixin is mixed into a QTableWidget, so self is a QWidget at
         # runtime; the cast lets the type checker see that here.
-        parent = cast(QWidget, self)
-        path, _ = QFileDialog.getOpenFileName(
-            parent,
-            QCoreApplication.translate("AttachmentMixin", "Add attachment"),
-            "",
-            QCoreApplication.translate("AttachmentMixin", "All files (*)"),
-        )
-        if not path:
-            return
-        try:
-            content = Path(path).read_bytes()
-        except OSError as exc:
-            QMessageBox.warning(
-                parent,
-                QCoreApplication.translate("AttachmentMixin", "Add attachment"),
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "AttachmentMixin", "Could not read file:\n%1"
-                    ),
-                    exc,
-                ),
-            )
-            return
-        mime_type, _ = mimetypes.guess_type(path)
-        if default_database() is None:
-            QMessageBox.warning(
-                parent,
-                QCoreApplication.translate("AttachmentMixin", "Add attachment"),
-                QCoreApplication.translate(
-                    "AttachmentMixin", "No database is open."
-                ),
-            )
-            return
-        with session_scope() as session:
-            session.add(
-                Attachment(
-                    title=Path(path).name,
-                    content=content,
-                    mime_type=mime_type or "application/octet-stream",
-                    owner_id=transaction_id,
-                    owner_type="Transaction",
-                )
-            )
+        attach_document(cast(QWidget, self), "Transaction", transaction_id)
 
     def _add_attachment_action(self, menu: QMenu, transaction_id: int) -> None:
         """Add the 'Add attachment...' action to *menu* for a transaction."""
@@ -338,10 +377,7 @@ class AttachmentMixin:
                 return
             title = attachment.title
             content = attachment.content
-        temp_dir = tempfile.mkdtemp()
-        file_path = Path(temp_dir) / Path(title).name
-        file_path.write_bytes(content)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(file_path)))
+        open_attachment_file(title, content)
 
 
 def show_wip_dialog(parent: QWidget, title: str) -> None:

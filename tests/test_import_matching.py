@@ -999,6 +999,24 @@ def test_match_import_links_and_backfills(tmp_path):
     assert (result.imported, result.matched) == (0, 20)
 
 
+def test_match_import_allows_reconciled_entry(tmp_path):
+    setup = _ambiguous_db(tmp_path)
+    with setup.db.session_scope() as session:
+        entry = session.get(Entry, setup.first_id)
+        entry.status = EntryStatus.RECONCILED
+
+    match_import(setup.record_id, setup.first_id)
+
+    with setup.db.session_scope() as session:
+        record = session.get(ImportedTransaction, setup.record_id)
+        assert record.status is ImportStatus.MATCHED
+        entry = session.get(Entry, setup.first_id)
+        # Matching backfills the line's fields but never demotes a
+        # reconciled entry.
+        assert entry.status == EntryStatus.RECONCILED
+        assert entry.fitid == FIRST_LINE_FITID
+
+
 def test_match_import_refuses_entry_on_another_account(tmp_path):
     setup = _ambiguous_db(tmp_path)
     with setup.db.session_scope() as session:

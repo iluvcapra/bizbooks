@@ -82,9 +82,11 @@ class AccountDialog(UiStateMixin, QDialog):
     in that parent's side. The Locked checkbox marks the
     account as closed to new transactions; ``allow_lock=False`` leaves
     it out for an account being created to take a transaction, which a
-    locked account refuses. account_data() returns the form's contents
-    as plain values. The window's geometry persists in the document's
-    settings, like the main window's and the contact dialog's.
+    locked account refuses. When editing an existing account the side
+    radios are disabled, since an account's side is fixed at creation.
+    account_data() returns the form's contents as plain values. The
+    window's geometry persists in the document's settings, like the main
+    window's and the contact dialog's.
     """
 
     def __init__(
@@ -174,6 +176,13 @@ class AccountDialog(UiStateMixin, QDialog):
             account = fetch_account(account_id)
             if account is not None:
                 self._populate(account)
+            # An account's side is fixed at creation: flipping it would
+            # reverse the sign of every balance already booked to it.
+            self.debit_radio.setEnabled(False)
+            self.credit_radio.setEnabled(False)
+            side_tip = self.tr("Side cannot be changed after creation")
+            self.debit_radio.setToolTip(side_tip)
+            self.credit_radio.setToolTip(side_tip)
         else:
             # Creating a new account: pre-select what the chart hands
             # over — the selected account as its parent, and the side

@@ -182,14 +182,35 @@ def test_update_account_rewrites_fields(tmp_path):
         account_id,
         AccountData(
             name="Cash on Hand",
-            side=AccountSide.CREDIT,
+            side=AccountSide.DEBIT,
             account_class=AccountClass.CURRENT_ASSET,
         ),
     )
     rows = fetch_account_rows()
     assert [(row.name, row.side) for row in rows] == [
-        ("Cash on Hand", AccountSide.CREDIT)
+        ("Cash on Hand", AccountSide.DEBIT)
     ]
+
+
+def test_update_account_refuses_side_change(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(
+            name="Cash",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
+    with pytest.raises(ValueError):
+        update_account(
+            account_id,
+            AccountData(
+                name="Cash",
+                side=AccountSide.CREDIT,
+                account_class=AccountClass.CURRENT_ASSET,
+            ),
+        )
+    assert fetch_account(account_id).side is AccountSide.DEBIT  # type: ignore[union-attr]
 
 
 def test_update_account_sets_locked(tmp_path):

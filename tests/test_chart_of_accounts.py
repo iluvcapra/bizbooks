@@ -135,6 +135,20 @@ def test_account_dialog_editing_keeps_its_own_side(qtbot, initialized_db):
     assert dialog.debit_radio.isChecked()
 
 
+def test_account_dialog_editing_locks_side(qtbot, initialized_db):
+    """An existing account's side cannot be changed."""
+    dialog = AccountDialog(account_id=_account_id("Cash"))
+    qtbot.addWidget(dialog)
+
+    assert not dialog.debit_radio.isEnabled()
+    assert not dialog.credit_radio.isEnabled()
+    # A new account's side stays editable.
+    new_dialog = AccountDialog()
+    qtbot.addWidget(new_dialog)
+    assert new_dialog.debit_radio.isEnabled()
+    assert new_dialog.credit_radio.isEnabled()
+
+
 def test_account_dialog_allow_lock_false_omits_locked(qtbot, initialized_db):
     """allow_lock=False leaves the Locked checkbox out; the account stays open."""
     dialog = AccountDialog(allow_lock=False)

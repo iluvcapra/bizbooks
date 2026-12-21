@@ -8,7 +8,7 @@ from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.schema import Account, Entry, ImportRule
+from app.core.schema import Account, Entry, ImportRule, Reconciliation
 from app.core.types import AccountClass, AccountSide
 from app.i18n import format_placeholders
 
@@ -142,10 +142,12 @@ def _walks_up_to(account: Account, candidate_id: int) -> bool:
 def update_account(account_id: int, data: AccountData) -> None:
     """Rewrite an existing account's fields from *data*.
 
-    Every field is replaced. Raises ValueError if the account id is
-    unknown, the name is unusable, the new parent is unknown, or the
-    account would be moved under itself (directly or through its own
-    subtree).
+    Every field except the side is replaced; the side is fixed at
+    creation because flipping it would reverse every balance already
+    booked to the account. Raises ValueError if the account id is
+    unknown, the name is unusable, the side differs from the stored one,
+    the new parent is unknown, or the account would be moved under
+    itself (directly or through its own subtree).
     """
     name = _clean_account_name(data.name)
     _validate_account_class(data.parent_id, data.account_class)
@@ -185,8 +187,14 @@ def update_account(account_id: int, data: AccountData) -> None:
                         "An account cannot be moved under one of its own sub-accounts",
                     )
                 )
+        if data.side != account.side:
+            raise ValueError(
+                QCoreApplication.translate(
+                    "accounts",
+                    "An account's side cannot be changed after creation",
+                )
+            )
         account.name = name
-        account.side = data.side
         account.parent = parent
         account.locked = data.locked
         account.account_class = data.account_class
@@ -196,8 +204,9 @@ def delete_account(account_id: int) -> None:
     """Delete an unused account: one with no sub-accounts and no entries.
 
     Deleting a booked or branching account would lose history or orphan
-    children, so both are refused. Raises ValueError if the account id
-    is unknown or the account is still in use.
+    children, and an account carrying reconciliation records is kept for
+    the same reason, so all are refused. Raises ValueError if the
+    account id is unknown or the account is still in use.
     """
     with session_scope() as session:
         account = session.get(Account, account_id)
@@ -254,6 +263,22 @@ def delete_account(account_id: int) -> None:
                     QCoreApplication.translate(
                         "accounts",
                         "Account %1 is referenced by an import rule and "
+                        "cannot be deleted",
+                    ),
+                    repr(account.name),
+                )
+            )
+        reconciliation_count = session.scalar(
+            select(func.count())
+            .select_from(Reconciliation)
+            .where(Reconciliation.account_id == account_id)
+        )
+        if reconciliation_count:
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "accounts",
+                        "Account %1 has reconciliation records and "
                         "cannot be deleted",
                     ),
                     repr(account.name),

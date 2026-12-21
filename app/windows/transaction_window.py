@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import cast
 
 from PySide6.QtCore import QDate, Qt
@@ -57,6 +57,7 @@ from app.util import (
     create_account_via_dialog,
     money_cell,
     money_pair,
+    parse_money,
     status_item,
 )
 from app.views.table_state import TableStateMixin
@@ -175,6 +176,12 @@ class SplitDialog(UiStateMixin, QDialog):
         # The rows as fetched, kept to diff against on posting: only
         # rows that changed become updates.
         self._fetched: list[TransactionEntryRow] = list(self._entries)
+        # A reconciled entry locks the transaction's date and its own
+        # amount and account; its other fields stay editable with a
+        # warning.
+        self._has_reconciled = any(
+            entry.status == EntryStatus.RECONCILED for entry in self._entries
+        )
         self._added_legs: list[_SplitLeg] = []
         # Fetched entries the user removed, by id; posting deletes them.
         self._removed_entry_ids: list[int] = []
@@ -210,9 +217,24 @@ class SplitDialog(UiStateMixin, QDialog):
                 self._transaction_date.day,
             )
         )
+        self._date_edit.setEnabled(not self._has_reconciled)
+        if self._has_reconciled:
+            self._date_edit.setToolTip(
+                self.tr("A reconciled entry locks the transaction's date")
+            )
         date_row.addWidget(self._date_edit)
         date_row.addStretch()
         layout.addLayout(date_row)
+        if self._has_reconciled:
+            reconciled_warning = QLabel(
+                self.tr(
+                    "This transaction contains a reconciled entry. Its date "
+                    "and amount are locked; other changes will be saved with "
+                    "a warning."
+                )
+            )
+            reconciled_warning.setWordWrap(True)
+            layout.addWidget(reconciled_warning)
 
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
@@ -345,8 +367,16 @@ class SplitDialog(UiStateMixin, QDialog):
         try:
             table.setRowCount(len(self._entries) + len(self._added_legs))
             for i, entry in enumerate(self._entries):
+                reconciled = entry.status == EntryStatus.RECONCILED
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(entry.reference or ""))
                 self._set_account_combo(i, entry.account_id)
+                if reconciled:
+                    combo = table.cellWidget(i, _ACCOUNT_COLUMN)
+                    if isinstance(combo, QComboBox):
+                        combo.setEnabled(False)
+                        combo.setToolTip(
+                            self.tr("A reconciled entry's account is locked")
+                        )
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(entry.name or ""))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or ""))
                 # The entry's status flag, shown read-only: toggling it
@@ -358,8 +388,13 @@ class SplitDialog(UiStateMixin, QDialog):
                     _lock(status_item(entry.status, entry.fitid, entry.matched)),
                 )
                 debit_text, credit_text = money_pair(amounts[i])
-                table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
-                table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
+                debit_item = money_cell(debit_text)
+                credit_item = money_cell(credit_text)
+                if reconciled:
+                    debit_item = _lock(debit_item)
+                    credit_item = _lock(credit_item)
+                table.setItem(i, _DEBIT_COLUMN, debit_item)
+                table.setItem(i, _CREDIT_COLUMN, credit_item)
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
@@ -429,6 +464,12 @@ class SplitDialog(UiStateMixin, QDialog):
         row = self._row_for_combo(combo)
         if row is None:
             return
+        if (
+            row < len(self._entries)
+            and self._entries[row].status == EntryStatus.RECONCILED
+        ):
+            self._repaint()
+            return
         account_id = combo.currentData()
         if account_id is _NEW_ACCOUNT:
             self._create_account_for_row(row)
@@ -486,11 +527,7 @@ class SplitDialog(UiStateMixin, QDialog):
         Returns None when the text is not a valid amount or is negative,
         since the column already picks the side.
         """
-        try:
-            amount = Decimal(text.replace(",", "").lstrip("$"))
-        except InvalidOperation:
-            return None
-        return amount if amount >= 0 else None
+        return parse_money(text, allow_negative=False)
 
     def _update_totals(self) -> None:
         # An entry's amount is signed relative to its account's natural
@@ -587,6 +624,9 @@ class SplitDialog(UiStateMixin, QDialog):
         # the bare name.
         name = display_name.strip()
         if row < len(self._entries):
+            if self._entries[row].status == EntryStatus.RECONCILED:
+                self._repaint()
+                return
             self._move_entry_to_account(row, account_id, name)
         else:
             leg = self._added_legs[row - len(self._entries)]
@@ -681,6 +721,25 @@ class SplitDialog(UiStateMixin, QDialog):
                 return
             self.accept()
             return
+        # A reconciled entry's text fields may change, but only after a
+        # warning: the reconciliation was balanced against its date and
+        # amount, which stay locked.
+        reconciled_changed = any(
+            entry.status == EntryStatus.RECONCILED and entry != original
+            for entry, original in zip(self._entries, self._fetched)
+        )
+        if reconciled_changed:
+            answer = QMessageBox.question(
+                self,
+                self.tr("Edit Reconciled Entry"),
+                self.tr(
+                    "This transaction contains a reconciled entry. Changing "
+                    "its name, memo, or reference will not change the "
+                    "reconciliation. Continue?"
+                ),
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         # Only rows that changed since the fetch become updates.
         updates = [
             EntryUpdate(
@@ -758,6 +817,9 @@ class SplitDialog(UiStateMixin, QDialog):
         if column in (_REF_COLUMN, _NAME_COLUMN, _MEMO_COLUMN):
             entry = entry._replace(**{_LEG_TEXT_FIELDS[column]: text or None})
         elif column in (_DEBIT_COLUMN, _CREDIT_COLUMN):
+            if entry.status == EntryStatus.RECONCILED:
+                self._restore_cell(row, column, entry)
+                return
             amount = self._parse_money(text)
             if amount is None:
                 self._restore_cell(row, column, entry)

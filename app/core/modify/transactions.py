@@ -228,8 +228,11 @@ class EntryUpdate(NamedTuple):
 def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
     """Rewrite the listed entries' fields in one session.
 
-    Raises ValueError if any entry id or account id is unknown, or if an
-    update moves its entry onto a locked account.
+    A reconciled entry's amount and account are immutable; its text
+    fields may still be rewritten. Raises ValueError if any entry id or
+    account id is unknown, if an update moves its entry onto a locked
+    account, or if an update changes a reconciled entry's amount or
+    account.
     """
     with session_scope() as session:
         for update in updates:
@@ -257,6 +260,30 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
             # entry already on the locked account is merely rewritten.
             if entry.account_id != update.account_id and account.locked:
                 raise ValueError(locked_message(account.name))
+            # A reconciled entry's amount and account are immutable: the
+            # reconciliation was balanced against them. Other fields may
+            # still be rewritten.
+            if entry.status == EntryStatus.RECONCILED:
+                if update.amount != entry.amount:
+                    raise ValueError(
+                        format_placeholders(
+                            QCoreApplication.translate(
+                                "transactions",
+                                "Entry %1 is reconciled; its amount cannot be changed",
+                            ),
+                            repr(update.entry_id),
+                        )
+                    )
+                if update.account_id != entry.account_id:
+                    raise ValueError(
+                        format_placeholders(
+                            QCoreApplication.translate(
+                                "transactions",
+                                "Entry %1 is reconciled; its account cannot be changed",
+                            ),
+                            repr(update.entry_id),
+                        )
+                    )
             entry.account = account
             entry.name = update.name
             entry.memo = update.memo
@@ -342,8 +369,10 @@ def update_transaction_date(transaction_id: int, new_date: date) -> None:
     """Rewrite the transaction's own date.
 
     The date belongs to the transaction, not its entries, so moving it
-    leaves every leg in place. Raises ValueError if the transaction id
-    is unknown.
+    leaves every leg in place. A transaction holding a reconciled entry
+    cannot be moved, since the reconciled entry's date is immutable.
+    Raises ValueError if the transaction id is unknown or the date is
+    locked by a reconciled entry.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
@@ -356,14 +385,27 @@ def update_transaction_date(transaction_id: int, new_date: date) -> None:
                     repr(transaction_id),
                 )
             )
+        if new_date != txn.date and any(
+            entry.status == EntryStatus.RECONCILED for entry in txn.entries
+        ):
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions",
+                        "Transaction %1 contains a reconciled entry; its date cannot be changed",
+                    ),
+                    repr(transaction_id),
+                )
+            )
         txn.date = new_date
 
 
 def set_entry_status(entry_id: int, status: EntryStatus) -> None:
     """Set an entry's status flag.
 
-    The status is an EntryStatus: UNSET, CLEARED, or RECONCILED. Raises
-    ValueError if the entry id is unknown.
+    The status is an EntryStatus: UNSET, CLEARED, or RECONCILED. A
+    reconciled entry's status is locked and cannot be changed. Raises
+    ValueError if the entry id is unknown or the entry is reconciled.
     """
     with session_scope() as session:
         entry = session.get(Entry, entry_id)
@@ -372,6 +414,19 @@ def set_entry_status(entry_id: int, status: EntryStatus) -> None:
                 format_placeholders(
                     QCoreApplication.translate(
                         "transactions", "Entry %1 was not found"
+                    ),
+                    repr(entry_id),
+                )
+            )
+        if (
+            entry.status == EntryStatus.RECONCILED
+            and status != EntryStatus.RECONCILED
+        ):
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions",
+                        "Entry %1 is reconciled and its status cannot be changed",
                     ),
                     repr(entry_id),
                 )

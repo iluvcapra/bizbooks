@@ -32,10 +32,19 @@ def _create_legacy_document(path: Path) -> None:
     """Build a baseline-schema database without a version table.
 
     Mirrors what the app produced with ``Base.metadata.create_all`` before
-    migration tracking existed.
+    migration tracking existed: every table that existed at the baseline
+    revision, and none added by later migrations.
     """
     engine = create_engine(_url(path))
-    Base.metadata.create_all(engine)
+    # The baseline schema is the current metadata minus tables introduced
+    # by later revisions. Keep this list in step with new migrations.
+    later_tables = {"reconciliations", "reconciliation_entries"}
+    baseline_tables = [
+        table
+        for name, table in Base.metadata.tables.items()
+        if name not in later_tables
+    ]
+    Base.metadata.create_all(engine, tables=baseline_tables)
     with engine.begin() as connection:
         connection.execute(
             Account.__table__.insert().values(name="Cash", side="DEBIT", locked=False)
@@ -55,17 +64,23 @@ def _set_revision(path: Path, revision: str) -> None:
 
 def _install_extra_revision(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, upgrade_body: str
-) -> None:
-    """Point the migration runner at a copy with a synthetic revision 0002."""
+) -> str:
+    """Point the migration runner at a copy with a synthetic revision.
+
+    The synthetic revision sits after the current head and returns its
+    revision id so callers can assert against it.
+    """
+    head = head_revision()
+    revision = "9998"
     root = tmp_path / "migrations"
     shutil.copytree(migrations.MIGRATIONS_DIR, root)
-    (root / "versions" / "0002_test_change.py").write_text(
+    (root / "versions" / f"{revision}_test_change.py").write_text(
         f'''"""Synthetic test revision."""
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0002"
-down_revision = "0001"
+revision = "{revision}"
+down_revision = "{head}"
 branch_labels = None
 depends_on = None
 
@@ -80,6 +95,7 @@ def downgrade() -> None:
 '''
     )
     monkeypatch.setattr(migrations, "MIGRATIONS_DIR", root)
+    return revision
 
 
 def test_fresh_document_is_created_at_head(tmp_path):
@@ -191,7 +207,8 @@ def test_upgrade_to_newer_revision_backs_up(tmp_path, monkeypatch):
     path = tmp_path / "book.books"
     db = Database.create(path)
     db.dispose()
-    _install_extra_revision(
+    base_head = head_revision()
+    extra_revision = _install_extra_revision(
         monkeypatch,
         tmp_path,
         '    op.add_column("contacts", sa.Column("nickname", sa.String(length=255), nullable=True))',
@@ -201,15 +218,15 @@ def test_upgrade_to_newer_revision_backs_up(tmp_path, monkeypatch):
     outcome = migrate(engine, path)
 
     assert outcome.action == "upgraded"
-    assert outcome.from_revision == "0001"
-    assert outcome.to_revision == "0002"
+    assert outcome.from_revision == base_head
+    assert outcome.to_revision == extra_revision
     assert outcome.backup is not None
-    assert outcome.backup.name == "book.pre-migration-0001.books"
+    assert outcome.backup.name == f"book.pre-migration-{base_head}.books"
     assert outcome.backup.exists()
     with engine.connect() as connection:
         columns = {col["name"] for col in inspect(connection).get_columns("contacts")}
         assert "nickname" in columns
-        assert current_revision(connection) == "0002"
+        assert current_revision(connection) == extra_revision
     engine.dispose()
 
 
@@ -217,6 +234,7 @@ def test_failed_upgrade_rolls_back_to_previous_revision(tmp_path, monkeypatch):
     path = tmp_path / "book.books"
     db = Database.create(path)
     db.dispose()
+    base_head = head_revision()
     _install_extra_revision(
         monkeypatch,
         tmp_path,
@@ -227,9 +245,9 @@ def test_failed_upgrade_rolls_back_to_previous_revision(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="boom"):
         migrate(engine, path)
 
-    assert (tmp_path / "book.pre-migration-0001.books").exists()
+    assert (tmp_path / f"book.pre-migration-{base_head}.books").exists()
     with engine.connect() as connection:
         columns = {col["name"] for col in inspect(connection).get_columns("contacts")}
         assert "nickname" not in columns
-        assert current_revision(connection) == "0001"
+        assert current_revision(connection) == base_head
     engine.dispose()

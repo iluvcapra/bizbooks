@@ -114,6 +114,19 @@ class ReceiptStatus(Enum):
     BOOKED = auto()
 
 
+class ReconciliationStatus(Enum):
+    """Lifecycle of an account reconciliation.
+
+    IN_PROGRESS: the user is selecting the entries that appear on the
+    statement; the selection lives in ReconciliationEntry rows and the
+    ledger's entry statuses are untouched. COMPLETED: the reconciliation
+    balanced and its selected entries were marked RECONCILED.
+    """
+
+    IN_PROGRESS = auto()
+    COMPLETED = auto()
+
+
 class EntryStatus(StrEnum):
     """The single-character flag tracking an entry's clearing progress.
 

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     case,
+    delete,
     event,
     func,
     select,
@@ -39,6 +40,7 @@ from app.core.types import (
     ImportStatus,
     Json,
     ReceiptStatus,
+    ReconciliationStatus,
 )
 from app.i18n import format_placeholders
 
@@ -123,6 +125,9 @@ class Account(Base):
         back_populates="account", cascade="all, delete-orphan"
     )
     import_runs: Mapped[list[ImportRun]] = relationship(
+        back_populates="account", cascade="all, delete-orphan"
+    )
+    reconciliations: Mapped[list[Reconciliation]] = relationship(
         back_populates="account", cascade="all, delete-orphan"
     )
 
@@ -396,6 +401,92 @@ class Transaction(Base):
 
     # Attach the SQL expression to the hybrid, mirroring Account.balance.
     is_balanced = is_balanced.expression(_transaction_is_balanced_sql)
+
+
+class Reconciliation(Base):
+    """One account reconciliation against a statement.
+
+    An IN_PROGRESS reconciliation holds the user's draft selection of
+    entries in ReconciliationEntry rows; the entries' own statuses are
+    untouched until the reconciliation is completed. A COMPLETED
+    reconciliation records the statement date and closing balance, the
+    beginning and cleared balances at completion, and the entries it
+    locked as RECONCILED. Deleting a completed reconciliation restores
+    each entry to the status it held before reconciliation.
+    """
+
+    __tablename__ = "reconciliations"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    account: Mapped[Account] = relationship(back_populates="reconciliations")
+    statement_date: Mapped[date]
+    statement_balance: Mapped[Amount] = mapped_column(Cents(), default=Decimal(0))
+    status: Mapped[ReconciliationStatus] = mapped_column(
+        SAEnum(ReconciliationStatus, name="reconciliation_status")
+    )
+    # Snapshots written when the reconciliation completes; None while it
+    # is still in progress.
+    beginning_balance: Mapped[Amount | None] = mapped_column(Cents())
+    cleared_balance: Mapped[Amount | None] = mapped_column(Cents())
+    created_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC)
+    )
+    completed_at: Mapped[datetime | None] = mapped_column()
+
+    entries: Mapped[list[ReconciliationEntry]] = relationship(
+        back_populates="reconciliation", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        Index("ix_reconciliations_account_status", "account_id", "status"),
+    )
+
+
+class ReconciliationEntry(Base):
+    """One entry selected in a reconciliation.
+
+    While the reconciliation is in progress the row is the user's draft
+    selection. When it completes, ``previous_status`` records the
+    entry's status before it became RECONCILED, so deleting the
+    reconciliation can restore it. An entry belongs to at most one
+    reconciliation.
+    """
+
+    __tablename__ = "reconciliation_entries"
+
+    reconciliation_id: Mapped[int] = mapped_column(
+        ForeignKey("reconciliations.id"), primary_key=True
+    )
+    entry_id: Mapped[int] = mapped_column(
+        ForeignKey("entries.id"), primary_key=True
+    )
+    previous_status: Mapped[str | None] = mapped_column(String(1))
+
+    reconciliation: Mapped[Reconciliation] = relationship(
+        back_populates="entries"
+    )
+    entry: Mapped[Entry] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint(
+            "entry_id", name="uq_reconciliation_entries_entry_id"
+        ),
+    )
+
+
+@event.listens_for(Entry, "before_delete")
+def _unlink_deleted_entry_reconciliations(mapper, connection, target):
+    """Deleting an entry removes it from any reconciliation draft.
+
+    Completed reconciliations lock their entries against deletion, so
+    this covers entries selected in an in-progress reconciliation.
+    """
+    connection.execute(
+        delete(ReconciliationEntry).where(
+            ReconciliationEntry.entry_id == target.id
+        )
+    )
 
 
 class Attachment(Base):

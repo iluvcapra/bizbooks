@@ -1344,3 +1344,80 @@ def test_delete_button_warns_on_failure(qtbot, split_db, monkeypatch):
 
     assert shown == ["refused"]
     assert dialog.result() == QDialog.DialogCode.Rejected
+
+
+# --- Reconciled entries ---
+
+
+def test_reconciled_entry_locks_date_amount_and_account(qtbot, split_db):
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [_Leg("Cash", Decimal("100.00"), status=EntryStatus.RECONCILED)],
+    )
+    table = dialog._table
+
+    assert dialog._has_reconciled is True
+    assert not dialog._date_edit.isEnabled()
+    # Amount cells are locked; text cells stay editable.
+    assert not table.item(0, 5).flags() & Qt.ItemFlag.ItemIsEditable
+    assert not table.item(0, 6).flags() & Qt.ItemFlag.ItemIsEditable
+    for column in (1, 2, 3):
+        assert table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
+    # The account picker is disabled.
+    combo = table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+    assert not combo.isEnabled()
+
+
+def test_reconciled_entry_amount_edit_is_ignored(qtbot, split_db):
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [_Leg("Cash", Decimal("100.00"), status=EntryStatus.RECONCILED)],
+    )
+    table = dialog._table
+
+    table.item(0, 6).setText("25.00")
+
+    assert dialog._entries[0].amount == Decimal("100.00")
+    assert table.item(0, 5).text() == "100.00"
+    assert table.item(0, 6).text() == ""
+
+
+def test_reconciled_entry_text_change_warns_on_save(
+    qtbot, split_db, monkeypatch
+):
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [_Leg("Cash", Decimal("100.00"), status=EntryStatus.RECONCILED)],
+    )
+    dialog._table.item(0, 1).setText("Renamed")
+    updates = _record_entry_updates(monkeypatch)
+    answers = []
+
+    class FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*args):
+            return answers.pop(0)
+
+        @staticmethod
+        def critical(*args):
+            raise AssertionError("no critical expected")
+
+    monkeypatch.setattr(
+        "app.windows.transaction_window.QMessageBox", FakeMessageBox
+    )
+
+    answers.append(QMessageBox.StandardButton.No)
+    _button(dialog, "Save Transaction").click()
+    assert dialog.result() == QDialog.DialogCode.Rejected
+    assert updates == []
+
+    answers.append(QMessageBox.StandardButton.Yes)
+    _button(dialog, "Save Transaction").click()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert len(updates) == 1

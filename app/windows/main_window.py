@@ -34,6 +34,7 @@ from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
 from app.sections.receipts import ReceiptsItem
+from app.sections.reconciliation import ReconciliationItem
 from app.sections.reports import ReportsItem
 from app.sections.statements import StatementsSourceItem
 from app.views.detail_pane import DetailPane
@@ -94,6 +95,7 @@ _SOURCES = [
     ChartOfAccountsItem(),
     LedgerItem(),
     StatementsSourceItem(),
+    ReconciliationItem(),
     ReportsItem(),
     ImportReviewItem(),
     ReceiptsItem(),
