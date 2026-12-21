@@ -9,6 +9,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     Index,
+    MetaData,
     String,
     Text,
     UniqueConstraint,
@@ -41,9 +42,21 @@ from app.core.types import (
 )
 from app.i18n import format_placeholders
 
+# Deterministic names for constraints and indexes keep schema comparison
+# and SQLite batch table rebuilds predictable across migrations.
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
 
 class Base(DeclarativeBase):
     """Declarative base for the app's schema."""
+
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
 def _account_balance_sql(cls):
@@ -116,7 +129,9 @@ class Account(Base):
     # Account names double as colon-delimited path segments in the sort
     # key built by fetch_account_rows, so the database itself rejects
     # names containing a colon.
-    __table_args__ = (CheckConstraint(~name.contains(":")),)
+    __table_args__ = (
+        CheckConstraint(~name.contains(":"), name="name_has_no_colon"),
+    )
 
     @hybrid_property
     def balance(self) -> Amount:
@@ -158,7 +173,11 @@ class Entry(Base):
     transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id"))
     transaction: Mapped[Transaction] = relationship(back_populates="entries")
 
-    __table_args__ = (CheckConstraint(status.in_([" ", "C", "R"])),)
+    __table_args__ = (
+        CheckConstraint(
+            status.in_([" ", "C", "R"]), name="status_is_valid"
+        ),
+    )
 
 
 @event.listens_for(Entry, "before_delete")

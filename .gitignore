@@ -10,6 +10,7 @@ wheels/
 .venv
 uv.lock
 *.books
+migrations-dev.sqlite
 .coverage
 
 # Compiled Qt translation catalogs (generated from translations/*.ts)

@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.schema import Account, Base, Entry, ReportTemplate, Transaction
+from app.core.migrations import migrate
+from app.core.schema import Account, Entry, ReportTemplate, Transaction
 
 if TYPE_CHECKING:
     from app.reports.templates import BuiltInTemplate
@@ -124,29 +125,35 @@ class Database:
         seed_roots: Sequence[Account] | None = None,
         entries: Mapping[str, Sequence[tuple[date, Entry]]] | None = None,
     ) -> Database:
-        """Open (creating if needed) the SQLite database at *path*, ensure
-        the schema exists, and seed it when it holds no accounts."""
-        url = f"sqlite:///{Path(path).expanduser().resolve()}"
+        """Open (creating if needed) the SQLite database at *path*, bring
+        its schema to the current revision, and seed it when it holds no
+        accounts."""
+        path = Path(path).expanduser().resolve()
+        url = f"sqlite:///{path}"
         engine = create_engine(url)
-        Base.metadata.create_all(engine)
-        session_factory = sessionmaker(bind=engine, expire_on_commit=False)
-        db = cls(engine, session_factory)
-        with db.session_scope() as session:
-            if (
-                (seed_roots is not None or entries is not None)
-                and not has_accounts(session)
-            ):
-                if seed_roots is not None:
-                    seed_accounts(session, seed_roots)
-                if entries is not None:
-                    seed_entries(session, entries)
-            # Built-in report templates are seeded into every document on
-            # first open, mirroring how the sample chart seeds new ones.
-            if not has_report_templates(session):
-                seed_report_templates(session)
-            # Existing documents gain newly introduced built-in templates
-            # and pick up factory fixes without losing user edits.
-            ensure_report_templates(session)
+        try:
+            migrate(engine, path)
+            session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+            db = cls(engine, session_factory)
+            with db.session_scope() as session:
+                if (
+                    (seed_roots is not None or entries is not None)
+                    and not has_accounts(session)
+                ):
+                    if seed_roots is not None:
+                        seed_accounts(session, seed_roots)
+                    if entries is not None:
+                        seed_entries(session, entries)
+                # Built-in report templates are seeded into every document on
+                # first open, mirroring how the sample chart seeds new ones.
+                if not has_report_templates(session):
+                    seed_report_templates(session)
+                # Existing documents gain newly introduced built-in templates
+                # and pick up factory fixes without losing user edits.
+                ensure_report_templates(session)
+        except Exception:
+            engine.dispose()
+            raise
         return db
 
     @contextmanager
@@ -176,12 +183,18 @@ def initialize(
     entries: Mapping[str, Sequence[tuple[date, Entry]]] | None = None,
 ) -> Database:
     """Activate the database at *path* as the process-wide default and
-    return it. Seeding happens when the database holds no accounts."""
+    return it. Seeding happens when the database holds no accounts.
+
+    The new database is opened before the previous one is disposed, so a
+    failed open or migration leaves the active document untouched.
+    """
     global _default_db
-    if _default_db is not None:
-        _default_db.dispose()
-    _default_db = Database.create(path, seed_roots, entries)
-    return _default_db
+    new_db = Database.create(path, seed_roots, entries)
+    previous = _default_db
+    _default_db = new_db
+    if previous is not None:
+        previous.dispose()
+    return new_db
 
 
 @contextmanager

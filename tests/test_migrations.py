@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+from alembic.autogenerate import compare_metadata
+from alembic.runtime.migration import MigrationContext
+from sqlalchemy import create_engine, func, inspect, select, text
+
+from app.core import migrations
+from app.core.database import (
+    Database,
+    default_database,
+    initialize,
+    session_scope,
+)
+from app.core.migrations import (
+    SchemaError,
+    current_revision,
+    head_revision,
+    migrate,
+)
+from app.core.schema import Account, Base, ReportTemplate
+
+
+def _url(path: Path) -> str:
+    return f"sqlite:///{path}"
+
+
+def _create_legacy_document(path: Path) -> None:
+    """Build a baseline-schema database without a version table.
+
+    Mirrors what the app produced with ``Base.metadata.create_all`` before
+    migration tracking existed.
+    """
+    engine = create_engine(_url(path))
+    Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            Account.__table__.insert().values(name="Cash", side="DEBIT", locked=False)
+        )
+    engine.dispose()
+
+
+def _set_revision(path: Path, revision: str) -> None:
+    engine = create_engine(_url(path))
+    with engine.begin() as connection:
+        connection.execute(
+            text("update alembic_version set version_num = :revision"),
+            {"revision": revision},
+        )
+    engine.dispose()
+
+
+def _install_extra_revision(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, upgrade_body: str
+) -> None:
+    """Point the migration runner at a copy with a synthetic revision 0002."""
+    root = tmp_path / "migrations"
+    shutil.copytree(migrations.MIGRATIONS_DIR, root)
+    (root / "versions" / "0002_test_change.py").write_text(
+        f'''"""Synthetic test revision."""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "0002"
+down_revision = "0001"
+branch_labels = None
+depends_on = None
+
+
+def upgrade() -> None:
+{upgrade_body}
+
+
+def downgrade() -> None:
+    with op.batch_alter_table("contacts") as batch:
+        batch.drop_column("nickname")
+'''
+    )
+    monkeypatch.setattr(migrations, "MIGRATIONS_DIR", root)
+
+
+def test_fresh_document_is_created_at_head(tmp_path):
+    path = tmp_path / "fresh.books"
+    engine = create_engine(_url(path))
+
+    outcome = migrate(engine, path)
+
+    assert outcome.action == "created"
+    assert outcome.from_revision is None
+    assert outcome.to_revision == head_revision()
+    assert outcome.backup is None
+    with engine.connect() as connection:
+        assert current_revision(connection) == head_revision()
+        assert (
+            compare_metadata(
+                MigrationContext.configure(
+                    connection, opts={"compare_type": True}
+                ),
+                Base.metadata,
+            )
+            == []
+        )
+    engine.dispose()
+
+
+def test_database_create_migrates_then_reopen_is_a_noop(tmp_path):
+    path = tmp_path / "book.books"
+    db = Database.create(path)
+    db.dispose()
+
+    engine = create_engine(_url(path))
+    outcome = migrate(engine, path)
+
+    assert outcome.action == "unchanged"
+    assert outcome.backup is None
+    engine.dispose()
+
+
+def test_legacy_document_is_adopted_with_backup(tmp_path):
+    path = tmp_path / "legacy.books"
+    _create_legacy_document(path)
+    engine = create_engine(_url(path))
+
+    outcome = migrate(engine, path)
+
+    assert outcome.action == "adopted"
+    assert outcome.from_revision is None
+    assert outcome.to_revision == head_revision()
+    assert outcome.backup is not None
+    assert outcome.backup.exists()
+    with engine.connect() as connection:
+        assert current_revision(connection) == head_revision()
+        assert (
+            connection.execute(text("select name from accounts")).scalar_one()
+            == "Cash"
+        )
+    backup_engine = create_engine(_url(outcome.backup))
+    assert "alembic_version" not in inspect(backup_engine).get_table_names()
+    backup_engine.dispose()
+    engine.dispose()
+
+
+def test_legacy_document_missing_a_column_is_refused_untouched(tmp_path):
+    path = tmp_path / "legacy.books"
+    _create_legacy_document(path)
+    engine = create_engine(_url(path))
+    with engine.begin() as connection:
+        connection.exec_driver_sql("alter table accounts drop column bank_id")
+
+    with pytest.raises(SchemaError, match="bank_id"):
+        migrate(engine, path)
+
+    assert not (tmp_path / "legacy.pre-migration-legacy.books").exists()
+    with engine.connect() as connection:
+        assert "alembic_version" not in inspect(connection).get_table_names()
+    engine.dispose()
+
+
+def test_newer_schema_revision_is_refused(tmp_path):
+    path = tmp_path / "newer.books"
+    db = Database.create(path)
+    db.dispose()
+    _set_revision(path, "9999")
+    engine = create_engine(_url(path))
+
+    with pytest.raises(SchemaError, match="newer version"):
+        migrate(engine, path)
+
+    engine.dispose()
+
+
+def test_failed_open_leaves_active_database_usable(tmp_path):
+    active = initialize(tmp_path / "active.books")
+    newer_path = tmp_path / "newer.books"
+    other = Database.create(newer_path)
+    other.dispose()
+    _set_revision(newer_path, "9999")
+
+    with pytest.raises(SchemaError):
+        initialize(newer_path)
+
+    assert default_database() is active
+    with session_scope() as session:
+        assert session.scalar(select(func.count()).select_from(ReportTemplate)) >= 1
+
+
+def test_upgrade_to_newer_revision_backs_up(tmp_path, monkeypatch):
+    path = tmp_path / "book.books"
+    db = Database.create(path)
+    db.dispose()
+    _install_extra_revision(
+        monkeypatch,
+        tmp_path,
+        '    op.add_column("contacts", sa.Column("nickname", sa.String(length=255), nullable=True))',
+    )
+    engine = create_engine(_url(path))
+
+    outcome = migrate(engine, path)
+
+    assert outcome.action == "upgraded"
+    assert outcome.from_revision == "0001"
+    assert outcome.to_revision == "0002"
+    assert outcome.backup is not None
+    assert outcome.backup.name == "book.pre-migration-0001.books"
+    assert outcome.backup.exists()
+    with engine.connect() as connection:
+        columns = {col["name"] for col in inspect(connection).get_columns("contacts")}
+        assert "nickname" in columns
+        assert current_revision(connection) == "0002"
+    engine.dispose()
+
+
+def test_failed_upgrade_rolls_back_to_previous_revision(tmp_path, monkeypatch):
+    path = tmp_path / "book.books"
+    db = Database.create(path)
+    db.dispose()
+    _install_extra_revision(
+        monkeypatch,
+        tmp_path,
+        '    op.add_column("contacts", sa.Column("nickname", sa.String(length=255), nullable=True))\n    raise RuntimeError("boom")',
+    )
+    engine = create_engine(_url(path))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        migrate(engine, path)
+
+    assert (tmp_path / "book.pre-migration-0001.books").exists()
+    with engine.connect() as connection:
+        columns = {col["name"] for col in inspect(connection).get_columns("contacts")}
+        assert "nickname" not in columns
+        assert current_revision(connection) == "0001"
+    engine.dispose()

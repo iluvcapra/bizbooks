@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QListWidget, QMessageBox
-from sqlalchemy import select
+from sqlalchemy import create_engine, select, text
 
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
@@ -410,6 +410,35 @@ def test_open_document_failure_reports_and_keeps_window(
 
     assert len(reported) == 1
     # The window still shows the document it had.
+    assert window.windowTitle() == "real.books — BizBooks"
+
+
+def test_open_document_refuses_newer_schema_and_keeps_window(
+    qtbot, tmp_path, monkeypatch
+):
+    reported = []
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *args: reported.append(args)
+    )
+
+    path = tmp_path / "real.books"
+    initialize(path, SAMPLE_ACCOUNTS)
+    window = MainWindow(str(path))
+    qtbot.addWidget(window)
+
+    future = tmp_path / "future.books"
+    future_db = Database.create(future)
+    future_db.dispose()
+    engine = create_engine(f"sqlite:///{future}")
+    with engine.begin() as connection:
+        connection.execute(
+            text("update alembic_version set version_num = '9999'")
+        )
+    engine.dispose()
+
+    assert window.open_document(str(future)) is False
+    assert len(reported) == 1
+    assert "newer version" in str(reported[0][-1])
     assert window.windowTitle() == "real.books — BizBooks"
 
 
