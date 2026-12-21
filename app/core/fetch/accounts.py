@@ -6,7 +6,7 @@ from sqlalchemy import String, column, select, table
 
 from app.core.database import session_scope
 from app.core.modify.accounts import AccountData
-from app.core.schema import Account, Entry
+from app.core.schema import Account, Entry, ImportRule
 from app.core.types import LOCK_SYMBOL, AccountSide, Amount
 
 
@@ -144,7 +144,15 @@ def fetch_deletable_account_ids() -> set[int]:
             )
         )
         booked = set(session.scalars(select(Entry.account_id).distinct()))
-        return all_ids - (branching | booked)
+        # Accounts referenced by an import rule cannot be deleted either.
+        rule_accounts = set(
+            session.scalars(
+                select(ImportRule.account_id).where(
+                    ImportRule.account_id.is_not(None)
+                )
+            )
+        ) | set(session.scalars(select(ImportRule.balancing_account_id)))
+        return all_ids - (branching | booked | rule_accounts)
 
 
 def fetch_account_by_bank_ids(bank_id: str | None, acct_id: str | None) -> int | None:

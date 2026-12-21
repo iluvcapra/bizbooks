@@ -262,6 +262,40 @@ class ImportedTransaction(Base):
     )
 
 
+class ImportRule(Base):
+    """One rule for auto-balancing imported statement lines.
+
+    A rule matches an UNMATCHED ImportedTransaction when every condition
+    it sets holds: an optional source account (the account the line was
+    imported into), a name regex, a memo regex, and an inclusive amount
+    range. When it matches, the line is proposed for booking and
+    balancing against ``balancing_account``. Rules are evaluated in
+    ascending ``priority`` order; the first enabled matching rule wins.
+    A rule must set at least one positive condition — catch-all and
+    negation rules are not allowed.
+    """
+
+    __tablename__ = "import_rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), default="")
+    enabled: Mapped[bool] = mapped_column(default=True)
+    priority: Mapped[int] = mapped_column(default=0)
+
+    name_pattern: Mapped[str | None] = mapped_column(Text)
+    memo_pattern: Mapped[str | None] = mapped_column(Text)
+    amount_min: Mapped[Amount | None] = mapped_column(Cents())
+    amount_max: Mapped[Amount | None] = mapped_column(Cents())
+
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
+    account: Mapped[Account | None] = relationship(foreign_keys=[account_id])
+
+    balancing_account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+    balancing_account: Mapped[Account] = relationship(
+        foreign_keys=[balancing_account_id]
+    )
+
+
 @event.listens_for(Entry, "before_delete")
 def _unlink_deleted_entries(mapper, connection, target):
     """Deleting an entry returns the imported record that matched it.

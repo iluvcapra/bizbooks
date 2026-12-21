@@ -21,6 +21,13 @@ from app.core.fetch.entries import (
     EntryRow,
     fetch_entries,
 )
+from app.core.fetch.import_rules import (
+    ImportRuleRow,
+    RuleCandidateRow,
+    fetch_import_rule,
+    fetch_import_rules,
+    fetch_rule_candidates,
+)
 from app.core.fetch.imports import (
     ImportedRow,
     ImportRunRow,
@@ -62,6 +69,7 @@ __all__ = [
     "AccountRow",
     "ContactRow",
     "EntryRow",
+    "ImportRuleRow",
     "ImportRunRow",
     "ImportedRow",
     "LedgerEntry",
@@ -70,6 +78,7 @@ __all__ = [
     "ReceiptContent",
     "ReceiptRow",
     "ReportTemplateRow",
+    "RuleCandidateRow",
     "TransactionEntryRow",
     "fetch_account",
     "fetch_account_by_bank_ids",
@@ -80,6 +89,8 @@ __all__ = [
     "fetch_contacts",
     "fetch_deletable_account_ids",
     "fetch_entries",
+    "fetch_import_rule",
+    "fetch_import_rules",
     "fetch_imported_record",
     "fetch_imported_rows",
     "fetch_last_import_run",
@@ -94,6 +105,7 @@ __all__ = [
     "fetch_receipts",
     "fetch_report_template",
     "fetch_report_templates",
+    "fetch_rule_candidates",
     "fetch_transaction_date",
     "fetch_transaction_entries",
     "fetch_transaction_ids_with_attachments",

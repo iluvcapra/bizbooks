@@ -8,7 +8,7 @@ from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
-from app.core.schema import Account, Entry
+from app.core.schema import Account, Entry, ImportRule
 from app.core.types import AccountClass, AccountSide
 from app.i18n import format_placeholders
 
@@ -236,6 +236,25 @@ def delete_account(account_id: int) -> None:
                     QCoreApplication.translate(
                         "accounts",
                         "Account %1 still holds entries and cannot be deleted",
+                    ),
+                    repr(account.name),
+                )
+            )
+        rule_count = session.scalar(
+            select(func.count())
+            .select_from(ImportRule)
+            .where(
+                (ImportRule.account_id == account_id)
+                | (ImportRule.balancing_account_id == account_id)
+            )
+        )
+        if rule_count:
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "accounts",
+                        "Account %1 is referenced by an import rule and "
+                        "cannot be deleted",
                     ),
                     repr(account.name),
                 )

@@ -1,6 +1,7 @@
 # pyright: reportOptionalMemberAccess=false
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -20,6 +21,12 @@ from sqlalchemy import select
 import app.sections.import_review as import_review_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_imported_rows
+from app.core.modify.import_rules import (
+    ImportRuleData,
+    RuleDecision,
+    apply_rule_decisions,
+    create_import_rule,
+)
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.settings import get_setting
 from app.core.types import (
@@ -251,17 +258,23 @@ def test_detail_search(qtbot, review_db):
 def _menu_labels(item: ImportReviewItem, status: ImportStatus) -> list[str]:
     line = fetch_imported_rows(status=status)[0]
     menu = item._build_context_menu(line)
-    return [action.text() for action in menu.actions()]
+    return [
+        action.text()
+        for action in menu.actions()
+        if not action.isSeparator()
+    ]
 
 
 def test_context_menu_actions_follow_status(qtbot, review_db):
     item = ImportReviewItem()
 
     assert _menu_labels(item, ImportStatus.UNMATCHED) == [
+        "Apply rules...",
         "Select Match...",
         "New Split...",
         "Balance With",
         "Exclude",
+        "Create rule from this line...",
     ]
     assert _menu_labels(item, ImportStatus.TENTATIVE_MATCH) == [
         "Approve",
@@ -918,3 +931,155 @@ def test_import_reports_parked_lines(qtbot, initialized_db, monkeypatch):
     # entries, the rest find no counterpart.
     records = _records(initialized_db)
     assert all(r.status is ImportStatus.UNMATCHED for r in records)
+
+
+# --- Rule matching ---
+
+
+def _rule_data(balancing_account_id: int, name_pattern: str) -> ImportRuleData:
+    return ImportRuleData(
+        name="Rule",
+        enabled=True,
+        name_pattern=name_pattern,
+        memo_pattern=None,
+        amount_min=None,
+        amount_max=None,
+        account_id=None,
+        balancing_account_id=balancing_account_id,
+    )
+
+
+def _fake_apply_dialog(monkeypatch, opened=None):
+    """Stub ApplyRulesDialog: it accepts and applies every valid proposal."""
+
+    class FakeApplyDialog:
+        def __init__(self, parent=None, proposals=(), header_text=None):
+            self._proposals = list(proposals)
+            self._result = None
+            if opened is not None:
+                opened.append(self._proposals)
+
+        def exec(self):
+            decisions = [
+                RuleDecision(p.import_id, p.balancing_account_id)
+                for p in self._proposals
+                if p.blocked_reason is None
+            ]
+            self._result = apply_rule_decisions(decisions)
+            return QDialog.DialogCode.Accepted
+
+        def application_result(self):
+            return self._result
+
+    monkeypatch.setattr(import_review_mod, "ApplyRulesDialog", FakeApplyDialog)
+
+
+def test_apply_rules_button_books_matching_lines(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    office_id = _account_id(initialized_db, "Office Expense")
+    create_import_rule(_rule_data(office_id, "Starbucks"))
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+    opened: list = []
+    _fake_apply_dialog(monkeypatch, opened)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    assert table.rowCount() == 20
+
+    item._apply_rules()
+
+    assert len(opened) == 1
+    assert len(opened[0]) == 1
+    assert ("information", "Applied rules to 1 line.") in messages
+    record = next(
+        r for r in _records(initialized_db) if r.name == "Starbucks"
+    )
+    assert record.status is ImportStatus.MATCHED
+    assert record.booked_entry is True
+
+
+def test_import_runs_rule_step_when_rules_exist(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    office_id = _account_id(initialized_db, "Office Expense")
+    create_import_rule(_rule_data(office_id, "Starbucks"))
+    opened: list = []
+    _fake_apply_dialog(monkeypatch, opened)
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(detail).click()
+
+    assert len(opened) == 1
+    assert (
+        "information",
+        "Imported 20 transactions. Applied rules to 1 line.",
+    ) in messages
+    record = next(
+        r for r in _records(initialized_db) if r.name == "Starbucks"
+    )
+    assert record.status is ImportStatus.MATCHED
+
+
+def test_import_skips_rule_step_without_rules(
+    qtbot, initialized_db, monkeypatch
+):
+    def fail(*args, **kwargs):
+        raise AssertionError("ApplyRulesDialog should not open")
+
+    monkeypatch.setattr(import_review_mod, "ApplyRulesDialog", fail)
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    assert ("information", "Imported 20 transactions.") in messages
+
+
+def test_apply_rules_button_reports_no_matches(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._apply_rules()
+
+    assert ("information", "No imported lines match any rule.") in messages
+
+
+def test_create_rule_from_line_prefills_defaults(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+    captured: list = []
+
+    class FakeRuleDialog:
+        def __init__(self, parent=None, rule_id=None, defaults=None):
+            captured.append(defaults)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(import_review_mod, "ImportRuleDialog", FakeRuleDialog)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+    line = fetch_imported_rows(status=ImportStatus.UNMATCHED)[0]
+
+    item._create_rule_from_line(line)
+
+    assert len(captured) == 1
+    defaults = captured[0]
+    assert defaults.name_pattern == re.escape(line.name)
+    assert defaults.amount_min == line.amount
+    assert defaults.amount_max == line.amount
+    assert defaults.account_id == line.account_id

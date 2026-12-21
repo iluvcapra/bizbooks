@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -28,10 +29,16 @@ from app.core.fetch import (
     ImportedRow,
     fetch_account_by_bank_ids,
     fetch_accounts,
+    fetch_import_rules,
     fetch_imported_rows,
     fetch_last_import_run,
 )
 from app.core.modify.accounts import set_account_bank_ids
+from app.core.modify.import_rules import (
+    RuleApplicationResult,
+    create_import_rule,
+    preview_import_rules,
+)
 from app.core.modify.matching import (
     approve_tentative_match,
     balance_import,
@@ -58,7 +65,13 @@ from app.ingest.qif import import_qif
 from app.ingest.result import ImportResult
 from app.util import create_account_via_dialog, money_item
 from app.views.source_item import SourceItem
+from app.windows.apply_rules_dialog import ApplyRulesDialog
 from app.windows.import_dialog import ImportDialog
+from app.windows.import_rules_dialog import (
+    ImportRuleDefaults,
+    ImportRuleDialog,
+    ImportRulesDialog,
+)
 from app.windows.match_dialog import MatchDialog
 from app.windows.transaction_window import SplitDialog
 
@@ -159,6 +172,34 @@ def _default_import_account(bank_ids: QfxAccountIds | None) -> int | None:
     saved = get_setting(_KEY_IMPORT)
     saved_id = saved.get("account_id") if saved is not None else None
     return saved_id if isinstance(saved_id, int) else None
+
+
+def _rule_result_message(result: RuleApplicationResult) -> str:
+    """The completion message for a rule application."""
+    if result.applied == 1:
+        message = QCoreApplication.translate(
+            "ImportReviewItem", "Applied rules to 1 line"
+        )
+    else:
+        message = format_placeholders(
+            QCoreApplication.translate(
+                "ImportReviewItem", "Applied rules to %1 lines"
+            ),
+            result.applied,
+        )
+    if result.left_unmatched:
+        message += format_placeholders(
+            QCoreApplication.translate(
+                "ImportReviewItem", "; %1 left unmatched"
+            ),
+            result.left_unmatched,
+        )
+    if result.failed:
+        message += format_placeholders(
+            QCoreApplication.translate("ImportReviewItem", "; %1 failed"),
+            len(result.failed),
+        )
+    return message + "."
 
 
 def _import_message(result: ImportResult) -> str:
@@ -334,11 +375,21 @@ class ImportReviewItem(SourceItem):
         )
         self._undo_button = undo_button
         self._update_undo_enabled()
+        rules_button = QPushButton(
+            QCoreApplication.translate("ImportReviewItem", "Rules...")
+        )
+        apply_rules_button = QPushButton(
+            QCoreApplication.translate("ImportReviewItem", "Apply Rules...")
+        )
         import_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Import...")
         )
+        rules_button.clicked.connect(self._open_rules)
+        apply_rules_button.clicked.connect(self._apply_rules)
         button_row = QHBoxLayout()
         button_row.addStretch()
+        button_row.addWidget(rules_button)
+        button_row.addWidget(apply_rules_button)
         button_row.addWidget(undo_button)
         button_row.addWidget(import_button)
         layout.addLayout(button_row)
@@ -438,16 +489,105 @@ class ImportReviewItem(SourceItem):
             reload_imports()
             self._update_undo_enabled()
             self._notify_counts()
+            message = _import_message(result)
+            rule_result = self._review_rules_after_import(
+                container, result.run_id
+            )
+            if rule_result is not None:
+                message = f"{message} {_rule_result_message(rule_result)}"
             QMessageBox.information(
                 container,
                 QCoreApplication.translate("ImportReviewItem", "Import"),
-                _import_message(result),
+                message,
             )
 
         import_button.clicked.connect(run_import)
         undo_button.clicked.connect(self._undo_last_import)
 
         return container
+
+    def _open_rules(self) -> None:
+        """Open the import-rule manager."""
+        ImportRulesDialog(self._table).exec()
+        self._reload_imports()
+        self._notify_counts()
+
+    def _apply_rules(self) -> None:
+        """Preview and apply rules to every eligible imported line."""
+        self._apply_rules_for(None)
+
+    def _apply_rules_to(self, import_id: int) -> None:
+        """Preview and apply rules to one imported line."""
+        self._apply_rules_for([import_id])
+
+    def _apply_rules_for(self, record_ids: list[int] | None) -> None:
+        """Open the rule-match review for the eligible lines."""
+        proposals = preview_import_rules(record_ids=record_ids)
+        if not proposals:
+            QMessageBox.information(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Apply Rules"),
+                QCoreApplication.translate(
+                    "ImportReviewItem",
+                    "No imported lines match any rule.",
+                ),
+            )
+            return
+        dialog = ApplyRulesDialog(self._table, proposals)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        result = dialog.application_result()
+        self._reload_imports()
+        self._update_undo_enabled()
+        self._notify_counts()
+        if result is not None:
+            QMessageBox.information(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Apply Rules"),
+                _rule_result_message(result),
+            )
+
+    def _review_rules_after_import(
+        self, parent: QWidget, run_id: int | None
+    ) -> RuleApplicationResult | None:
+        """Open the rule-match step for a just-finished import, if any."""
+        if run_id is None:
+            return None
+        if not any(rule.enabled for rule in fetch_import_rules()):
+            return None
+        proposals = preview_import_rules(import_run_id=run_id)
+        if not proposals:
+            return None
+        dialog = ApplyRulesDialog(parent, proposals)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        result = dialog.application_result()
+        self._reload_imports()
+        self._update_undo_enabled()
+        self._notify_counts()
+        return result
+
+    def _create_rule_from_line(self, imported: ImportedRow) -> None:
+        """Open the rule editor prefilled from an imported line."""
+        defaults = ImportRuleDefaults(
+            name_pattern=re.escape(imported.name) if imported.name else None,
+            memo_pattern=re.escape(imported.memo) if imported.memo else None,
+            amount_min=imported.amount,
+            amount_max=imported.amount,
+            account_id=imported.account_id,
+        )
+        dialog = ImportRuleDialog(self._table, defaults=defaults)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            create_import_rule(dialog.rule_data())
+        except ValueError as exc:
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ImportReviewItem", "Import Rule"),
+                str(exc),
+            )
+            return
 
     def _fill_row(
         self, table: QTableWidget, row: int, imported: ImportedRow
@@ -571,6 +711,16 @@ class ImportReviewItem(SourceItem):
                 lambda: self._approve(imported.id)
             )
         if awaiting_review:
+            if imported.status is ImportStatus.UNMATCHED:
+                apply_rules_action = menu.addAction(
+                    QCoreApplication.translate(
+                        "ImportReviewItem", "Apply rules..."
+                    )
+                )
+                apply_rules_action.triggered.connect(
+                    lambda: self._apply_rules_to(imported.id)
+                )
+                menu.addSeparator()
             # A tentative-match line already has a suggested counterpart,
             # so matching picks a different one; a parked line has none.
             match_title = (
@@ -634,6 +784,16 @@ class ImportReviewItem(SourceItem):
             )
             book_action.triggered.connect(lambda: self._book(imported.id))
             exclude_action.triggered.connect(lambda: self._exclude(imported.id))
+            if imported.status is ImportStatus.UNMATCHED:
+                menu.addSeparator()
+                create_rule_action = menu.addAction(
+                    QCoreApplication.translate(
+                        "ImportReviewItem", "Create rule from this line..."
+                    )
+                )
+                create_rule_action.triggered.connect(
+                    lambda: self._create_rule_from_line(imported)
+                )
         elif imported.status is ImportStatus.MATCHED:
             view_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "View transaction")

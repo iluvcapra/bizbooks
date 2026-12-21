@@ -232,4 +232,8 @@ def import_qfx(
             # Nothing was recorded — every line was already known — so
             # the run leaves no trace for "undo last import" to hit.
             session.delete(run)
-    return ImportResult(imported=imported, matched=matched)
+    return ImportResult(
+        imported=imported,
+        matched=matched,
+        run_id=import_id if imported else None,
+    )
