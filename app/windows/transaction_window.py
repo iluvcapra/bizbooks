@@ -3,16 +3,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import cast
 
 from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDateEdit,
     QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
-    QMenu,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -25,7 +27,6 @@ from app.core import database as database_module
 from app.core.database import default_database
 from app.core.fetch import (
     TransactionEntryRow,
-    fetch_account,
     fetch_account_lookup,
     fetch_accounts,
     fetch_transaction_date,
@@ -52,7 +53,6 @@ from app.i18n import format_placeholders
 from app.util import (
     STATUS_COLUMN_WIDTH,
     confirm_delete_transaction,
-    create_account_via_dialog,
     money_cell,
     money_pair,
     status_item,
@@ -94,7 +94,6 @@ _COLUMN_COUNT = 7
 # The text columns map onto the leg's fields.
 _LEG_TEXT_FIELDS = {
     _REF_COLUMN: "reference",
-    _ACCOUNT_COLUMN: "account_name",
     _NAME_COLUMN: "name",
     _MEMO_COLUMN: "memo",
 }
@@ -253,11 +252,13 @@ class SplitDialog(UiStateMixin, QDialog):
 
         self._debits_label = QLabel()
         self._credits_label = QLabel()
+        self._balance_label = QLabel()
         totals_row = QHBoxLayout()
-        totals_row.addStretch()
         totals_row.addWidget(self._debits_label)
-        totals_row.addSpacing(24)
+        totals_row.addSpacing(16)
         totals_row.addWidget(self._credits_label)
+        totals_row.addStretch()
+        totals_row.addWidget(self._balance_label)
         layout.addLayout(totals_row)
 
         add_split_button = QPushButton(self.tr("Add Split..."))
@@ -308,7 +309,6 @@ class SplitDialog(UiStateMixin, QDialog):
 
         table.itemSelectionChanged.connect(sync_remove_button)
         table.cellChanged.connect(self._on_cell_changed)
-        table.cellDoubleClicked.connect(self._on_cell_double_clicked)
 
         self._repaint()
         self._update_totals()
@@ -340,13 +340,7 @@ class SplitDialog(UiStateMixin, QDialog):
             table.setRowCount(len(self._entries) + len(self._added_legs))
             for i, entry in enumerate(self._entries):
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(entry.reference or ""))
-                # Show the short account name; the full path goes on a
-                # hover tooltip, mirroring the entry tables. Double-click
-                # opens the chart popup, like added rows; free typing
-                # stays off.
-                account_item = _lock(QTableWidgetItem(entry.account_name))
-                account_item.setToolTip(entry.account_full_name)
-                table.setItem(i, _ACCOUNT_COLUMN, account_item)
+                self._set_account_combo(i, entry.account_id)
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(entry.name or ""))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or ""))
                 # The entry's status flag, shown read-only: toggling it
@@ -363,12 +357,7 @@ class SplitDialog(UiStateMixin, QDialog):
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
-                # Accounts come from the chart popup, not free typing.
-                account_item = _lock(QTableWidgetItem(leg.account_name))
-                account_item.setToolTip(
-                    self.tr("Double-click to choose an account")
-                )
-                table.setItem(i, _ACCOUNT_COLUMN, account_item)
+                self._set_account_combo(i, leg.account_id)
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
                 # A new leg starts unset, like the entries it joins.
@@ -378,6 +367,58 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
         finally:
             self._repainting = False
+
+    def _account_combo(self) -> QComboBox:
+        """A picker for one leg's account, with locked accounts disabled."""
+        combo = QComboBox()
+        combo.addItem(self.tr("Select account..."), None)
+        if default_database() is None:
+            return combo
+        for account in fetch_accounts():
+            combo.addItem(account.label, account.id)
+            if account.locked:
+                model = cast(QStandardItemModel, combo.model())
+                item = model.item(combo.count() - 1)
+                if item is not None:
+                    item.setFlags(Qt.ItemFlag.NoItemFlags)
+        return combo
+
+    def _set_account_combo(self, row: int, account_id: int | None) -> None:
+        """Place or update the account picker for one row."""
+        table = self._table
+        combo = table.cellWidget(row, _ACCOUNT_COLUMN)
+        if not isinstance(combo, QComboBox):
+            combo = self._account_combo()
+            table.setCellWidget(row, _ACCOUNT_COLUMN, combo)
+            combo.currentIndexChanged.connect(
+                lambda _index, c=combo: self._on_account_combo_changed(c)
+            )
+        combo.blockSignals(True)
+        try:
+            index = combo.findData(account_id) if account_id is not None else 0
+            combo.setCurrentIndex(max(index, 0))
+        finally:
+            combo.blockSignals(False)
+
+    def _on_account_combo_changed(self, combo: QComboBox) -> None:
+        if self._repainting:
+            return
+        row = self._row_for_combo(combo)
+        if row is None:
+            return
+        account_id = combo.currentData()
+        if account_id is None:
+            # The placeholder is not an assignment; snap back to the row's
+            # current account.
+            self._repaint()
+            return
+        self._assign_account(row, account_id, combo.currentText())
+
+    def _row_for_combo(self, combo: QComboBox) -> int | None:
+        for row in range(self._table.rowCount()):
+            if self._table.cellWidget(row, _ACCOUNT_COLUMN) is combo:
+                return row
+        return None
 
     def _ledger_amounts(self) -> list[Debit]:
         """Every row's amount on the debit-positive ledger scale."""
@@ -415,27 +456,25 @@ class SplitDialog(UiStateMixin, QDialog):
         # An entry's amount is signed relative to its account's natural
         # balance, so amounts on credit-side accounts are flipped to put
         # every leg on one scale (debits positive, credits negative);
-        # equal totals mean the selection balances, flagged green, while
-        # mismatched totals are shown in red.
+        # equal totals mean the selection balances.
         ledger_amounts = self._ledger_amounts()
         total_debits = sum((a for a in ledger_amounts if a > 0), Decimal(0))
         total_credits = sum((-a for a in ledger_amounts if a < 0), Decimal(0))
-        balanced = total_debits == total_credits
-        color = "green" if balanced else "red"
         self._debits_label.setText(
-            format_placeholders(
-                self.tr("Debits: <b><span style='color: %1'>%2</span></b>"),
-                color,
-                f"{total_debits:,.2f}",
-            )
+            format_placeholders(self.tr("Debits: %1"), f"{total_debits:,.2f}")
         )
         self._credits_label.setText(
-            format_placeholders(
-                self.tr("Credits: <b><span style='color: %1'>%2</span></b>"),
-                color,
-                f"{total_credits:,.2f}",
-            )
+            format_placeholders(self.tr("Credits: %1"), f"{total_credits:,.2f}")
         )
+        if total_debits == total_credits:
+            self._balance_label.setText(self.tr("Balanced"))
+        else:
+            self._balance_label.setText(
+                format_placeholders(
+                    self.tr("Out of balance by %1"),
+                    f"{abs(total_debits - total_credits):,.2f}",
+                )
+            )
         # Saving is unconditional: the save button stays live whatever
         # the totals say; the labels only inform.
 
@@ -471,47 +510,6 @@ class SplitDialog(UiStateMixin, QDialog):
         self._update_totals()
         self._table.selectRow(len(self._entries) + len(self._added_legs) - 1)
 
-    def _on_cell_double_clicked(self, row: int, column: int) -> None:
-        # Any row's Account cell opens the chart popup, fetched legs
-        # included: moving a leg to another account is an edit.
-        if column == _ACCOUNT_COLUMN:
-            self._open_account_menu(row)
-
-    def _account_menu(self, row: int) -> QMenu:
-        """Build the chart-of-accounts picker for one table row."""
-        menu = QMenu(self._table)
-        for account in fetch_accounts():
-            action = menu.addAction(account.label)
-            action.setData(account.id)
-            # A locked account refuses new transactions, and moving a
-            # leg onto one is refused too, so both are disabled.
-            action.setEnabled(not account.locked)
-            action.triggered.connect(
-                lambda checked=False, r=row, aid=account.id, name=account.indented_display_name: (
-                    self._assign_account(r, aid, name)
-                )
-            )
-        # An account that doesn't exist yet can be created here and
-        # assigned to the row straight away.
-        menu.addSeparator()
-        new_action = menu.addAction(self.tr("New Account..."))
-        new_action.triggered.connect(lambda: self._new_account_for_row(row))
-        return menu
-
-    def _new_account_for_row(self, row: int) -> None:
-        """Create an account via the dialog and assign it to the row."""
-        account_id = create_account_via_dialog(self)
-        if account_id is None:
-            return
-        account = fetch_account(account_id)
-        if account is not None:
-            self._assign_account(row, account_id, account.name)
-
-    def _open_account_menu(self, row: int) -> None:
-        menu = self._account_menu(row)
-        rect = self._table.visualRect(self._table.model().index(row, _ACCOUNT_COLUMN))
-        menu.exec(self._table.viewport().mapToGlobal(rect.bottomLeft()))
-
     def _sync_delete_button(self) -> None:
         """Delete stays disabled while any entry is confirmed or locked."""
         self._delete_button.setEnabled(
@@ -545,7 +543,7 @@ class SplitDialog(UiStateMixin, QDialog):
         self.accept()
 
     def _assign_account(self, row: int, account_id: int, display_name: str) -> None:
-        # fetch_accounts indents by depth for the menu; the cell shows
+        # fetch_accounts indents by depth for the picker; the model keeps
         # the bare name.
         name = display_name.strip()
         if row < len(self._entries):
@@ -699,8 +697,10 @@ class SplitDialog(UiStateMixin, QDialog):
             # Re-render the pair: the edited column takes the formatted
             # magnitude and the other one clears.
             self._render_money_cells(row, leg.amount)
-        else:
+        elif column in _LEG_TEXT_FIELDS:
             setattr(leg, _LEG_TEXT_FIELDS[column], text)
+        else:
+            return
         self._update_totals()
 
     def _on_entry_changed(self, row: int, column: int) -> None:
