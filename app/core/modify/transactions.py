@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
 from app.core.modify.accounts import locked_message
-from app.core.schema import Account, Attachment, Entry, Receipt, Transaction
-from app.core.types import AccountSide, Amount, Debit, EntryStatus, ReceiptStatus
+from app.core.schema import Account, Attachment, Entry, Transaction
+from app.core.types import AccountSide, Amount, Debit, EntryStatus
 from app.i18n import format_placeholders
 
 
@@ -310,8 +310,8 @@ def delete_transaction(transaction_id: int) -> None:
     to delete them — so a transaction still holding any also raises.
     Attachments owned by the transaction are unlinked rather than
     deleted: their owner columns are cleared and the rows remain.
-    Receipts linked to the transaction return to PENDING, so they
-    reappear in the receipt list.
+    Receipts linked to the transaction's entries return to PENDING (see
+    the Entry deletion listener), so they reappear in the receipt list.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
@@ -334,11 +334,6 @@ def delete_transaction(transaction_id: int) -> None:
                 Attachment.owner_id == transaction_id,
             )
             .values(owner_id=None, owner_type=None)
-        )
-        session.execute(
-            sql_update(Receipt)
-            .where(Receipt.transaction_id == transaction_id)
-            .values(status=ReceiptStatus.PENDING, transaction_id=None)
         )
         session.delete(txn)
 

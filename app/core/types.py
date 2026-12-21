@@ -103,10 +103,11 @@ class ImportStatus(Enum):
 class ReceiptStatus(Enum):
     """Lifecycle of an imported receipt.
 
-    PENDING: the receipt has been imported and awaits booking as a
-    transaction. BOOKED: the receipt has been booked; transaction_id
-    links it to the transaction it created. Deleting that transaction
-    returns the receipt to PENDING.
+    PENDING: the receipt has been imported and awaits booking against an
+    entry. BOOKED: the receipt has been linked to an entry — either
+    matched to an existing entry or booked as a new one; entry_id links
+    it to the entry it evidences. Deleting that entry returns the
+    receipt to PENDING.
     """
 
     PENDING = auto()

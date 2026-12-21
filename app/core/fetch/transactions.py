@@ -332,13 +332,29 @@ def fetch_ledger_transactions(
 def fetch_transaction_ids_with_attachments() -> set[int]:
     """The ids of transactions that have at least one attachment.
 
-    Attachments use a generic owner reference, so this selects the distinct
-    owner ids among rows owned by a Transaction.
+    Attachments use a generic owner reference: a transaction's own
+    attachments are owned by "Transaction", and a receipt's attachment
+    is owned by the entry it evidences ("Entry"). Both count.
     """
     with session_scope() as session:
-        rows = session.execute(
-            select(Attachment.owner_id)
-            .where(Attachment.owner_type == "Transaction")
-            .distinct()
-        ).all()
-    return {owner_id for (owner_id,) in rows if owner_id is not None}
+        txn_owned = set(
+            session.scalars(
+                select(Attachment.owner_id).where(
+                    Attachment.owner_type == "Transaction"
+                )
+            )
+        )
+        entry_owned = set(
+            session.scalars(
+                select(Entry.transaction_id).join(
+                    Attachment,
+                    (Attachment.owner_type == "Entry")
+                    & (Attachment.owner_id == Entry.id),
+                )
+            )
+        )
+    return {
+        txn_id
+        for txn_id in txn_owned | entry_owned
+        if txn_id is not None
+    }

@@ -173,25 +173,16 @@ def fetch_matched_entry_ids() -> set[int]:
         }
 
 
-def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
-    """Entries on the account a parked line could be matched to.
+def fetch_entry_candidates(
+    account_id: int, claimed_entry_ids: set[int]
+) -> list[MatchCandidate]:
+    """Entries on *account_id* as match candidates, with *claimed* marked.
 
-    Entries already linked to an import record come back with
-    ``claimed`` set; they cannot be another line's counterpart, but they
-    are listed so the picker can show them disabled rather than hiding
-    them. Ordered by date, then id.
+    Shared by the imported-line and receipt pickers: each supplies the
+    set of entry ids already claimed by its own kind of record. Ordered
+    by date, then id.
     """
     with session_scope() as session:
-        # Only matched records claim an entry; a tentative match is a
-        # suggestion the user has not approved, so it never blocks a pick.
-        claimed_entry_ids = set(
-            session.scalars(
-                select(ImportedTransaction.entry_id).where(
-                    ImportedTransaction.entry_id.is_not(None),
-                    ImportedTransaction.status == ImportStatus.MATCHED,
-                )
-            )
-        )
         rows = session.execute(
             select(
                 Entry.id,
@@ -217,6 +208,30 @@ def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
         )
         for entry_id, txn_date, amount, name, memo, status in rows
     ]
+
+
+def fetch_match_candidates(account_id: int) -> list[MatchCandidate]:
+    """Entries on the account a parked line could be matched to.
+
+    Entries already linked to an import record come back with
+    ``claimed`` set; they cannot be another line's counterpart, but they
+    are listed so the picker can show them disabled rather than hiding
+    them. Ordered by date, then id.
+    """
+    with session_scope() as session:
+        # Only matched records claim an entry; a tentative match is a
+        # suggestion the user has not approved, so it never blocks a pick.
+        claimed_entry_ids = {
+            entry_id
+            for entry_id in session.scalars(
+                select(ImportedTransaction.entry_id).where(
+                    ImportedTransaction.entry_id.is_not(None),
+                    ImportedTransaction.status == ImportStatus.MATCHED,
+                )
+            )
+            if entry_id is not None
+        }
+    return fetch_entry_candidates(account_id, claimed_entry_ids)
 
 
 def fetch_last_import_run() -> ImportRunRow | None:

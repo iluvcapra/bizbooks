@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -16,7 +18,11 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import database as database_module
-from app.core.fetch import fetch_imported_record, fetch_match_candidates
+from app.core.fetch import (
+    MatchCandidate,
+    fetch_imported_record,
+    fetch_match_candidates,
+)
 from app.core.types import EntryStatus
 from app.i18n import format_placeholders
 from app.util import money_item
@@ -40,14 +46,14 @@ def _status_label(status: EntryStatus) -> str:
 
 
 class MatchDialog(UiStateMixin, QDialog):
-    """Picks the entry an awaiting-review imported line matches.
+    """Picks the entry an awaiting-review line or receipt matches.
 
-    Serves both a parked line (no counterpart yet) and a tentative
-    match, where the user is replacing the entry the import suggested.
-    The line's own details head the dialog; below them sits the
-    account's entries, searchable by name, memo, or amount text.
-    Entries already matched to an imported line appear but stay
-    disabled — one entry stands for at most one bank line — so a search
+    Serves an imported line (by *import_id*) and a receipt (by
+    *account_id*, *summary*, and optionally *candidates*). The summary
+    heads the dialog; below it sits the account's entries, searchable by
+    name, memo, or amount text. Entries already claimed by the caller's
+    kind of record appear but stay disabled — one entry stands for at
+    most one bank line, and carries at most one receipt — so a search
     for their name finds them, with the reason they cannot be picked.
     The OK button stays disabled until a pickable row is selected, and
     double-clicking a row picks it. selected_entry_id() returns the
@@ -60,23 +66,53 @@ class MatchDialog(UiStateMixin, QDialog):
     # translated at the point of use.
     _CLAIMED_TOOLTIP = "Already matched to an imported line"
 
-    def __init__(self, parent: QWidget | None = None, *, import_id: int) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        import_id: int | None = None,
+        account_id: int | None = None,
+        summary: str | None = None,
+        candidates: Sequence[MatchCandidate] | None = None,
+        title: str | None = None,
+        claimed_tooltip: str | None = None,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Match Imported Transaction"))
-
-        record = fetch_imported_record(import_id)
-        if record is None:
-            raise ValueError(
-                format_placeholders(
-                    self.tr("Imported transaction %1 was not found"),
-                    repr(import_id),
-                )
-            )
-
-        summary = QLabel(
-            f"{record.date.isoformat()}  {record.amount:,.2f}"
-            f"  {record.name or ''}".rstrip()
+        self._claimed_tooltip = (
+            claimed_tooltip
+            if claimed_tooltip is not None
+            else self.tr("Already matched to an imported line")
         )
+        if import_id is not None:
+            record = fetch_imported_record(import_id)
+            if record is None:
+                raise ValueError(
+                    format_placeholders(
+                        self.tr("Imported transaction %1 was not found"),
+                        repr(import_id),
+                    )
+                )
+            summary_text = (
+                f"{record.date.isoformat()}  {record.amount:,.2f}"
+                f"  {record.name or ''}".rstrip()
+            )
+            candidates_list = fetch_match_candidates(record.account_id)
+            default_title = self.tr("Match Imported Transaction")
+        else:
+            if account_id is None or summary is None:
+                raise ValueError(
+                    self.tr("A match dialog needs an import or an account")
+                )
+            summary_text = summary
+            candidates_list = (
+                list(candidates)
+                if candidates is not None
+                else fetch_match_candidates(account_id)
+            )
+            default_title = self.tr("Select Entry")
+        self.setWindowTitle(title or default_title)
+
+        summary_label = QLabel(summary_text)
         self._search = QLineEdit()
         self._search.setPlaceholderText(self.tr("Search entries..."))
         self._search.setClearButtonEnabled(True)
@@ -112,12 +148,12 @@ class MatchDialog(UiStateMixin, QDialog):
         self.buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(summary)
+        layout.addWidget(summary_label)
         layout.addLayout(search_row)
         layout.addWidget(self._table, 1)
         layout.addWidget(self.buttons)
 
-        self._candidates = fetch_match_candidates(record.account_id)
+        self._candidates = candidates_list
         # Which of the currently visible rows are claimed, in table
         # order; rebuilt by _populate.
         self._claimed_rows: list[bool] = []
@@ -185,9 +221,7 @@ class MatchDialog(UiStateMixin, QDialog):
                     item = self._table.item(row, column)
                     if item is not None:
                         item.setFlags(Qt.ItemFlag.NoItemFlags)
-                        item.setToolTip(
-                            self.tr("Already matched to an imported line")
-                        )
+                        item.setToolTip(self._claimed_tooltip)
         self._update_ok_enabled()
 
     def _on_double_clicked(self) -> None:
@@ -211,9 +245,7 @@ class MatchDialog(UiStateMixin, QDialog):
         if row < 0:
             raise ValueError(self.tr("No entry is selected"))
         if self._claimed_rows[row]:
-            raise ValueError(
-                self.tr("Already matched to an imported line")
-            )
+            raise ValueError(self._claimed_tooltip)
         item = self._table.item(row, _COL_DATE)
         if item is None:
             raise ValueError(self.tr("No entry is selected"))

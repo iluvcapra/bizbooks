@@ -385,18 +385,24 @@ class Attachment(Base):
 
 
 class Receipt(Base):
-    """An imported receipt file awaiting or linked to a transaction.
+    """An imported receipt file awaiting or linked to an entry.
 
     The file bytes live in an Attachment (gzipped by its column type),
     which the receipt points at. While the receipt is PENDING the
     attachment has no owner; booking the receipt re-owns the attachment
-    to the transaction it creates, so the ledger's paperclip and
-    attachment viewer pick it up. Deleting that transaction unlinks the
-    attachment and returns the receipt to PENDING.
+    to the entry it evidences, so the ledger's paperclip and attachment
+    viewer pick it up. Deleting that entry unlinks the attachment and
+    returns the receipt to PENDING.
 
     ``date`` and ``memo`` are the defaults taken from the file at import
-    time — its creation date and its name — used to prefill the booking
-    form. ``imported_at`` records when the receipt was added.
+    time — its creation date and its name. ``account_id``, ``amount``,
+    and ``name`` are the receipt's own details, filled in by the user
+    when booking: the account that paid, the receipt total (a positive
+    magnitude; the entry's sign is derived from the account's side), and
+    the payee. ``imported_at`` records when the receipt was added.
+
+    ``entry_id`` is unique: an entry carries at most one receipt. Extra
+    evidence for the same entry goes through the Attachment workflow.
     """
 
     __tablename__ = "receipts"
@@ -409,17 +415,54 @@ class Receipt(Base):
     status: Mapped[ReceiptStatus] = mapped_column(
         SAEnum(ReceiptStatus, name="receipt_status")
     )
-    transaction_id: Mapped[int | None] = mapped_column(
-        ForeignKey("transactions.id")
+    entry_id: Mapped[int | None] = mapped_column(
+        ForeignKey("entries.id"), unique=True
     )
-    transaction: Mapped[Transaction | None] = relationship()
+    entry: Mapped[Entry | None] = relationship()
     date: Mapped[date]
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id"))
+    account: Mapped[Account | None] = relationship()
+    amount: Mapped[Amount | None] = mapped_column(Cents())
+    name: Mapped[str | None] = mapped_column(String(255))
     memo: Mapped[str | None] = mapped_column(Text)
     imported_at: Mapped[datetime] = mapped_column(
         default=lambda: datetime.now(UTC)
     )
 
     __table_args__ = (Index("ix_receipts_status", "status"),)
+
+
+@event.listens_for(Entry, "before_delete")
+def _unlink_deleted_entry_receipts(mapper, connection, target):
+    """Deleting an entry returns its receipts to pending.
+
+    A receipt is evidence of the entry it was booked against, so it
+    survives the entry's deletion and goes back to PENDING with its
+    attachment unlinked, ready to be booked again.
+    """
+    connection.execute(
+        update(Receipt)
+        .where(Receipt.entry_id == target.id)
+        .values(entry_id=None, status=ReceiptStatus.PENDING)
+    )
+    connection.execute(
+        update(Attachment)
+        .where(
+            Attachment.owner_type == "Entry",
+            Attachment.owner_id == target.id,
+        )
+        .values(owner_id=None, owner_type=None)
+    )
+
+
+@event.listens_for(Account, "before_delete")
+def _unlink_deleted_account_receipts(mapper, connection, target):
+    """Deleting an account clears it from receipts that named it."""
+    connection.execute(
+        update(Receipt)
+        .where(Receipt.account_id == target.id)
+        .values(account_id=None)
+    )
 
 
 class Contact(Base):

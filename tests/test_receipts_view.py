@@ -11,8 +11,7 @@ from sqlalchemy import select
 
 from app.core.database import initialize, session_scope
 from app.core.fetch import fetch_receipt, fetch_receipts
-from app.core.modify.receipts import book_receipt
-from app.core.modify.transactions import SplitLeg
+from app.core.modify.receipts import ReceiptDetails, book_receipt
 from app.core.schema import Account
 from app.core.types import AccountSide, ReceiptStatus
 from app.ingest.receipts import import_receipts
@@ -51,15 +50,16 @@ def _import_receipt(
 
 
 def _book(db, receipt_id: int) -> int:
-    expense_id = _account_id("Supplies Expense")
     cash_id = _account_id("Cash")
     return book_receipt(
         receipt_id,
-        date(2026, 3, 1),
-        [
-            SplitLeg(account_id=expense_id, amount=Decimal("10.00")),
-            SplitLeg(account_id=cash_id, amount=Decimal("-10.00")),
-        ],
+        ReceiptDetails(
+            date=date(2026, 3, 1),
+            account_id=cash_id,
+            amount=Decimal("10.00"),
+            name="Paper Co",
+            memo="supplies",
+        ),
     )
 
 
@@ -124,6 +124,20 @@ def test_view_lists_imported_receipts(qtbot, receipt_db, tmp_path):
     assert statuses == {"Pending"}
 
 
+def test_view_shows_booked_details(qtbot, receipt_db, tmp_path):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "supplies.png")
+    _book(receipt_db, receipt_id)
+    source = ReceiptsItem()
+    widget = source.detail()
+    qtbot.addWidget(widget)
+
+    assert _cell_text(source._table, 0, 1) == "Booked"
+    assert _cell_text(source._table, 0, 3) == "Cash"
+    assert _cell_text(source._table, 0, 4) == "10.00"
+    assert _cell_text(source._table, 0, 5) == "Paper Co"
+    assert _cell_text(source._table, 0, 6) == "supplies"
+
+
 def test_view_filters_by_status_and_search(qtbot, receipt_db, tmp_path):
     first_id = _import_receipt(receipt_db, tmp_path, "groceries.png")
     _import_receipt(receipt_db, tmp_path, "taxi.pdf", b"%PDF-1.4")
@@ -157,21 +171,24 @@ def test_view_buttons_follow_selection(qtbot, receipt_db, tmp_path):
     widget = source.detail()
     qtbot.addWidget(widget)
 
-    assert not source._create_button.isEnabled()
+    assert not source._book_button.isEnabled()
     assert not source._discard_button.isEnabled()
     assert not source._view_button.isEnabled()
+    assert not source._unmatch_button.isEnabled()
 
     source._table.selectRow(0)
-    assert source._create_button.isEnabled()
+    assert source._book_button.isEnabled()
     assert source._discard_button.isEnabled()
     assert not source._view_button.isEnabled()
+    assert not source._unmatch_button.isEnabled()
 
     _book(receipt_db, receipt_id)
     source._reload_receipts()
     source._table.selectRow(0)
-    assert not source._create_button.isEnabled()
+    assert not source._book_button.isEnabled()
     assert not source._discard_button.isEnabled()
     assert source._view_button.isEnabled()
+    assert source._unmatch_button.isEnabled()
 
 
 def test_view_discard_removes_receipt(
@@ -223,7 +240,7 @@ def test_view_import_button_imports_files(
     assert "Imported 1 receipt" in messages[0][1]
 
 
-def test_view_create_transaction_opens_dialog(
+def test_view_book_receipt_opens_dialog(
     qtbot, receipt_db, tmp_path, monkeypatch
 ):
     receipt_id = _import_receipt(receipt_db, tmp_path, "groceries.png")
@@ -234,6 +251,8 @@ def test_view_create_transaction_opens_dialog(
     opened: list[int] = []
 
     class FakeDialog:
+        created_transaction_id = None
+
         def __init__(self, rid, parent=None):
             opened.append(rid)
 
@@ -242,9 +261,43 @@ def test_view_create_transaction_opens_dialog(
 
     monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
 
-    _button(widget, "Create Transaction...").click()
+    _button(widget, "Book Receipt...").click()
 
     assert opened == [receipt_id]
+
+
+def test_view_create_transaction_opens_split_dialog(
+    qtbot, receipt_db, tmp_path, monkeypatch
+):
+    _import_receipt(receipt_db, tmp_path, "groceries.png")
+    source = ReceiptsItem()
+    widget = source.detail()
+    qtbot.addWidget(widget)
+    source._table.selectRow(0)
+    opened: list[int] = []
+
+    class FakeDialog:
+        created_transaction_id = 42
+
+        def __init__(self, rid, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    class FakeSplitDialog:
+        def __init__(self, tid, parent=None):
+            opened.append(tid)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
+    monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
+
+    _button(widget, "Book Receipt...").click()
+
+    assert opened == [42]
 
 
 def test_view_transaction_opens_split_dialog(
@@ -268,5 +321,75 @@ def test_view_transaction_opens_split_dialog(
     monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
 
     _button(widget, "View Transaction...").click()
+
+    assert opened == [txn_id]
+
+
+def test_view_unmatch_returns_receipt_to_pending(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "groceries.png")
+    _book(receipt_db, receipt_id)
+    source = ReceiptsItem()
+    widget = source.detail()
+    qtbot.addWidget(widget)
+    source._table.selectRow(0)
+
+    _button(widget, "Unmatch...").click()
+
+    receipt = fetch_receipt(receipt_id)
+    assert receipt is not None
+    assert receipt.status is ReceiptStatus.PENDING
+    assert _cell_text(source._table, 0, 1) == "Pending"
+    source._table.selectRow(0)
+    assert source._book_button.isEnabled()
+    assert not source._unmatch_button.isEnabled()
+
+
+def test_view_double_click_pending_opens_dialog(
+    qtbot, receipt_db, tmp_path, monkeypatch
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "groceries.png")
+    source = ReceiptsItem()
+    widget = source.detail()
+    qtbot.addWidget(widget)
+    opened: list[int] = []
+
+    class FakeDialog:
+        created_transaction_id = None
+
+        def __init__(self, rid, parent=None):
+            opened.append(rid)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
+
+    source._table.cellDoubleClicked.emit(0, 0)
+
+    assert opened == [receipt_id]
+
+
+def test_view_double_click_booked_opens_split_dialog(
+    qtbot, receipt_db, tmp_path, monkeypatch
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path, "groceries.png")
+    txn_id = _book(receipt_db, receipt_id)
+    source = ReceiptsItem()
+    widget = source.detail()
+    qtbot.addWidget(widget)
+    opened: list[int] = []
+
+    class FakeSplitDialog:
+        def __init__(self, tid, parent=None):
+            opened.append(tid)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
+
+    source._table.cellDoubleClicked.emit(0, 0)
 
     assert opened == [txn_id]

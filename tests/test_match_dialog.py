@@ -16,8 +16,16 @@ from PySide6.QtWidgets import (
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.schema import Account, Entry, ImportedTransaction, Transaction
-from app.core.types import AccountSide, EntryStatus, ImportStatus
+from app.core.fetch import fetch_receipt_match_candidates
+from app.core.schema import (
+    Account,
+    Attachment,
+    Entry,
+    ImportedTransaction,
+    Receipt,
+    Transaction,
+)
+from app.core.types import AccountSide, EntryStatus, ImportStatus, ReceiptStatus
 from app.windows.match_dialog import MatchDialog
 
 FIRST_LINE_DATE = date(2025, 1, 2)
@@ -284,3 +292,45 @@ def test_dialog_double_click_selects(qtbot, match_db):
 def test_dialog_unknown_import_id_raises(qtbot, match_db):
     with pytest.raises(ValueError):
         MatchDialog(import_id=999)
+
+
+def test_dialog_receipt_mode_disables_entries_with_receipts(qtbot, match_db):
+    with match_db.db.session_scope() as session:
+        session.add(
+            Receipt(
+                attachment=Attachment(
+                    title="receipt.png",
+                    content=b"png bytes",
+                    mime_type="image/png",
+                ),
+                status=ReceiptStatus.BOOKED,
+                entry_id=match_db.cash_first_id,
+                date=date(2025, 1, 2),
+            )
+        )
+    dialog = MatchDialog(
+        account_id=match_db.cash_id,
+        summary="2025-01-02  3,850.00",
+        candidates=fetch_receipt_match_candidates(match_db.cash_id),
+        title="Match Receipt to Entry",
+        claimed_tooltip="Already has a receipt",
+    )
+    qtbot.addWidget(dialog)
+
+    claimed_row = _row_of(dialog._table, match_db.cash_first_id)
+    claimed_item = dialog._table.item(claimed_row, 0)
+    assert claimed_item is not None
+    assert not claimed_item.flags() & Qt.ItemFlag.ItemIsEnabled
+    assert claimed_item.toolTip() == "Already has a receipt"
+
+    # An entry claimed by an imported line is still pickable for a receipt.
+    imported_row = _row_of(dialog._table, match_db.booked_id)
+    imported_item = dialog._table.item(imported_row, 0)
+    assert imported_item is not None
+    assert imported_item.flags() & Qt.ItemFlag.ItemIsEnabled
+
+    # The other entry stays pickable too.
+    free_row = _row_of(dialog._table, match_db.cash_second_id)
+    free_item = dialog._table.item(free_row, 0)
+    assert free_item is not None
+    assert free_item.flags() & Qt.ItemFlag.ItemIsEnabled

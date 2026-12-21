@@ -1,78 +1,76 @@
-"""Dialog for booking a receipt as a transaction."""
+"""Dialog for booking a receipt against an entry."""
 
 from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from typing import cast
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtGui import QStandardItemModel
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QComboBox,
     QDateEdit,
     QDialog,
+    QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from app.core.database import default_database
-from app.core.fetch import fetch_accounts, fetch_receipt, fetch_receipt_content
-from app.core.modify.receipts import book_receipt
-from app.core.modify.transactions import SplitLeg
+from app.core.fetch import (
+    fetch_accounts,
+    fetch_receipt,
+    fetch_receipt_content,
+    fetch_receipt_match_candidates,
+)
+from app.core.modify.receipts import (
+    ReceiptDetails,
+    book_receipt,
+    match_receipt,
+)
 from app.i18n import format_placeholders
-from app.util import money_cell
 from app.views.receipt_preview import ReceiptPreview
+from app.windows.match_dialog import MatchDialog
 from app.windows.ui_state import UiStateMixin
 
-# Table columns.
-_COL_ACCOUNT = 0
-_COL_NAME = 1
-_COL_MEMO = 2
-_COL_REF = 3
-_COL_DEBIT = 4
-_COL_CREDIT = 5
-_COLUMN_COUNT = 6
 
+def _parse_amount(text: str) -> Decimal | None:
+    """Parse an amount cell's text into a positive magnitude.
 
-def _parse_money(text: str) -> Decimal | None:
-    """Parse a money cell's text into a non-negative magnitude.
-
-    Returns None when the text is not a valid amount or is negative,
-    since the column already picks the side.
+    Returns None when the text is not a valid positive finite amount.
     """
     try:
         amount = Decimal(text.replace(",", "").lstrip("$"))
     except InvalidOperation:
         return None
-    if not amount.is_finite() or amount < 0:
+    if not amount.is_finite() or amount <= 0:
         return None
     return amount
 
 
 class ReceiptDialog(UiStateMixin, QDialog):
-    """Book a pending receipt as a transaction.
+    """Book a pending receipt against an entry.
 
-    Shows the receipt file on the left and a multi-leg transaction form
-    on the right. The date defaults to the receipt's import-time date
-    and each leg's memo defaults to the receipt's file name. The user
-    picks accounts and enters debit/credit amounts; the legs must
-    balance before the receipt can be booked.
+    Shows the receipt file on the left and the receipt's own details on
+    the right: the date, the account that paid, the amount, the name,
+    and the memo. The date and memo default from the receipt; the rest
+    start empty. The user can then either match the receipt to an
+    existing entry on the selected account, or create a new transaction
+    carrying an entry for the receipt. Creating a transaction leaves the
+    new transaction's id in ``created_transaction_id`` so the caller can
+    open it in the split dialog to add counterpart legs.
     """
 
     def __init__(self, receipt_id: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(self.tr("Create Transaction from Receipt"))
+        self.setWindowTitle(self.tr("Book Receipt"))
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self._receipt_id = receipt_id
+        self._created_transaction_id: int | None = None
         # Without an open database there is nothing to fetch; the dialog
         # still opens so booking can warn about the missing database.
         if default_database() is not None:
@@ -102,8 +100,18 @@ class ReceiptDialog(UiStateMixin, QDialog):
         form = QVBoxLayout()
         body.addLayout(form, 1)
 
-        date_row = QHBoxLayout()
-        date_row.addWidget(QLabel(self.tr("Date:")))
+        hint = QLabel(
+            self.tr(
+                "Match this receipt to an existing entry, or create a new "
+                "transaction from it."
+            )
+        )
+        hint.setWordWrap(True)
+        form.addWidget(hint)
+
+        fields = QFormLayout()
+        form.addLayout(fields)
+
         self._date_edit = QDateEdit()
         self._date_edit.setCalendarPopup(True)
         self._date_edit.setDisplayFormat("yyyy-MM-dd")
@@ -113,274 +121,175 @@ class ReceiptDialog(UiStateMixin, QDialog):
         self._date_edit.setDate(
             QDate(default_date.year, default_date.month, default_date.day)
         )
-        date_row.addWidget(self._date_edit)
-        date_row.addStretch()
-        form.addLayout(date_row)
+        fields.addRow(self.tr("Date:"), self._date_edit)
 
-        self._table = QTableWidget(0, _COLUMN_COUNT)
-        self._table.setHorizontalHeaderLabels(
-            [
-                self.tr("Account"),
-                self.tr("Name"),
-                self.tr("Memo"),
-                self.tr("Ref"),
-                self.tr("Debit"),
-                self.tr("Credit"),
-            ]
-        )
-        self._table.setSelectionBehavior(
-            QAbstractItemView.SelectionBehavior.SelectRows
-        )
-        self._table.verticalHeader().setVisible(False)
-        header = self._table.horizontalHeader()
-        header.setSectionResizeMode(
-            _COL_ACCOUNT, QHeaderView.ResizeMode.ResizeToContents
-        )
-        header.setSectionResizeMode(
-            _COL_NAME, QHeaderView.ResizeMode.Interactive
-        )
-        header.setSectionResizeMode(_COL_MEMO, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(_COL_REF, QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(
-            _COL_DEBIT, QHeaderView.ResizeMode.ResizeToContents
-        )
-        header.setSectionResizeMode(
-            _COL_CREDIT, QHeaderView.ResizeMode.ResizeToContents
-        )
-        form.addWidget(self._table, 1)
+        self._account_combo = QComboBox()
+        self._account_combo.addItem(self.tr("Select account..."), None)
+        self._account_locked: dict[int, bool] = {}
+        if default_database() is not None:
+            for account in fetch_accounts():
+                self._account_combo.addItem(account.label, account.id)
+                self._account_locked[account.id] = account.locked
+        if self._receipt is not None and self._receipt.account_id is not None:
+            index = self._account_combo.findData(self._receipt.account_id)
+            if index >= 0:
+                self._account_combo.setCurrentIndex(index)
+        fields.addRow(self.tr("Account:"), self._account_combo)
 
-        totals_row = QHBoxLayout()
-        self._debits_label = QLabel()
-        self._credits_label = QLabel()
-        self._balance_label = QLabel()
-        totals_row.addWidget(self._debits_label)
-        totals_row.addSpacing(16)
-        totals_row.addWidget(self._credits_label)
-        totals_row.addStretch()
-        totals_row.addWidget(self._balance_label)
-        form.addLayout(totals_row)
+        self._amount_edit = QLineEdit()
+        self._amount_edit.setPlaceholderText("0.00")
+        if self._receipt is not None and self._receipt.amount is not None:
+            self._amount_edit.setText(f"{self._receipt.amount:,.2f}")
+        fields.addRow(self.tr("Amount:"), self._amount_edit)
 
-        add_row_button = QPushButton(self.tr("Add Row"))
-        add_row_button.clicked.connect(lambda checked=False: self._add_row())
-        self._remove_button = QPushButton(self.tr("Remove Row"))
-        self._remove_button.setEnabled(False)
-        self._remove_button.clicked.connect(self._remove_selected_rows)
-        create_button = QPushButton(self.tr("Create Transaction"))
-        create_button.clicked.connect(self._book)
+        self._name_edit = QLineEdit()
+        if self._receipt is not None and self._receipt.name is not None:
+            self._name_edit.setText(self._receipt.name)
+        fields.addRow(self.tr("Name:"), self._name_edit)
+
+        self._memo_edit = QLineEdit()
+        if self._receipt is not None and self._receipt.memo is not None:
+            self._memo_edit.setText(self._receipt.memo)
+        fields.addRow(self.tr("Memo:"), self._memo_edit)
+
+        form.addStretch()
+
+        match_button = QPushButton(self.tr("Match to Entry..."))
+        match_button.clicked.connect(self._match)
+        self._match_button = match_button
+        create_button = QPushButton(self.tr("Create Transaction..."))
+        create_button.clicked.connect(self._create)
+        self._create_button = create_button
         cancel_button = QPushButton(self.tr("Cancel"))
         cancel_button.clicked.connect(self.reject)
 
         button_row = QHBoxLayout()
-        button_row.addWidget(add_row_button)
-        button_row.addWidget(self._remove_button)
         button_row.addStretch()
         button_row.addWidget(cancel_button)
+        button_row.addWidget(match_button)
         button_row.addWidget(create_button)
-        form.addLayout(button_row)
+        layout.addLayout(button_row)
 
-        self._table.itemSelectionChanged.connect(self._sync_remove_button)
-        self._table.cellChanged.connect(
-            lambda _row, _column: self._update_totals()
+        self._account_combo.currentIndexChanged.connect(
+            lambda _index: self._sync_create_button()
         )
-
-        default_memo = self._receipt.memo if self._receipt is not None else ""
-        self._add_row(memo=default_memo or "")
-        self._add_row(memo=default_memo or "")
-        self._update_totals()
+        self._sync_create_button()
 
         self.resize(900, 600)
         self.finished.connect(self._save_ui_state)
         self._restore_ui_state()
 
+    @property
+    def created_transaction_id(self) -> int | None:
+        """The transaction created by the last Create Transaction action."""
+        return self._created_transaction_id
+
     def _persist_enabled(self) -> bool:
         """The dialog persists while any database is open."""
         return default_database() is not None
 
-    def _account_combo(self) -> QComboBox:
-        """A picker for one leg's account, with locked accounts disabled."""
-        combo = QComboBox()
-        combo.addItem(self.tr("Select account..."), None)
-        if default_database() is None:
-            return combo
-        for account in fetch_accounts():
-            combo.addItem(account.label, account.id)
-            if account.locked:
-                model = cast(QStandardItemModel, combo.model())
-                item = model.item(combo.count() - 1)
-                if item is not None:
-                    item.setFlags(Qt.ItemFlag.NoItemFlags)
-        return combo
+    def _selected_account_id(self) -> int | None:
+        """The account picked in the combo, or None for the placeholder."""
+        data = self._account_combo.currentData()
+        return int(data) if data is not None else None
 
-    def _add_row(self, *, memo: str = "") -> None:
-        """Append an empty leg row, pre-filling its memo."""
-        row = self._table.rowCount()
-        self._table.insertRow(row)
-        self._table.setCellWidget(row, _COL_ACCOUNT, self._account_combo())
-        self._table.setItem(row, _COL_NAME, QTableWidgetItem(""))
-        self._table.setItem(row, _COL_MEMO, QTableWidgetItem(memo))
-        self._table.setItem(row, _COL_REF, QTableWidgetItem(""))
-        self._table.setItem(row, _COL_DEBIT, money_cell(""))
-        self._table.setItem(row, _COL_CREDIT, money_cell(""))
-        self._update_totals()
-
-    def _remove_selected_rows(self) -> None:
-        """Remove the selected leg rows."""
-        rows = sorted(
-            {item.row() for item in self._table.selectedItems()}, reverse=True
+    def _sync_create_button(self) -> None:
+        """Creating a transaction is refused on a locked account."""
+        account_id = self._selected_account_id()
+        locked = (
+            account_id is not None
+            and self._account_locked.get(account_id, False)
         )
-        for row in rows:
-            self._table.removeRow(row)
-        self._update_totals()
-        self._sync_remove_button()
+        self._create_button.setEnabled(not locked)
 
-    def _sync_remove_button(self) -> None:
-        """Remove stays enabled while a row is selected."""
-        self._remove_button.setEnabled(bool(self._table.selectedItems()))
-
-    def _update_totals(self) -> None:
-        """Recompute the debit/credit totals and the balance indicator."""
-        debits = Decimal(0)
-        credits = Decimal(0)
-        invalid = False
-        for row in range(self._table.rowCount()):
-            debit_item = self._table.item(row, _COL_DEBIT)
-            credit_item = self._table.item(row, _COL_CREDIT)
-            debit_text = debit_item.text().strip() if debit_item else ""
-            credit_text = credit_item.text().strip() if credit_item else ""
-            if debit_text and credit_text:
-                invalid = True
-            if debit_text:
-                value = _parse_money(debit_text)
-                if value is None:
-                    invalid = True
-                else:
-                    debits += value
-            if credit_text:
-                value = _parse_money(credit_text)
-                if value is None:
-                    invalid = True
-                else:
-                    credits += value
-        self._debits_label.setText(
-            format_placeholders(self.tr("Debits: %1"), f"{debits:,.2f}")
-        )
-        self._credits_label.setText(
-            format_placeholders(self.tr("Credits: %1"), f"{credits:,.2f}")
-        )
-        if invalid:
-            self._balance_label.setText(self.tr("Invalid amount"))
-        elif debits == credits:
-            self._balance_label.setText(self.tr("Balanced"))
-        else:
-            self._balance_label.setText(
-                format_placeholders(
-                    self.tr("Out of balance by %1"),
-                    f"{abs(debits - credits):,.2f}",
-                )
-            )
-
-    def _build_legs(self) -> list[SplitLeg] | None:
-        """Build the SplitLeg list from the table, or None after a warning."""
-        if self._table.rowCount() == 0:
+    def _details(self) -> ReceiptDetails | None:
+        """Build the receipt details from the form, or None after a warning."""
+        account_id = self._selected_account_id()
+        if account_id is None:
             QMessageBox.warning(
                 self,
-                self.tr("Create Transaction"),
-                self.tr("Add at least one row before booking."),
+                self.tr("Book Receipt"),
+                self.tr("Select the account that paid the receipt."),
             )
             return None
-        legs: list[SplitLeg] = []
-        for row in range(self._table.rowCount()):
-            combo = self._table.cellWidget(row, _COL_ACCOUNT)
-            account_id = (
-                combo.currentData() if isinstance(combo, QComboBox) else None
-            )
-            if account_id is None:
-                QMessageBox.warning(
-                    self,
-                    self.tr("Create Transaction"),
-                    self.tr("Assign an account to every row before booking."),
-                )
-                return None
-            debit_item = self._table.item(row, _COL_DEBIT)
-            credit_item = self._table.item(row, _COL_CREDIT)
-            debit_text = debit_item.text().strip() if debit_item else ""
-            credit_text = credit_item.text().strip() if credit_item else ""
-            if not debit_text and not credit_text:
-                QMessageBox.warning(
-                    self,
-                    self.tr("Create Transaction"),
-                    self.tr("Enter a debit or credit amount for every row."),
-                )
-                return None
-            if debit_text and credit_text:
-                QMessageBox.warning(
-                    self,
-                    self.tr("Create Transaction"),
-                    self.tr("Enter either a debit or a credit, not both."),
-                )
-                return None
-            amount = _parse_money(debit_text or credit_text)
-            if amount is None or amount <= 0:
-                QMessageBox.warning(
-                    self,
-                    self.tr("Create Transaction"),
-                    self.tr("Enter a valid positive amount for every row."),
-                )
-                return None
-            signed = amount if debit_text else -amount
-            name_item = self._table.item(row, _COL_NAME)
-            memo_item = self._table.item(row, _COL_MEMO)
-            ref_item = self._table.item(row, _COL_REF)
-            legs.append(
-                SplitLeg(
-                    account_id=int(account_id),
-                    amount=signed,
-                    name=(
-                        (name_item.text().strip() or None)
-                        if name_item
-                        else None
-                    ),
-                    memo=(
-                        (memo_item.text().strip() or None)
-                        if memo_item
-                        else None
-                    ),
-                    reference=(
-                        (ref_item.text().strip() or None)
-                        if ref_item
-                        else None
-                    ),
-                )
-            )
-        if sum((leg.amount for leg in legs), Decimal(0)) != 0:
+        amount = _parse_amount(self._amount_edit.text().strip())
+        if amount is None:
             QMessageBox.warning(
                 self,
-                self.tr("Create Transaction"),
-                self.tr("Debits and credits must balance before booking."),
+                self.tr("Book Receipt"),
+                self.tr("Enter a valid positive amount."),
             )
             return None
-        return legs
+        picked = self._date_edit.date()
+        return ReceiptDetails(
+            date=date(picked.year(), picked.month(), picked.day()),
+            account_id=account_id,
+            amount=amount,
+            name=self._name_edit.text().strip() or None,
+            memo=self._memo_edit.text().strip() or None,
+        )
 
-    def _book(self) -> None:
-        """Book the receipt as a transaction and close on success."""
+    def _summary(self, details: ReceiptDetails) -> str:
+        """A one-line summary of the receipt for the match picker."""
+        parts = [details.date.isoformat(), f"{details.amount:,.2f}"]
+        if details.name:
+            parts.append(details.name)
+        return "  ".join(parts)
+
+    def _match(self) -> None:
+        """Pick an existing entry on the selected account and link it."""
         if default_database() is None:
             QMessageBox.warning(
                 self,
-                self.tr("Create Transaction"),
+                self.tr("Book Receipt"),
                 self.tr("No database is open."),
             )
             return
-        legs = self._build_legs()
-        if legs is None:
+        details = self._details()
+        if details is None:
             return
-        picked = self._date_edit.date()
-        txn_date = date(picked.year(), picked.month(), picked.day())
+        picker = MatchDialog(
+            self,
+            account_id=details.account_id,
+            summary=self._summary(details),
+            candidates=fetch_receipt_match_candidates(details.account_id),
+            title=self.tr("Match Receipt to Entry"),
+            claimed_tooltip=self.tr("Already has a receipt"),
+        )
+        if picker.exec() != QDialog.DialogCode.Accepted:
+            return
         try:
-            book_receipt(self._receipt_id, txn_date, legs)
+            entry_id = picker.selected_entry_id()
+            match_receipt(self._receipt_id, entry_id, details)
         except ValueError as exc:
             QMessageBox.critical(
                 self,
-                self.tr("Create Transaction"),
+                self.tr("Book Receipt"),
+                format_placeholders(self.tr("Matching failed:\n%1"), exc),
+            )
+            return
+        self.accept()
+
+    def _create(self) -> None:
+        """Create a new transaction carrying the receipt's entry."""
+        if default_database() is None:
+            QMessageBox.warning(
+                self,
+                self.tr("Book Receipt"),
+                self.tr("No database is open."),
+            )
+            return
+        details = self._details()
+        if details is None:
+            return
+        try:
+            self._created_transaction_id = book_receipt(
+                self._receipt_id, details
+            )
+        except ValueError as exc:
+            QMessageBox.critical(
+                self,
+                self.tr("Book Receipt"),
                 format_placeholders(self.tr("Booking failed:\n%1"), exc),
             )
             return

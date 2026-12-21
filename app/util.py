@@ -20,13 +20,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app.core.database import default_database, session_scope
 from app.core.fetch import fetch_transaction_ids_with_attachments
 from app.core.modify.accounts import create_account
 from app.core.modify.transactions import set_entry_status
-from app.core.schema import Attachment
+from app.core.schema import Attachment, Entry
 from app.core.types import (
     CLEARED_SYMBOL,
     MATCHED_MARK,
@@ -308,15 +308,28 @@ class AttachmentMixin:
 
         The content is stored gzipped but the ORM decompresses it on read,
         so what is written out is the original bytes. The file keeps the
-        attachment's title so the system opens it with the right app. When
-        a transaction has several attachments, the oldest one is opened.
+        attachment's title so the system opens it with the right app. A
+        transaction's own attachments and those owned by its entries
+        (receipts) both count; when there are several, the oldest one is
+        opened.
         """
         with session_scope() as session:
+            entry_ids = select(Entry.id).where(
+                Entry.transaction_id == transaction_id
+            )
             attachment = session.execute(
                 select(Attachment)
                 .where(
-                    Attachment.owner_id == transaction_id,
-                    Attachment.owner_type == "Transaction",
+                    or_(
+                        and_(
+                            Attachment.owner_type == "Transaction",
+                            Attachment.owner_id == transaction_id,
+                        ),
+                        and_(
+                            Attachment.owner_type == "Entry",
+                            Attachment.owner_id.in_(entry_ids),
+                        ),
+                    )
                 )
                 .order_by(Attachment.id)
                 .limit(1)

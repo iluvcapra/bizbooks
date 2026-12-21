@@ -38,6 +38,7 @@ from app.core.fetch.receipts import (
     fetch_pending_receipt_count,
     fetch_receipt,
     fetch_receipt_content,
+    fetch_receipt_match_candidates,
     fetch_receipts,
 )
 from app.core.fetch.report_templates import (
@@ -89,6 +90,7 @@ __all__ = [
     "fetch_pending_review_count",
     "fetch_receipt",
     "fetch_receipt_content",
+    "fetch_receipt_match_candidates",
     "fetch_receipts",
     "fetch_report_template",
     "fetch_report_templates",

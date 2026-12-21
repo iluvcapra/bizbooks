@@ -25,10 +25,11 @@ from PySide6.QtWidgets import (
 
 from app.core.database import default_database
 from app.core.fetch import ReceiptRow, fetch_receipts
-from app.core.modify.receipts import discard_receipt
+from app.core.modify.receipts import discard_receipt, unmatch_receipt
 from app.core.types import ReceiptStatus
 from app.i18n import format_placeholders
 from app.ingest.receipts import import_receipts
+from app.util import money_item
 from app.views.source_item import SourceItem
 from app.windows.receipt_dialog import ReceiptDialog
 from app.windows.transaction_window import SplitDialog
@@ -37,9 +38,12 @@ from app.windows.transaction_window import SplitDialog
 _COL_FILE = 0
 _COL_STATUS = 1
 _COL_DATE = 2
-_COL_MEMO = 3
-_COL_IMPORTED = 4
-_COLUMN_COUNT = 5
+_COL_ACCOUNT = 3
+_COL_AMOUNT = 4
+_COL_NAME = 5
+_COL_MEMO = 6
+_COL_IMPORTED = 7
+_COLUMN_COUNT = 8
 
 
 def _status_filters() -> list[tuple[str, ReceiptStatus | None]]:
@@ -72,11 +76,13 @@ class ReceiptsItem(SourceItem):
     """The Receipts view: importing receipt files and booking them.
 
     The Import Receipts button loads PNG, JPEG, HEIC, and PDF files as
-    pending receipts. Selecting a pending receipt and choosing Create
-    Transaction opens a dialog with the file preview and a multi-leg
-    form; booking creates the transaction and attaches the file to it.
-    Booked receipts stay in the list and open their transaction in the
-    split dialog; discarding a pending receipt removes it and its file.
+    pending receipts. Selecting a pending receipt and choosing Book
+    Receipt opens a dialog with the file preview and the receipt's own
+    details; the user can match it to an existing entry on the ledger or
+    create a new transaction from it. Booked receipts stay in the list
+    and open their transaction in the split dialog; unmatching returns a
+    receipt to pending, and discarding a pending receipt removes it and
+    its file.
     """
 
     def __init__(self) -> None:
@@ -91,9 +97,10 @@ class ReceiptsItem(SourceItem):
         self._search_edit: QLineEdit
         self._status_combo: QComboBox
         self._rows: list[ReceiptRow] = []
-        self._create_button: QPushButton | None = None
+        self._book_button: QPushButton | None = None
         self._discard_button: QPushButton | None = None
         self._view_button: QPushButton | None = None
+        self._unmatch_button: QPushButton | None = None
 
     @property
     def name(self) -> str:
@@ -126,6 +133,9 @@ class ReceiptsItem(SourceItem):
                 QCoreApplication.translate("ReceiptsItem", "File"),
                 QCoreApplication.translate("ReceiptsItem", "Status"),
                 QCoreApplication.translate("ReceiptsItem", "Date"),
+                QCoreApplication.translate("ReceiptsItem", "Account"),
+                QCoreApplication.translate("ReceiptsItem", "Amount"),
+                QCoreApplication.translate("ReceiptsItem", "Name"),
                 QCoreApplication.translate("ReceiptsItem", "Memo"),
                 QCoreApplication.translate("ReceiptsItem", "Imported"),
             ]
@@ -143,6 +153,13 @@ class ReceiptsItem(SourceItem):
         header.setSectionResizeMode(
             _COL_DATE, QHeaderView.ResizeMode.ResizeToContents
         )
+        header.setSectionResizeMode(
+            _COL_ACCOUNT, QHeaderView.ResizeMode.ResizeToContents
+        )
+        header.setSectionResizeMode(
+            _COL_AMOUNT, QHeaderView.ResizeMode.ResizeToContents
+        )
+        header.setSectionResizeMode(_COL_NAME, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(_COL_MEMO, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(
             _COL_IMPORTED, QHeaderView.ResizeMode.ResizeToContents
@@ -180,16 +197,21 @@ class ReceiptsItem(SourceItem):
         )
         view_button.clicked.connect(self._view_selected_transaction)
         self._view_button = view_button
+        unmatch_button = QPushButton(
+            QCoreApplication.translate("ReceiptsItem", "Unmatch...")
+        )
+        unmatch_button.clicked.connect(self._unmatch_selected)
+        self._unmatch_button = unmatch_button
         discard_button = QPushButton(
             QCoreApplication.translate("ReceiptsItem", "Discard...")
         )
         discard_button.clicked.connect(self._discard_selected)
         self._discard_button = discard_button
-        create_button = QPushButton(
-            QCoreApplication.translate("ReceiptsItem", "Create Transaction...")
+        book_button = QPushButton(
+            QCoreApplication.translate("ReceiptsItem", "Book Receipt...")
         )
-        create_button.clicked.connect(self._create_selected)
-        self._create_button = create_button
+        book_button.clicked.connect(self._book_selected)
+        self._book_button = book_button
         import_button = QPushButton(
             QCoreApplication.translate("ReceiptsItem", "Import Receipts...")
         )
@@ -200,8 +222,9 @@ class ReceiptsItem(SourceItem):
         button_row = QHBoxLayout()
         button_row.addStretch()
         button_row.addWidget(view_button)
+        button_row.addWidget(unmatch_button)
         button_row.addWidget(discard_button)
-        button_row.addWidget(create_button)
+        button_row.addWidget(book_button)
         button_row.addWidget(import_button)
         layout.addLayout(button_row)
 
@@ -216,11 +239,19 @@ class ReceiptsItem(SourceItem):
             receipt.file_name,
             _status_label(receipt.status),
             receipt.date.isoformat(),
+            receipt.account_name or "",
+            None,  # the amount cell is a money item
+            receipt.name or "",
             receipt.memo or "",
             receipt.imported_at.date().isoformat(),
         ]
         for column, value in enumerate(values):
-            table.setItem(row, column, QTableWidgetItem(value))
+            item = (
+                money_item(receipt.amount)
+                if column == _COL_AMOUNT and receipt.amount is not None
+                else QTableWidgetItem(value or "")
+            )
+            table.setItem(row, column, item)
         file_item = table.item(row, _COL_FILE)
         if file_item is not None:
             file_item.setData(Qt.ItemDataRole.UserRole, receipt.id)
@@ -242,17 +273,19 @@ class ReceiptsItem(SourceItem):
         """Enable the action buttons for the selected receipt's state."""
         receipt = self._selected_receipt()
         pending = receipt is not None and receipt.status is ReceiptStatus.PENDING
-        booked = (
-            receipt is not None
-            and receipt.status is ReceiptStatus.BOOKED
-            and receipt.transaction_id is not None
-        )
-        if self._create_button is not None:
-            self._create_button.setEnabled(pending)
+        booked = receipt is not None and receipt.status is ReceiptStatus.BOOKED
+        if self._book_button is not None:
+            self._book_button.setEnabled(pending)
         if self._discard_button is not None:
             self._discard_button.setEnabled(pending)
         if self._view_button is not None:
-            self._view_button.setEnabled(booked)
+            self._view_button.setEnabled(
+                booked
+                and receipt is not None
+                and receipt.transaction_id is not None
+            )
+        if self._unmatch_button is not None:
+            self._unmatch_button.setEnabled(booked)
 
     def _on_row_double_clicked(self, row: int, _column: int) -> None:
         """Open the receipt's booking dialog or its transaction."""
@@ -260,19 +293,24 @@ class ReceiptsItem(SourceItem):
         if receipt is None:
             return
         if receipt.status is ReceiptStatus.PENDING:
-            self._create_transaction_for(receipt.id)
+            self._book_receipt_for(receipt.id)
         elif receipt.transaction_id is not None:
             self._view_transaction(receipt.transaction_id)
 
-    def _create_selected(self) -> None:
+    def _book_selected(self) -> None:
         receipt = self._selected_receipt()
         if receipt is not None:
-            self._create_transaction_for(receipt.id)
+            self._book_receipt_for(receipt.id)
 
     def _discard_selected(self) -> None:
         receipt = self._selected_receipt()
         if receipt is not None:
             self._discard_receipt(receipt.id)
+
+    def _unmatch_selected(self) -> None:
+        receipt = self._selected_receipt()
+        if receipt is not None:
+            self._unmatch_receipt(receipt.id)
 
     def _view_selected_transaction(self) -> None:
         receipt = self._selected_receipt()
@@ -335,10 +373,14 @@ class ReceiptsItem(SourceItem):
             message + ".",
         )
 
-    def _create_transaction_for(self, receipt_id: int) -> None:
-        """Open the booking dialog for a pending receipt; reload on success."""
+    def _book_receipt_for(self, receipt_id: int) -> None:
+        """Open the booking dialog; on success, open a new transaction."""
         dialog = ReceiptDialog(receipt_id, self._table)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._reload_receipts()
+        if dialog.created_transaction_id is not None:
+            SplitDialog(dialog.created_transaction_id, self._table).exec()
             self._reload_receipts()
 
     def _view_transaction(self, transaction_id: int) -> None:
@@ -348,6 +390,19 @@ class ReceiptsItem(SourceItem):
         pending, so the list is reloaded either way.
         """
         SplitDialog(transaction_id, self._table).exec()
+        self._reload_receipts()
+
+    def _unmatch_receipt(self, receipt_id: int) -> None:
+        """Unlink a booked receipt from its entry."""
+        try:
+            unmatch_receipt(receipt_id)
+        except ValueError as exc:
+            QMessageBox.warning(
+                self._table,
+                QCoreApplication.translate("ReceiptsItem", "Unmatch Receipt"),
+                str(exc),
+            )
+            return
         self._reload_receipts()
 
     def _discard_receipt(self, receipt_id: int) -> None:
@@ -379,15 +434,11 @@ class ReceiptsItem(SourceItem):
             return
         menu = QMenu(table)
         if receipt.status is ReceiptStatus.PENDING:
-            create_action = menu.addAction(
-                QCoreApplication.translate(
-                    "ReceiptsItem", "Create Transaction..."
-                )
+            book_action = menu.addAction(
+                QCoreApplication.translate("ReceiptsItem", "Book Receipt...")
             )
-            create_action.triggered.connect(
-                lambda checked=False, rid=receipt.id: self._create_transaction_for(
-                    rid
-                )
+            book_action.triggered.connect(
+                lambda checked=False, rid=receipt.id: self._book_receipt_for(rid)
             )
             discard_action = menu.addAction(
                 QCoreApplication.translate("ReceiptsItem", "Discard...")
@@ -395,15 +446,24 @@ class ReceiptsItem(SourceItem):
             discard_action.triggered.connect(
                 lambda checked=False, rid=receipt.id: self._discard_receipt(rid)
             )
-        elif receipt.transaction_id is not None:
-            transaction_id = receipt.transaction_id
-            view_action = menu.addAction(
-                QCoreApplication.translate("ReceiptsItem", "View Transaction...")
-            )
-            view_action.triggered.connect(
-                lambda checked=False, tid=transaction_id: self._view_transaction(
-                    tid
+        else:
+            if receipt.transaction_id is not None:
+                transaction_id = receipt.transaction_id
+                view_action = menu.addAction(
+                    QCoreApplication.translate(
+                        "ReceiptsItem", "View Transaction..."
+                    )
                 )
+                view_action.triggered.connect(
+                    lambda checked=False, tid=transaction_id: (
+                        self._view_transaction(tid)
+                    )
+                )
+            unmatch_action = menu.addAction(
+                QCoreApplication.translate("ReceiptsItem", "Unmatch...")
+            )
+            unmatch_action.triggered.connect(
+                lambda checked=False, rid=receipt.id: self._unmatch_receipt(rid)
             )
         menu.exec(table.viewport().mapToGlobal(pos))
 
