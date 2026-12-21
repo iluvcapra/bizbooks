@@ -12,6 +12,10 @@ from sqlalchemy import select
 
 from app.core.database import initialize
 from app.core.fetch import AccountMenuItem
+from app.core.modify.accounts import (
+    AccountData,
+    create_account,
+)
 from app.core.modify.transactions import (
     EntryUpdate,
     SplitLeg,
@@ -22,6 +26,7 @@ from app.core.types import (
     CLEARED_SYMBOL,
     LOCK_SYMBOL,
     MATCHED_MARK,
+    AccountClass,
     AccountSide,
     Amount,
     EntryStatus,
@@ -134,22 +139,22 @@ def test_dialog_renders_entries(qtbot, split_db):
 
     # Every field of the first row is rendered. The date is not a
     # column: it belongs to the transaction and shows in the picker.
-    assert table.item(0, 0).text() == "RCP-0001"
-    account_combo = table.cellWidget(0, 1)
+    assert table.item(0, 3).text() == "RCP-0001"
+    account_combo = table.cellWidget(0, 0)
     assert isinstance(account_combo, QComboBox)
     assert account_combo.currentText().strip() == "Cash"
     assert account_combo.currentData() == dialog._entries[0].account_id
-    assert table.item(0, 2).text() == "Coffee"
-    assert table.item(0, 3).text() == "Morning fuel"
+    assert table.item(0, 1).text() == "Coffee"
+    assert table.item(0, 2).text() == "Morning fuel"
     # A debit-side entry lands in the Debit column; its Credit cell is
     # empty.
     assert table.item(0, 5).text() == "100.00"
     assert table.item(0, 6).text() == ""
 
     # Missing name, memo, and reference render as empty cells.
-    assert table.item(1, 0).text() == ""
-    assert table.item(1, 2).text() == ""
     assert table.item(1, 3).text() == ""
+    assert table.item(1, 1).text() == ""
+    assert table.item(1, 2).text() == ""
     # A credit-side entry lands in the Credit column, magnitude only.
     assert table.item(1, 5).text() == ""
     assert table.item(1, 6).text() == "50.25"
@@ -287,17 +292,17 @@ def test_add_split_appends_editable_row(qtbot, split_db):
     assert table.rowCount() == 2
     # The new row starts empty apart from the balancing amount: a
     # 100.00 credit offsets the +100.00 debit.
-    assert table.item(1, 1) is None
-    combo = table.cellWidget(1, 1)
+    assert table.item(1, 0) is None
+    combo = table.cellWidget(1, 0)
     assert isinstance(combo, QComboBox)
     assert combo.currentData() is None
     assert table.item(1, 5).text() == ""
     assert table.item(1, 6).text() == "100.00"
     # Added rows accept edits; fetched entries' status does not, and the
     # account column is a picker on every row.
-    assert table.item(1, 2).flags() & Qt.ItemFlag.ItemIsEditable
-    assert table.item(0, 1) is None
-    assert isinstance(table.cellWidget(0, 1), QComboBox)
+    assert table.item(1, 1).flags() & Qt.ItemFlag.ItemIsEditable
+    assert table.item(0, 0) is None
+    assert isinstance(table.cellWidget(0, 0), QComboBox)
     assert not table.item(0, 4).flags() & Qt.ItemFlag.ItemIsEditable
 
 
@@ -307,10 +312,10 @@ def test_added_split_row_copies_a_name(qtbot, split_db):
 
     # The new leg borrows the fetched entry's name...
     assert dialog._added_legs[0].name == "Coffee"
-    assert dialog._table.item(1, 2).text() == "Coffee"
+    assert dialog._table.item(1, 1).text() == "Coffee"
 
     # ...and further splits copy the last added leg's name.
-    dialog._table.item(1, 2).setText("Renamed")
+    dialog._table.item(1, 1).setText("Renamed")
     _button(dialog, "Add Split...").click()
     assert dialog._added_legs[1].name == "Renamed"
 
@@ -383,8 +388,8 @@ def test_text_edits_reach_the_leg(qtbot, split_db):
     table = dialog._table
     _button(dialog, "Add Split...").click()
 
-    table.item(0, 0).setText("RCP-0002")
-    table.item(0, 3).setText("Lunch")
+    table.item(0, 3).setText("RCP-0002")
+    table.item(0, 2).setText("Lunch")
 
     leg = dialog._added_legs[0]
     assert leg.reference == "RCP-0002"
@@ -485,19 +490,19 @@ def test_fetched_entry_cells_are_editable(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     table = dialog._table
     # The text and money cells accept edits...
-    for column in (0, 2, 3, 5, 6):
+    for column in (1, 2, 3, 5, 6):
         assert table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
     # ...while status stays out of free text and the account is a picker.
     assert not table.item(0, 4).flags() & Qt.ItemFlag.ItemIsEditable
-    assert table.item(0, 1) is None
-    assert isinstance(table.cellWidget(0, 1), QComboBox)
+    assert table.item(0, 0) is None
+    assert isinstance(table.cellWidget(0, 0), QComboBox)
 
 
 def test_editing_fetched_entry_text_reaches_the_row(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     table = dialog._table
-    table.item(0, 2).setText("Renamed leg")
-    table.item(0, 3).setText("")
+    table.item(0, 1).setText("Renamed leg")
+    table.item(0, 2).setText("")
 
     assert dialog._entries[0].name == "Renamed leg"
     assert dialog._entries[0].memo is None
@@ -530,7 +535,7 @@ def _record_entry_updates(monkeypatch):
 
 def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
-    dialog._table.item(0, 2).setText("Renamed leg")
+    dialog._table.item(0, 1).setText("Renamed leg")
     updates = _record_entry_updates(monkeypatch)
     calls = _record_posts(monkeypatch)
 
@@ -567,7 +572,7 @@ def _patch_accounts(monkeypatch, accounts):
 
 
 def _account_combo(dialog: SplitDialog, row: int) -> QComboBox:
-    combo = dialog._table.cellWidget(row, 1)
+    combo = dialog._table.cellWidget(row, 0)
     assert isinstance(combo, QComboBox)
     return combo
 
@@ -588,12 +593,18 @@ def test_account_combo_lists_chart(qtbot, split_db, monkeypatch):
 
     # The placeholder comes first, then the chart in order.
     assert combo.itemText(0) == "Select account..."
-    assert [combo.itemText(i) for i in range(1, combo.count())] == [
-        "Assets",
-        "  Cash",
-        "Expenses",
+    account_items = [
+        (combo.itemText(i), combo.itemData(i))
+        for i in range(combo.count())
+        if isinstance(combo.itemData(i), int)
     ]
-    assert [combo.itemData(i) for i in range(1, combo.count())] == [1, 2, 3]
+    assert account_items == [
+        ("Assets", 1),
+        ("  Cash", 2),
+        ("Expenses", 3),
+    ]
+    # The picker ends with the New Account action.
+    assert combo.itemText(combo.count() - 1) == "New Account..."
 
 
 def test_account_combo_assigns_account(qtbot, split_db, monkeypatch):
@@ -607,7 +618,7 @@ def test_account_combo_assigns_account(qtbot, split_db, monkeypatch):
     # The indent is picker dressing; the model holds the bare name.
     assert dialog._added_legs[0].account_id == 2
     assert dialog._added_legs[0].account_name == "Cash"
-    assert table.item(0, 1) is None
+    assert table.item(0, 0) is None
 
 
 def test_account_cells_use_combo_boxes(qtbot, split_db, monkeypatch):
@@ -617,8 +628,8 @@ def test_account_cells_use_combo_boxes(qtbot, split_db, monkeypatch):
 
     # Fetched legs and added legs both get a picker.
     for row in (0, 1):
-        assert isinstance(dialog._table.cellWidget(row, 1), QComboBox)
-        assert dialog._table.item(row, 1) is None
+        assert isinstance(dialog._table.cellWidget(row, 0), QComboBox)
+        assert dialog._table.item(row, 0) is None
 
 
 def test_assign_account_moves_fetched_leg(qtbot, split_db, monkeypatch):
@@ -662,7 +673,57 @@ def test_added_account_cell_is_a_combo(qtbot, split_db):
 
     combo = _account_combo(dialog, 0)
     assert combo.currentData() is None
-    assert dialog._table.item(0, 1) is None
+    assert dialog._table.item(0, 0) is None
+
+
+def test_account_combo_new_account_creates_and_assigns(qtbot, split_db, monkeypatch):
+    """New Account in the picker creates the account and assigns it."""
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+
+    created: list[int] = []
+
+    def fake_create(parent):
+        account_id = create_account(
+            AccountData(
+                name="Misc Expense",
+                side=AccountSide.DEBIT,
+                account_class=AccountClass.OPERATING,
+            )
+        )
+        created.append(account_id)
+        return account_id
+
+    monkeypatch.setattr(
+        "app.windows.transaction_window.create_account_via_dialog", fake_create
+    )
+
+    combo = _account_combo(dialog, 0)
+    new_index = combo.findText("New Account...")
+    assert new_index >= 0
+    combo.setCurrentIndex(new_index)
+
+    # The Cash leg moved onto the newly created account.
+    assert dialog._entries[0].account_id == created[0]
+    assert dialog._entries[0].account_name == "Misc Expense"
+    # The picker now lists the new account and selects it.
+    assert combo.findData(created[0]) >= 0
+    assert combo.currentData() == created[0]
+
+
+def test_account_combo_new_account_cancel_restores_selection(
+    qtbot, split_db, monkeypatch
+):
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    monkeypatch.setattr(
+        "app.windows.transaction_window.create_account_via_dialog",
+        lambda parent: None,
+    )
+
+    combo = _account_combo(dialog, 0)
+    previous = combo.currentData()
+    combo.setCurrentIndex(combo.findText("New Account..."))
+
+    assert combo.currentData() == previous
 
 
 # --- Removing entries ---
@@ -729,8 +790,8 @@ def test_dialog_remove_multiple_rows(qtbot, split_db):
         [_Leg("Cash", Decimal(str(amount))) for amount in (100, 200, 300)],
     )
     table = dialog._table
-    table.item(0, 0).setSelected(True)
-    table.item(2, 0).setSelected(True)
+    table.item(0, 3).setSelected(True)
+    table.item(2, 3).setSelected(True)
 
     _button(dialog, "Remove").click()
 
@@ -799,9 +860,9 @@ def test_post_split_carries_leg_text_fields(qtbot, split_db, monkeypatch):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("-89.99"))])
     table = dialog._table
     _button(dialog, "Add Split...").click()
-    table.item(1, 0).setText("RCP-0456")
-    table.item(1, 2).setText("Office supplies")
-    table.item(1, 3).setText("Paper and toner")
+    table.item(1, 3).setText("RCP-0456")
+    table.item(1, 1).setText("Office supplies")
+    table.item(1, 2).setText("Paper and toner")
     table.item(1, 5).setText("89.99")
     _select_account(dialog, 1, 7)
     calls = _record_posts(monkeypatch)
@@ -1105,11 +1166,11 @@ def test_dialog_table_column_widths_persist(qtbot, split_db):
     legs = [_Leg("Cash", Decimal("100.00"))]
 
     first = _dialog(qtbot, split_db, legs)
-    # Column 2 is Name, one of the dialog table's resizable columns.
-    first._table.setColumnWidth(2, 150)
+    # Column 1 is Name, one of the dialog table's resizable columns.
+    first._table.setColumnWidth(1, 150)
 
     second = _dialog(qtbot, split_db, legs)
-    assert second._table.columnWidth(2) == 150
+    assert second._table.columnWidth(1) == 150
 
 
 def test_account_combo_disables_locked_accounts(qtbot, split_db):

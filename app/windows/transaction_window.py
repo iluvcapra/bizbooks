@@ -27,6 +27,7 @@ from app.core import database as database_module
 from app.core.database import default_database
 from app.core.fetch import (
     TransactionEntryRow,
+    fetch_account,
     fetch_account_lookup,
     fetch_accounts,
     fetch_transaction_date,
@@ -53,6 +54,7 @@ from app.i18n import format_placeholders
 from app.util import (
     STATUS_COLUMN_WIDTH,
     confirm_delete_transaction,
+    create_account_via_dialog,
     money_cell,
     money_pair,
     status_item,
@@ -82,10 +84,10 @@ class _SplitLeg:
 
 # Table columns. The date is not one of them: it belongs to the
 # transaction as a whole and is shown by the picker above the table.
-_REF_COLUMN = 0
-_ACCOUNT_COLUMN = 1
-_NAME_COLUMN = 2
-_MEMO_COLUMN = 3
+_ACCOUNT_COLUMN = 0
+_NAME_COLUMN = 1
+_MEMO_COLUMN = 2
+_REF_COLUMN = 3
 _STATUS_COLUMN = 4
 _DEBIT_COLUMN = 5
 _CREDIT_COLUMN = 6
@@ -97,6 +99,9 @@ _LEG_TEXT_FIELDS = {
     _NAME_COLUMN: "name",
     _MEMO_COLUMN: "memo",
 }
+
+# Sentinel data for the account picker's "New Account..." entry.
+_NEW_ACCOUNT = object()
 
 
 def _lock(item: QTableWidgetItem) -> QTableWidgetItem:
@@ -212,10 +217,10 @@ class SplitDialog(UiStateMixin, QDialog):
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
             [
-                self.tr("Ref"),
                 self.tr("Account"),
                 self.tr("Name"),
                 self.tr("Memo"),
+                self.tr("Ref"),
                 CLEARED_SYMBOL,
                 self.tr("Debit"),
                 self.tr("Credit"),
@@ -371,17 +376,34 @@ class SplitDialog(UiStateMixin, QDialog):
     def _account_combo(self) -> QComboBox:
         """A picker for one leg's account, with locked accounts disabled."""
         combo = QComboBox()
-        combo.addItem(self.tr("Select account..."), None)
-        if default_database() is None:
-            return combo
-        for account in fetch_accounts():
-            combo.addItem(account.label, account.id)
-            if account.locked:
-                model = cast(QStandardItemModel, combo.model())
-                item = model.item(combo.count() - 1)
-                if item is not None:
-                    item.setFlags(Qt.ItemFlag.NoItemFlags)
+        self._populate_account_combo(combo)
         return combo
+
+    def _populate_account_combo(self, combo: QComboBox) -> None:
+        """Fill *combo* with the chart and the New Account action."""
+        combo.blockSignals(True)
+        try:
+            combo.clear()
+            combo.addItem(self.tr("Select account..."), None)
+            if default_database() is not None:
+                for account in fetch_accounts():
+                    combo.addItem(account.label, account.id)
+                    if account.locked:
+                        model = cast(QStandardItemModel, combo.model())
+                        item = model.item(combo.count() - 1)
+                        if item is not None:
+                            item.setFlags(Qt.ItemFlag.NoItemFlags)
+                combo.insertSeparator(combo.count())
+                combo.addItem(self.tr("New Account..."), _NEW_ACCOUNT)
+        finally:
+            combo.blockSignals(False)
+
+    def _refresh_account_combos(self) -> None:
+        """Rebuild every picker after the chart gains an account."""
+        for row in range(self._table.rowCount()):
+            combo = self._table.cellWidget(row, _ACCOUNT_COLUMN)
+            if isinstance(combo, QComboBox):
+                self._populate_account_combo(combo)
 
     def _set_account_combo(self, row: int, account_id: int | None) -> None:
         """Place or update the account picker for one row."""
@@ -407,12 +429,29 @@ class SplitDialog(UiStateMixin, QDialog):
         if row is None:
             return
         account_id = combo.currentData()
+        if account_id is _NEW_ACCOUNT:
+            self._create_account_for_row(row)
+            return
         if account_id is None:
             # The placeholder is not an assignment; snap back to the row's
             # current account.
             self._repaint()
             return
         self._assign_account(row, account_id, combo.currentText())
+
+    def _create_account_for_row(self, row: int) -> None:
+        """Create an account via the dialog and assign it to the row."""
+        account_id = create_account_via_dialog(self)
+        if account_id is None:
+            # Cancelled or failed: restore the row's current account.
+            self._repaint()
+            return
+        self._refresh_account_combos()
+        account = fetch_account(account_id)
+        if account is None:
+            self._repaint()
+            return
+        self._assign_account(row, account_id, account.name)
 
     def _row_for_combo(self, combo: QComboBox) -> int | None:
         for row in range(self._table.rowCount()):
