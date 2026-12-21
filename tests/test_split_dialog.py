@@ -110,8 +110,9 @@ def _button(dialog: SplitDialog, text: str) -> QPushButton:
 
 def test_dialog_window_properties(qtbot, split_db):
     dialog = _dialog(qtbot, split_db, [])
-    assert dialog.windowTitle() == "Split Transaction"
+    assert dialog.windowTitle() == "Edit Transaction"
     assert dialog.windowModality() == Qt.WindowModality.ApplicationModal
+    assert _button(dialog, "Save Transaction").isDefault()
 
 
 # --- Rendering ---

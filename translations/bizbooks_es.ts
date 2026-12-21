@@ -1307,16 +1307,12 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
     <name>SplitDialog</name>
     <message>
         <location filename="../app/windows/transaction_window.py" line="159"/>
-        <location filename="../app/windows/transaction_window.py" line="668"/>
-        <location filename="../app/windows/transaction_window.py" line="677"/>
+        <location filename="../app/windows/transaction_window.py" line="669"/>
+        <location filename="../app/windows/transaction_window.py" line="678"/>
         <source>New Transaction</source>
         <translation>Nueva transacción</translation>
     </message>
-    <message>
-        <location filename="../app/windows/transaction_window.py" line="161"/>
-        <source>Split Transaction</source>
-        <translation>Dividir transacción</translation>
-    </message>
+
     <message>
         <location filename="../app/windows/transaction_window.py" line="202"/>
         <source>Date:</source>
@@ -1331,6 +1327,11 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <location filename="../app/windows/transaction_window.py" line="220"/>
         <source>Account</source>
         <translation>Cuenta</translation>
+    </message>
+    <message>
+        <location filename="../app/windows/transaction_window.py" line="161"/>
+        <source>Edit Transaction</source>
+        <translation>Editar transacción</translation>
     </message>
     <message>
         <location filename="../app/windows/transaction_window.py" line="221"/>
@@ -1373,7 +1374,7 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation>Guardar transacción</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="387"/>
+        <location filename="../app/windows/transaction_window.py" line="388"/>
         <source>Select account...</source>
         <translation type="unfinished">Seleccionar cuenta...</translation>
     </message>
@@ -1390,60 +1391,60 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation type="vanished">Haber: &lt;b&gt;&lt;span style=&apos;color: %1&apos;&gt;%2&lt;/span&gt;&lt;/b&gt;</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="397"/>
+        <location filename="../app/windows/transaction_window.py" line="398"/>
         <source>New Account...</source>
         <translation>Nueva cuenta...</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="503"/>
+        <location filename="../app/windows/transaction_window.py" line="504"/>
         <source>Debits: %1</source>
         <translation>Debe: %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="506"/>
+        <location filename="../app/windows/transaction_window.py" line="507"/>
         <source>Credits: %1</source>
         <translation>Haber: %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="509"/>
+        <location filename="../app/windows/transaction_window.py" line="510"/>
         <source>Balanced</source>
         <translation>Cuadrado</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="513"/>
+        <location filename="../app/windows/transaction_window.py" line="514"/>
         <source>Out of balance by %1</source>
         <translation>Descuadrado por %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="578"/>
+        <location filename="../app/windows/transaction_window.py" line="579"/>
         <source>Delete Transaction</source>
         <translation>Eliminar transacción</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="626"/>
-        <location filename="../app/windows/transaction_window.py" line="653"/>
-        <location filename="../app/windows/transaction_window.py" line="713"/>
+        <location filename="../app/windows/transaction_window.py" line="627"/>
+        <location filename="../app/windows/transaction_window.py" line="654"/>
+        <location filename="../app/windows/transaction_window.py" line="714"/>
         <source>Post Split</source>
         <translation>Registrar división</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="628"/>
+        <location filename="../app/windows/transaction_window.py" line="629"/>
         <source>Assign an account to every added row before posting.</source>
         <translation>Asigne una cuenta a cada fila añadida antes de registrar.</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="653"/>
+        <location filename="../app/windows/transaction_window.py" line="654"/>
         <source>No database is open.</source>
         <translation>No hay ninguna base de datos abierta.</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="669"/>
+        <location filename="../app/windows/transaction_window.py" line="670"/>
         <source>Add at least one row before posting.</source>
         <translation>Añada al menos una fila antes de registrar.</translation>
     </message>
     <message>
-        <location filename="../app/windows/transaction_window.py" line="678"/>
-        <location filename="../app/windows/transaction_window.py" line="714"/>
+        <location filename="../app/windows/transaction_window.py" line="679"/>
+        <location filename="../app/windows/transaction_window.py" line="715"/>
         <source>Post failed:
 %1</source>
         <translation>Error al registrar:
@@ -1748,7 +1749,6 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <source>Receipt %1 is already booked</source>
         <translation>El recibo %1 ya está contabilizado</translation>
     </message>
-
     <message>
         <location filename="../app/core/modify/receipts.py" line="68"/>
         <location filename="../app/core/modify/receipts.py" line="86"/>

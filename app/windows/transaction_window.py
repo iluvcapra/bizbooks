@@ -158,7 +158,7 @@ class SplitDialog(UiStateMixin, QDialog):
         self.setWindowTitle(
             self.tr("New Transaction")
             if transaction_id is None
-            else self.tr("Split Transaction")
+            else self.tr("Edit Transaction")
         )
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
 
@@ -280,6 +280,7 @@ class SplitDialog(UiStateMixin, QDialog):
 
         post_transaction_button = QPushButton(self.tr("Save Transaction"))
         post_transaction_button.clicked.connect(self._post_split)
+        post_transaction_button.setDefault(True)
         self._post_button = post_transaction_button
 
         button_row = QHBoxLayout()
