@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.config import set_last_document
 from app.core.database import default_database, initialize
 from app.core.fetch import (
+    fetch_pending_receipt_count,
     fetch_pending_review_count,
     fetch_unbalanced_transaction_count,
 )
@@ -31,6 +32,7 @@ from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
+from app.sections.receipts import ReceiptsItem
 from app.sections.reports import ReportsItem
 from app.sections.statements import StatementsSourceItem
 from app.views.detail_pane import DetailPane
@@ -93,6 +95,7 @@ _SOURCES = [
     StatementsSourceItem(),
     ReportsItem(),
     ImportReviewItem(),
+    ReceiptsItem(),
     ContactsItem(),
 ]
 
@@ -321,11 +324,17 @@ class MainWindow(UiStateMixin, QMainWindow):
         )
         if ledger is not None:
             ledger.on_counts_changed = self._refresh_source_badges
+        receipts = next(
+            (s for s in _SOURCES if isinstance(s, ReceiptsItem)), None
+        )
+        if receipts is not None:
+            receipts.on_counts_changed = self._refresh_source_badges
 
     def _refresh_source_badges(self) -> None:
         """Refresh every sources-list badge from the current document."""
         self._refresh_import_badge()
         self._refresh_ledger_badge()
+        self._refresh_receipts_badge()
 
     def _refresh_import_badge(self) -> None:
         """Show how many imported lines await review on the Import source.
@@ -339,6 +348,27 @@ class MainWindow(UiStateMixin, QMainWindow):
             item = self.sources_list.item(row)
             source = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(source, ImportReviewItem):
+                item.setText(
+                    source.name
+                    if count == 0
+                    else format_placeholders(
+                        self.tr("%1 (%2)"), source.name, count
+                    )
+                )
+
+    def _refresh_receipts_badge(self) -> None:
+        """Show how many receipts await booking on the Receipts source.
+
+        A no-op when no database is open — there are no receipts to
+        count.
+        """
+        if default_database() is None or not hasattr(self, "sources_list"):
+            return
+        count = fetch_pending_receipt_count()
+        for row in range(self.sources_list.count()):
+            item = self.sources_list.item(row)
+            source = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(source, ReceiptsItem):
                 item.setText(
                     source.name
                     if count == 0

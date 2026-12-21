@@ -91,8 +91,9 @@ class ChartOfAccountsItem(SourceItem):
     The tree shows every account with its debit/credit marker and
     balance. The New Account button opens a dialog that creates an
     account — pre-filling the selected tree account as its parent and
-    side; the context menu edits one ("Properties..."), opens its
-    statement ("View statement"), or deletes an unused one.
+    side; the context menu creates a sub-account under the clicked
+    account, edits one ("Properties..."), opens its statement ("View
+    statement"), or deletes an unused one.
     """
 
     def __init__(self) -> None:
@@ -181,15 +182,18 @@ class ChartOfAccountsItem(SourceItem):
         dialog's Parent and Side fields, so the new account lands under
         it on the same side.
         """
-        default_parent_id = self._selected_account_id()
+        self._create_account(self._selected_account_id())
+
+    def _create_account(self, parent_id: int | None) -> None:
+        """Open the create dialog, pre-filling Parent and Side from parent_id."""
         default_side: AccountSide | None = None
-        if default_parent_id is not None:
-            account = fetch_account(default_parent_id)
+        if parent_id is not None:
+            account = fetch_account(parent_id)
             if account is not None:
                 default_side = account.side
         dialog = AccountDialog(
             self._tree,
-            default_parent_id=default_parent_id,
+            default_parent_id=parent_id,
             default_side=default_side,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -289,6 +293,9 @@ class ChartOfAccountsItem(SourceItem):
         name = item.text(0)
 
         menu = QMenu(tree)
+        new_sub_account_action = menu.addAction(
+            QCoreApplication.translate("ChartOfAccountsItem", "New sub-account...")
+        )
         properties_action = menu.addAction(
             QCoreApplication.translate("ChartOfAccountsItem", "Properties...")
         )
@@ -300,6 +307,9 @@ class ChartOfAccountsItem(SourceItem):
             QCoreApplication.translate("ChartOfAccountsItem", "Delete...")
         )
         delete_action.setEnabled(account_id in fetch_deletable_account_ids())
+        new_sub_account_action.triggered.connect(
+            lambda: self._create_account(account_id)
+        )
         properties_action.triggered.connect(
             lambda: self._edit_account(account_id)
         )

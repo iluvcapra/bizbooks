@@ -596,6 +596,50 @@ def test_context_menu_delete_enabled_for_unused_account(
     assert _action(menu, "Delete...").isEnabled()
 
 
+def test_context_menu_new_sub_account_uses_clicked_account(
+    qtbot, initialized_db, monkeypatch
+):
+    """New sub-account... pre-fills the clicked account as parent and side."""
+    opened: list[tuple[int | None, AccountSide | None]] = []
+
+    class _FakeDialog:
+        def __init__(
+            self,
+            parent=None,
+            account_id=None,
+            default_parent_id=None,
+            default_side=None,
+        ):
+            opened.append((default_parent_id, default_side))
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def account_data(self):
+            return AccountData(
+                name="Petty Cash",
+                side=AccountSide.DEBIT,
+                parent_id=opened[-1][0],
+            )
+
+    monkeypatch.setattr(
+        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+    )
+
+    chart = ChartOfAccountsItem()
+    _, tree = _detail(chart)
+    current_assets_id = _account_id("Current Assets")
+
+    menu = chart._build_context_menu(tree, _item(tree, "Current Assets"))  # pyright: ignore[reportArgumentType]
+    _action(menu, "New sub-account...").trigger()
+
+    assert opened == [(current_assets_id, AccountSide.DEBIT)]
+    created = _item(tree, "Petty Cash")
+    parent = created.parent()
+    assert parent is not None
+    assert parent.text(0) == "Current Assets"
+
+
 def test_delete_account_removes_unused(qtbot, initialized_db, monkeypatch):
     petty_id = create_account(
         AccountData(

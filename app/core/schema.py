@@ -37,6 +37,7 @@ from app.core.types import (
     GzipStorage,
     ImportStatus,
     Json,
+    ReceiptStatus,
 )
 from app.i18n import format_placeholders
 
@@ -381,6 +382,44 @@ class Attachment(Base):
     # Non-unique index: speeds up "all attachments for this owner" lookups
     # while still allowing any number of attachments per owner.
     __table_args__ = (Index("ix_attachments_owner", "owner_type", "owner_id"),)
+
+
+class Receipt(Base):
+    """An imported receipt file awaiting or linked to a transaction.
+
+    The file bytes live in an Attachment (gzipped by its column type),
+    which the receipt points at. While the receipt is PENDING the
+    attachment has no owner; booking the receipt re-owns the attachment
+    to the transaction it creates, so the ledger's paperclip and
+    attachment viewer pick it up. Deleting that transaction unlinks the
+    attachment and returns the receipt to PENDING.
+
+    ``date`` and ``memo`` are the defaults taken from the file at import
+    time — its creation date and its name — used to prefill the booking
+    form. ``imported_at`` records when the receipt was added.
+    """
+
+    __tablename__ = "receipts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    attachment_id: Mapped[int] = mapped_column(
+        ForeignKey("attachments.id"), unique=True
+    )
+    attachment: Mapped[Attachment] = relationship()
+    status: Mapped[ReceiptStatus] = mapped_column(
+        SAEnum(ReceiptStatus, name="receipt_status")
+    )
+    transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("transactions.id")
+    )
+    transaction: Mapped[Transaction | None] = relationship()
+    date: Mapped[date]
+    memo: Mapped[str | None] = mapped_column(Text)
+    imported_at: Mapped[datetime] = mapped_column(
+        default=lambda: datetime.now(UTC)
+    )
+
+    __table_args__ = (Index("ix_receipts_status", "status"),)
 
 
 class Contact(Base):

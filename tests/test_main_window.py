@@ -16,6 +16,7 @@ from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
 from app.ingest.qfx import import_qfx
+from app.ingest.receipts import import_receipts
 from app.reports.profile import (
     CompanyProfile,
     get_company_profile,
@@ -25,6 +26,7 @@ from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem
 from app.sections.import_review import ImportReviewItem
 from app.sections.ledger import LedgerItem
+from app.sections.receipts import ReceiptsItem
 from app.sections.reports import ReportsItem
 from app.sections.statements import StatementsSourceItem
 from app.windows.main_window import (
@@ -41,7 +43,7 @@ def test_main_window_builds_with_all_sources(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     assert window.windowTitle() == "BizBooks"
-    assert window.sources_list.count() == 6
+    assert window.sources_list.count() == 7
 
 
 def test_main_window_title_includes_document_name(qtbot, initialized_db, tmp_path):
@@ -528,6 +530,19 @@ def test_contacts_source_shows_its_detail(qtbot, initialized_db):
     assert window.detail_pane.findChild(QLineEdit) is not None
 
 
+def test_receipts_source_shows_its_detail(qtbot, initialized_db):
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, source = _source_row(window, ReceiptsItem)
+    assert source.name == "Receipts"
+
+    window.sources_list.setCurrentRow(row)
+    assert window.detail_pane._content_layout.count() == 1
+    # The receipts detail view is showing: it carries a search box.
+    assert window.detail_pane.findChild(QLineEdit) is not None
+
+
 def test_reports_source_shows_its_detail(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
@@ -680,6 +695,55 @@ def test_import_badge_is_plain_when_nothing_is_parked(qtbot, initialized_db):
     row, _source = _source_row(window, ImportReviewItem)
     item = window.sources_list.item(row)
     assert item.text() == "Import"
+
+
+def test_receipts_badge_counts_pending_receipts(
+    qtbot, initialized_db, tmp_path
+):
+    """The Receipts source's label counts the receipts awaiting booking."""
+    path = tmp_path / "receipt.png"
+    path.write_bytes(b"png bytes")
+    import_receipts([path], initialized_db)
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, _source = _source_row(window, ReceiptsItem)
+    item = window.sources_list.item(row)
+    assert item.text() == "Receipts (1)"
+
+
+def test_receipts_badge_is_plain_when_nothing_is_pending(
+    qtbot, initialized_db
+):
+    """With no pending receipts, the Receipts source carries no count."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    window._refresh_receipts_badge()
+
+    row, _source = _source_row(window, ReceiptsItem)
+    item = window.sources_list.item(row)
+    assert item.text() == "Receipts"
+
+
+def test_receipts_badge_refreshes_when_the_view_reloads(
+    qtbot, initialized_db, tmp_path
+):
+    """The badge tracks the view: rebuilding it refreshes the count."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    row, _source = _source_row(window, ReceiptsItem)
+    assert window.sources_list.item(row).text() == "Receipts"
+
+    path = tmp_path / "receipt.png"
+    path.write_bytes(b"png bytes")
+    import_receipts([path], initialized_db)
+
+    # Selecting the Receipts source rebuilds it, which refreshes the badge.
+    window.sources_list.setCurrentRow(row)
+    assert window.sources_list.item(row).text() == "Receipts (1)"
 
 
 def test_ledger_badge_counts_unbalanced_transactions(qtbot, initialized_db):

@@ -8,11 +8,12 @@ from typing import NamedTuple
 
 from PySide6.QtCore import QCoreApplication
 from sqlalchemy import update as sql_update
+from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
 from app.core.modify.accounts import locked_message
-from app.core.schema import Account, Attachment, Entry, Transaction
-from app.core.types import AccountSide, Amount, Debit, EntryStatus
+from app.core.schema import Account, Attachment, Entry, Receipt, Transaction
+from app.core.types import AccountSide, Amount, Debit, EntryStatus, ReceiptStatus
 from app.i18n import format_placeholders
 
 
@@ -123,6 +124,50 @@ def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
     return amount
 
 
+def add_legs(
+    session: Session, txn: Transaction, legs: Sequence[SplitLeg]
+) -> None:
+    """Add *legs* as entries on *txn* within *session*.
+
+    Each leg's amount is given on the debit-positive scale used by
+    Transaction.is_balanced: amounts on credit-side accounts run opposite
+    to debits, so their stored sign flips. Raises ValueError if any
+    account is unknown or locked. Shared by the transaction creators so
+    the sign conversion lives in one place.
+    """
+    for leg in legs:
+        account = session.get(Account, leg.account_id)
+        if account is None:
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "transactions", "Account %1 was not found"
+                    ),
+                    repr(leg.account_id),
+                )
+            )
+        if account.locked:
+            raise ValueError(locked_message(account.name))
+        # The stored amount must contribute leg.amount on the
+        # debit-positive scale; credit-side accounts store the opposite
+        # sign.
+        amount: Amount = (
+            leg.amount
+            if account.side == AccountSide.DEBIT
+            else -leg.amount
+        )
+        session.add(
+            Entry(
+                amount=amount,
+                name=leg.name,
+                memo=leg.memo,
+                reference=leg.reference,
+                account=account,
+                transaction=txn,
+            )
+        )
+
+
 def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
     """Book *legs* as new entries on *transaction_id*.
 
@@ -143,37 +188,7 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
                     repr(transaction_id),
                 )
             )
-        for leg in legs:
-            account = session.get(Account, leg.account_id)
-            if account is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions", "Account %1 was not found"
-                        ),
-                        repr(leg.account_id),
-                    )
-                )
-            if account.locked:
-                raise ValueError(locked_message(account.name))
-            # The stored amount must contribute leg.amount on the
-            # debit-positive scale; credit-side accounts store the
-            # opposite sign.
-            amount: Amount = (
-                leg.amount
-                if account.side == AccountSide.DEBIT
-                else -leg.amount
-            )
-            session.add(
-                Entry(
-                    amount=amount,
-                    name=leg.name,
-                    memo=leg.memo,
-                    reference=leg.reference,
-                    account=account,
-                    transaction=txn,
-                )
-            )
+        add_legs(session, txn, legs)
 
 
 def create_transaction(date: date, legs: Sequence[SplitLeg]) -> int:
@@ -188,37 +203,7 @@ def create_transaction(date: date, legs: Sequence[SplitLeg]) -> int:
     with session_scope() as session:
         txn = Transaction(date=date)
         session.add(txn)
-        for leg in legs:
-            account = session.get(Account, leg.account_id)
-            if account is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions", "Account %1 was not found"
-                        ),
-                        repr(leg.account_id),
-                    )
-                )
-            if account.locked:
-                raise ValueError(locked_message(account.name))
-            # The stored amount must contribute leg.amount on the
-            # debit-positive scale; credit-side accounts store the
-            # opposite sign.
-            amount: Amount = (
-                leg.amount
-                if account.side == AccountSide.DEBIT
-                else -leg.amount
-            )
-            session.add(
-                Entry(
-                    amount=amount,
-                    name=leg.name,
-                    memo=leg.memo,
-                    reference=leg.reference,
-                    account=account,
-                    transaction=txn,
-                )
-            )
+        add_legs(session, txn, legs)
         # Assign the transaction's id so it can be returned.
         session.flush()
         return txn.id
@@ -325,6 +310,8 @@ def delete_transaction(transaction_id: int) -> None:
     to delete them — so a transaction still holding any also raises.
     Attachments owned by the transaction are unlinked rather than
     deleted: their owner columns are cleared and the rows remain.
+    Receipts linked to the transaction return to PENDING, so they
+    reappear in the receipt list.
     """
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
@@ -347,6 +334,11 @@ def delete_transaction(transaction_id: int) -> None:
                 Attachment.owner_id == transaction_id,
             )
             .values(owner_id=None, owner_type=None)
+        )
+        session.execute(
+            sql_update(Receipt)
+            .where(Receipt.transaction_id == transaction_id)
+            .values(status=ReceiptStatus.PENDING, transaction_id=None)
         )
         session.delete(txn)
 
