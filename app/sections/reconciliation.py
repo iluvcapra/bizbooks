@@ -631,6 +631,7 @@ class ReconciliationItem(SourceItem):
                     "ReconciliationItem", "View Statement"
                 )
             )
+            view_action.setObjectName("view_statement_action")
             view_action.setEnabled(
                 bool(fetch_reconciliation_attachments(reconciliation_id))
             )
@@ -639,12 +640,14 @@ class ReconciliationItem(SourceItem):
                     "ReconciliationItem", "Attach Statement..."
                 )
             )
+            attach_action.setObjectName("attach_statement_action")
             menu.addSeparator()
             delete_action = menu.addAction(
                 QCoreApplication.translate(
                     "ReconciliationItem", "Delete Reconciliation..."
                 )
             )
+            delete_action.setObjectName("delete_history_action")
             view_action.triggered.connect(
                 lambda checked=False, rid=reconciliation_id: view_statement(rid)
             )

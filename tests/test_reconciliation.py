@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import ClassVar
 
 import pytest
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, QPoint, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
@@ -56,6 +57,7 @@ from app.core.schema import (
 )
 from app.core.settings import get_setting
 from app.core.types import (
+    PAPERCLIP_SYMBOL,
     AccountClass,
     AccountSide,
     EntryStatus,
@@ -548,6 +550,8 @@ def _label(container, name):
 
 
 def _patch_question(monkeypatch, answer):
+    messages = []
+
     class FakeMessageBox:
         StandardButton = QMessageBox.StandardButton
 
@@ -556,12 +560,82 @@ def _patch_question(monkeypatch, answer):
             return answer
 
         @staticmethod
-        def warning(*args):
-            pass
+        def warning(parent, title, text):
+            messages.append(text)
 
     monkeypatch.setattr(
         "app.sections.reconciliation.QMessageBox", FakeMessageBox
     )
+    return messages
+
+
+class _FakeSignal:
+    def __init__(self):
+        self._slots = []
+
+    def connect(self, slot):
+        self._slots.append(slot)
+
+    def emit(self):
+        for slot in self._slots:
+            slot()
+
+
+class _FakeAction:
+    def __init__(self, text):
+        self.text = text
+        self.enabled = True
+        self._object_name = ""
+        self.triggered = _FakeSignal()
+
+    def setEnabled(self, enabled):
+        self.enabled = enabled
+
+    def setObjectName(self, name):
+        self._object_name = name
+
+    def objectName(self):
+        return self._object_name
+
+
+class _FakeMenu:
+    instances: ClassVar[list] = []
+
+    def __init__(self, parent=None):
+        self.actions = []
+        self.exec_called = False
+        _FakeMenu.instances.append(self)
+
+    def addAction(self, text):
+        action = _FakeAction(text)
+        self.actions.append(action)
+        return action
+
+    def addSeparator(self):
+        self.actions.append(None)
+
+    def exec(self, *args):
+        self.exec_called = True
+
+
+def _history_menu(container, monkeypatch):
+    """Open the history list's context menu and return the fake menu."""
+    _FakeMenu.instances.clear()
+    monkeypatch.setattr("app.sections.reconciliation.QMenu", _FakeMenu)
+    history = _history(container)
+    item = history.item(0)
+    assert item is not None
+    pos = history.visualItemRect(item).center()
+    history.customContextMenuRequested.emit(pos)
+    assert _FakeMenu.instances
+    return _FakeMenu.instances[-1]
+
+
+def _history_action(menu, name):
+    for action in menu.actions:
+        if action is not None and action.objectName() == name:
+            return action
+    raise AssertionError(f"no action named {name!r}")
 
 
 def _start(qtbot, recon_db, statement_date, balance):
@@ -740,3 +814,467 @@ def test_reconciliation_settings_persist(qtbot, recon_db):
 
     restored = _detail(qtbot, ReconciliationItem())
     assert _account_combo(restored).currentData() == other_id
+
+
+def test_reconciliation_without_accounts_disables_controls(qtbot, tmp_path):
+    initialize(tmp_path / "test.books", [])
+    container = _detail(qtbot, ReconciliationItem())
+
+    assert _account_combo(container).count() == 0
+    for name in (
+        "start_reconciliation_button",
+        "save_reconciliation_button",
+        "finish_reconciliation_button",
+        "delete_reconciliation_button",
+        "attach_statement_button",
+        "view_statement_button",
+    ):
+        assert not _button(container, name).isEnabled()
+    assert not _date_edit(container).isEnabled()
+    assert not _balance_edit(container).isEnabled()
+    assert _table(container)._interactive is False
+    assert _label(container, "beginning_label").text() == ""
+    assert _label(container, "cleared_label").text() == ""
+    assert _label(container, "difference_label").text() == ""
+
+    # Changing the date with no account selected is a no-op.
+    _date_edit(container).setDate(QDate(2026, 1, 1))
+    assert _label(container, "cleared_label").text() == ""
+
+    # The guarded handlers return quietly when there is nothing to act on.
+    _button(container, "start_reconciliation_button").clicked.emit()
+    _button(container, "finish_reconciliation_button").clicked.emit()
+    _button(container, "delete_reconciliation_button").clicked.emit()
+
+
+def test_reconciliation_preview_updates_before_start(qtbot, recon_db):
+    item = ReconciliationItem()
+    assert item.name
+    container = _detail(qtbot, item)
+    _balance_edit(container).setText("200.00")
+    _balance_edit(container).editingFinished.emit()
+    _date_edit(container).setDate(QDate(2026, 1, 31))
+
+    assert "200.00" in _label(container, "cleared_label").text()
+    assert "0.00" in _label(container, "difference_label").text()
+    assert _button(container, "start_reconciliation_button").isEnabled()
+
+    # Saving before a reconciliation exists is a harmless no-op.
+    _button(container, "save_reconciliation_button").clicked.emit()
+    assert _label(container, "message_label").text()
+
+
+def test_reconciliation_start_rejects_invalid_balance(qtbot, recon_db, monkeypatch):
+    container = _detail(qtbot, ReconciliationItem())
+    _balance_edit(container).setText("not money")
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _button(container, "start_reconciliation_button").click()
+
+    assert messages
+    assert fetch_in_progress_reconciliation(_account_id(recon_db, "Cash")) is None
+
+
+def test_reconciliation_start_reports_failure(qtbot, recon_db, monkeypatch):
+    cash_id = _account_id(recon_db, "Cash")
+    container = _detail(qtbot, ReconciliationItem())
+    # Start one behind the view's back, so the view's Start hits the
+    # duplicate-in-progress refusal.
+    start_reconciliation(cash_id, date(2026, 1, 31), Decimal("230.00"))
+    _balance_edit(container).setText("230.00")
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _button(container, "start_reconciliation_button").click()
+
+    assert messages
+
+
+def test_reconciliation_save_progress_persists_fields(qtbot, recon_db, monkeypatch):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    cash_id = _account_id(recon_db, "Cash")
+    _balance_edit(container).setText("250.00")
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _button(container, "save_reconciliation_button").click()
+
+    record = fetch_in_progress_reconciliation(cash_id)
+    assert record is not None
+    assert record.statement_balance == Decimal("250.00")
+    assert _label(container, "message_label").text()
+    assert messages == []
+
+
+def test_reconciliation_save_progress_rejects_invalid_balance(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _balance_edit(container).setText("bad")
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _button(container, "save_reconciliation_button").click()
+
+    assert messages
+    record = fetch_in_progress_reconciliation(_account_id(recon_db, "Cash"))
+    assert record is not None
+    assert record.statement_balance == Decimal("230.00")
+
+
+def test_reconciliation_persist_fields_reports_completed(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    cash_id = _account_id(recon_db, "Cash")
+    rec_id = fetch_in_progress_reconciliation(cash_id).id
+    finish_reconciliation(rec_id)
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _balance_edit(container).setText("240.00")
+    _balance_edit(container).editingFinished.emit()
+
+    assert messages
+
+
+def test_reconciliation_finish_cancel_keeps_in_progress(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.No)
+
+    _button(container, "finish_reconciliation_button").click()
+
+    assert fetch_in_progress_reconciliation(_account_id(recon_db, "Cash")) is not None
+    assert _entry_status(recon_db, "Jan 5 cleared deposit") is EntryStatus.CLEARED
+
+
+def test_reconciliation_finish_rejects_invalid_balance(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _balance_edit(container).setText("bad")
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _button(container, "finish_reconciliation_button").click()
+
+    assert messages
+    assert fetch_in_progress_reconciliation(_account_id(recon_db, "Cash")) is not None
+
+
+def test_reconciliation_finish_reports_failure(qtbot, recon_db, monkeypatch):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    def fail(reconciliation_id):
+        raise ValueError("refused")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.finish_reconciliation", fail
+    )
+    _button(container, "finish_reconciliation_button").click()
+
+    assert messages
+
+
+def test_reconciliation_delete_cancel_keeps_in_progress(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.No)
+
+    _button(container, "delete_reconciliation_button").click()
+
+    assert fetch_in_progress_reconciliation(_account_id(recon_db, "Cash")) is not None
+
+
+def test_reconciliation_delete_reports_failure(qtbot, recon_db, monkeypatch):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    cash_id = _account_id(recon_db, "Cash")
+    rec_id = fetch_in_progress_reconciliation(cash_id).id
+    delete_reconciliation(rec_id)
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+
+    _button(container, "delete_reconciliation_button").click()
+
+    assert messages
+
+
+def test_reconciliation_attach_cancelled(qtbot, recon_db, monkeypatch):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return ("", "")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+    )
+    _button(container, "attach_statement_button").click()
+
+    rec_id = fetch_in_progress_reconciliation(_account_id(recon_db, "Cash")).id
+    assert fetch_reconciliation_attachments(rec_id) == []
+
+
+def test_reconciliation_attach_unreadable_file(
+    qtbot, recon_db, monkeypatch, tmp_path
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    missing = tmp_path / "missing.pdf"
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(missing), "")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+    )
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "attach_statement_button").click()
+
+    assert messages
+
+
+def test_reconciliation_attach_reports_failure(
+    qtbot, recon_db, monkeypatch, tmp_path
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    cash_id = _account_id(recon_db, "Cash")
+    rec_id = fetch_in_progress_reconciliation(cash_id).id
+    delete_reconciliation(rec_id)
+    statement = tmp_path / "statement.pdf"
+    statement.write_bytes(b"pdf bytes")
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(statement), "")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+    )
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "attach_statement_button").click()
+
+    assert messages
+
+
+def test_reconciliation_view_statement_without_attachment(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    opened = []
+    monkeypatch.setattr(
+        "app.sections.reconciliation.open_attachment_file",
+        lambda title, content: opened.append((title, content)),
+    )
+
+    # No attachment yet: the handler returns without opening anything.
+    _button(container, "view_statement_button").clicked.emit()
+    assert opened == []
+
+
+def test_reconciliation_view_statement_missing_content(
+    qtbot, recon_db, monkeypatch, tmp_path
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    statement = tmp_path / "statement.pdf"
+    statement.write_bytes(b"pdf bytes")
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(statement), "")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+    )
+    _button(container, "attach_statement_button").click()
+    opened = []
+    monkeypatch.setattr(
+        "app.sections.reconciliation.open_attachment_file",
+        lambda title, content: opened.append((title, content)),
+    )
+    monkeypatch.setattr(
+        "app.sections.reconciliation.fetch_attachment_content",
+        lambda attachment_id: None,
+    )
+
+    _button(container, "view_statement_button").click()
+    assert opened == []
+
+
+def test_reconciliation_entry_toggle_ignored_without_in_progress(
+    qtbot, recon_db
+):
+    container = _detail(qtbot, ReconciliationItem())
+    jan1 = _entry_id(recon_db, "Jan 1 deposit")
+
+    _table(container).entry_toggled.emit(jan1, True)
+
+    assert _entry_status(recon_db, "Jan 1 deposit") is EntryStatus.UNSET
+
+
+def test_reconciliation_entry_toggle_reports_failure(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    cash_id = _account_id(recon_db, "Cash")
+    rec_id = fetch_in_progress_reconciliation(cash_id).id
+    finish_reconciliation(rec_id)
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    jan1 = _entry_id(recon_db, "Jan 1 deposit")
+
+    _table(container).entry_toggled.emit(jan1, True)
+
+    assert messages
+
+
+def test_reconciliation_history_menu_actions(qtbot, recon_db, monkeypatch):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "finish_reconciliation_button").click()
+    container.show()
+    qtbot.waitExposed(container)
+
+    menu = _history_menu(container, monkeypatch)
+    actions = [action for action in menu.actions if action is not None]
+    assert [action.objectName() for action in actions] == [
+        "view_statement_action",
+        "attach_statement_action",
+        "delete_history_action",
+    ]
+    # No attachment yet: View Statement is disabled.
+    assert not actions[0].enabled
+    assert actions[1].enabled
+    assert actions[2].enabled
+    assert menu.exec_called
+
+
+def test_reconciliation_history_menu_ignores_non_rows(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "finish_reconciliation_button").click()
+    container.show()
+    qtbot.waitExposed(container)
+
+    _FakeMenu.instances.clear()
+    monkeypatch.setattr("app.sections.reconciliation.QMenu", _FakeMenu)
+    history = _history(container)
+
+    # Below the last row: no menu.
+    history.customContextMenuRequested.emit(QPoint(0, 9999))
+    assert _FakeMenu.instances == []
+
+    # A row whose item carries no reconciliation id: no menu.
+    item = history.item(0)
+    assert item is not None
+    item.setData(Qt.ItemDataRole.UserRole, "not-an-id")
+    history.customContextMenuRequested.emit(history.visualItemRect(item).center())
+    assert _FakeMenu.instances == []
+
+
+def test_reconciliation_history_attach_and_view(
+    qtbot, recon_db, monkeypatch, tmp_path
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "finish_reconciliation_button").click()
+    container.show()
+    qtbot.waitExposed(container)
+
+    menu = _history_menu(container, monkeypatch)
+    actions = {
+        action.objectName(): action
+        for action in menu.actions
+        if action is not None
+    }
+    assert not actions["view_statement_action"].enabled
+
+    statement = tmp_path / "statement.pdf"
+    statement.write_bytes(b"pdf bytes")
+
+    class FakeFileDialog:
+        @staticmethod
+        def getOpenFileName(*args, **kwargs):
+            return (str(statement), "")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+    )
+    actions["attach_statement_action"].triggered.emit()
+
+    # The history row now carries the paperclip, and the menu's View
+    # action is enabled.
+    history = _history(container)
+    assert PAPERCLIP_SYMBOL in history.item(0).text()
+    menu = _history_menu(container, monkeypatch)
+    actions = {
+        action.objectName(): action
+        for action in menu.actions
+        if action is not None
+    }
+    assert actions["view_statement_action"].enabled
+
+    opened = []
+    monkeypatch.setattr(
+        "app.sections.reconciliation.open_attachment_file",
+        lambda title, content: opened.append((title, content)),
+    )
+    actions["view_statement_action"].triggered.emit()
+    assert opened == [("statement.pdf", b"pdf bytes")]
+
+
+def test_reconciliation_history_delete_removes_completed(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "finish_reconciliation_button").click()
+    container.show()
+    qtbot.waitExposed(container)
+
+    menu = _history_menu(container, monkeypatch)
+    _history_action(menu, "delete_history_action").triggered.emit()
+
+    assert fetch_reconciliations(_account_id(recon_db, "Cash")) == []
+    assert _entry_status(recon_db, "Jan 5 cleared deposit") is EntryStatus.CLEARED
+
+
+def test_reconciliation_history_delete_cancel_keeps(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "finish_reconciliation_button").click()
+    container.show()
+    qtbot.waitExposed(container)
+
+    _patch_question(monkeypatch, QMessageBox.StandardButton.No)
+    menu = _history_menu(container, monkeypatch)
+    _history_action(menu, "delete_history_action").triggered.emit()
+
+    assert len(fetch_reconciliations(_account_id(recon_db, "Cash"))) == 1
+
+
+def test_reconciliation_history_delete_reports_failure(
+    qtbot, recon_db, monkeypatch
+):
+    container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
+    _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    _button(container, "finish_reconciliation_button").click()
+    container.show()
+    qtbot.waitExposed(container)
+
+    def fail(reconciliation_id):
+        raise ValueError("refused")
+
+    monkeypatch.setattr(
+        "app.sections.reconciliation.delete_reconciliation", fail
+    )
+    messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
+    menu = _history_menu(container, monkeypatch)
+    _history_action(menu, "delete_history_action").triggered.emit()
+
+    assert messages

@@ -6,13 +6,15 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QTableWidget,
 )
@@ -20,9 +22,10 @@ from sqlalchemy import select
 
 import app.sections.import_review as import_review_mod
 from app.core.database import initialize
-from app.core.fetch import fetch_imported_rows
+from app.core.fetch import fetch_import_rules, fetch_imported_rows
 from app.core.modify.import_rules import (
     ImportRuleData,
+    RuleApplicationResult,
     RuleDecision,
     apply_rule_decisions,
     create_import_rule,
@@ -39,7 +42,13 @@ from app.core.types import (
     ImportStatus,
 )
 from app.ingest.qfx import import_qfx
-from app.sections.import_review import ImportReviewItem, _status_label
+from app.ingest.result import ImportResult
+from app.sections.import_review import (
+    ImportReviewItem,
+    _import_message,
+    _rule_result_message,
+    _status_label,
+)
 
 QFX_PATH = str(
     Path(__file__).parent / "test_files" / "sample-bank-statement.qfx"
@@ -160,6 +169,36 @@ def _action(menu, name: str):
     raise AssertionError(f"no action named {name!r}")
 
 
+def _patch_messages(
+    monkeypatch, *, question_answer=QMessageBox.StandardButton.Yes
+):
+    """Stub QMessageBox; return the (level, text) log."""
+    messages = []
+
+    class FakeMessageBox:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def information(parent, title, text, *args, **kwargs):
+            messages.append(("information", text))
+
+        @staticmethod
+        def warning(parent, title, text, *args, **kwargs):
+            messages.append(("warning", text))
+
+        @staticmethod
+        def critical(parent, title, text, *args, **kwargs):
+            messages.append(("critical", text))
+
+        @staticmethod
+        def question(parent, title, text, *args, **kwargs):
+            messages.append(("question", text))
+            return question_answer
+
+    monkeypatch.setattr(import_review_mod, "QMessageBox", FakeMessageBox)
+    return messages
+
+
 def _patch_import_dialogs(monkeypatch, file_path):
     """Stub the file picker and message boxes; return the message log."""
     messages = []
@@ -219,7 +258,9 @@ def _fake_import_dialog(monkeypatch, account_id, opened=None):
 
 
 def test_detail_opens_on_awaiting_review(qtbot, review_db):
-    detail, table = _detail(ImportReviewItem())
+    item = ImportReviewItem()
+    assert item.name
+    detail, table = _detail(item)
     qtbot.addWidget(detail)
 
     # The tentative line and the parked ones await a decision; the
@@ -1078,3 +1119,582 @@ def test_create_rule_from_line_prefills_defaults(
     assert defaults.amount_min == line.amount
     assert defaults.amount_max == line.amount
     assert defaults.account_id == line.account_id
+
+
+# --- Message helpers ---
+
+
+def test_rule_result_message_variants():
+    plural = _rule_result_message(
+        RuleApplicationResult(applied=2, left_unmatched=0, failed=[])
+    )
+    assert "2" in plural
+
+    mixed = _rule_result_message(
+        RuleApplicationResult(
+            applied=0, left_unmatched=3, failed=[(1, "boom")]
+        )
+    )
+    assert "0" in mixed
+    assert "3" in mixed
+    assert "1" in mixed
+
+
+def test_import_message_variants():
+    single = _import_message(ImportResult(imported=1, matched=0))
+    assert "1" in single
+
+    duplicate = _import_message(ImportResult(imported=2, matched=1))
+    assert "2" in duplicate
+    assert "1" in duplicate
+
+
+# --- Import flow edge cases ---
+
+
+def test_import_unreadable_qfx_reports_failure(
+    qtbot, initialized_db, monkeypatch, tmp_path
+):
+    detail = _import_detail(qtbot)
+    missing = tmp_path / "missing.qfx"
+    messages = _patch_import_dialogs(monkeypatch, str(missing))
+    _import_button(detail).click()
+
+    assert any(level == "critical" for level, _ in messages)
+
+
+def test_rules_button_opens_rules_dialog(qtbot, initialized_db, monkeypatch):
+    opened = []
+
+    class FakeRulesDialog:
+        def __init__(self, parent=None):
+            opened.append(parent)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(import_review_mod, "ImportRulesDialog", FakeRulesDialog)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+    counts = []
+    item.on_counts_changed = lambda: counts.append(True)
+
+    rules_button = detail.findChild(QPushButton, "import_rules_button")
+    assert rules_button is not None
+    rules_button.click()
+
+    assert len(opened) == 1
+    assert counts
+
+
+def test_apply_rules_to_single_line(qtbot, initialized_db, monkeypatch):
+    cash_id = _account_id(initialized_db, "Cash")
+    office_id = _account_id(initialized_db, "Office Expense")
+    create_import_rule(_rule_data(office_id, "Starbucks"))
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+    opened: list = []
+    _fake_apply_dialog(monkeypatch, opened)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+    line = next(
+        r
+        for r in fetch_imported_rows(status=ImportStatus.UNMATCHED)
+        if r.name == "Starbucks"
+    )
+
+    item._apply_rules_to(line.id)
+
+    assert len(opened) == 1
+    assert len(opened[0]) == 1
+    assert opened[0][0].import_id == line.id
+    assert any(level == "information" for level, _ in messages)
+
+
+def test_apply_rules_cancel_changes_nothing(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    office_id = _account_id(initialized_db, "Office Expense")
+    create_import_rule(_rule_data(office_id, "Starbucks"))
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+
+    class RejectedDialog:
+        def __init__(self, parent=None, proposals=(), header_text=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(import_review_mod, "ApplyRulesDialog", RejectedDialog)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._apply_rules()
+
+    assert messages == []
+    record = next(
+        r for r in _records(initialized_db) if r.name == "Starbucks"
+    )
+    assert record.status is ImportStatus.UNMATCHED
+
+
+def test_import_skips_rule_step_when_no_rule_matches(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    office_id = _account_id(initialized_db, "Office Expense")
+    create_import_rule(_rule_data(office_id, "no-such-payee"))
+
+    def fail(*args, **kwargs):
+        raise AssertionError("ApplyRulesDialog should not open")
+
+    monkeypatch.setattr(import_review_mod, "ApplyRulesDialog", fail)
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(detail).click()
+
+    assert any(level == "information" for level, _ in messages)
+
+
+def test_import_rule_step_cancel_leaves_lines_unmatched(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    office_id = _account_id(initialized_db, "Office Expense")
+    create_import_rule(_rule_data(office_id, "Starbucks"))
+
+    class RejectedDialog:
+        def __init__(self, parent=None, proposals=(), header_text=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(import_review_mod, "ApplyRulesDialog", RejectedDialog)
+    detail = _import_detail(qtbot)
+    messages = _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, cash_id)
+    _import_button(detail).click()
+
+    assert any(level == "information" for level, _ in messages)
+    record = next(
+        r for r in _records(initialized_db) if r.name == "Starbucks"
+    )
+    assert record.status is ImportStatus.UNMATCHED
+
+
+def test_create_rule_from_line_creates_rule(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+    line = fetch_imported_rows(status=ImportStatus.UNMATCHED)[0]
+
+    class AcceptedRuleDialog:
+        def __init__(self, parent=None, rule_id=None, defaults=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def rule_data(self):
+            return _rule_data(cash_id, name_pattern="coffee")
+
+    monkeypatch.setattr(
+        import_review_mod, "ImportRuleDialog", AcceptedRuleDialog
+    )
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._create_rule_from_line(line)
+
+    assert len(fetch_import_rules()) == 1
+
+
+def test_create_rule_from_line_reports_invalid_rule(
+    qtbot, initialized_db, monkeypatch
+):
+    cash_id = _account_id(initialized_db, "Cash")
+    import_qfx(QFX_PATH, Account(id=cash_id), initialized_db)
+    line = fetch_imported_rows(status=ImportStatus.UNMATCHED)[0]
+
+    class InvalidRuleDialog:
+        def __init__(self, parent=None, rule_id=None, defaults=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def rule_data(self):
+            return _rule_data(cash_id, name_pattern="")
+
+    monkeypatch.setattr(
+        import_review_mod, "ImportRuleDialog", InvalidRuleDialog
+    )
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._create_rule_from_line(line)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+# --- Sorting by text columns ---
+
+
+def test_sort_by_text_columns(qtbot, initialized_db):
+    table = _all_rows_detail(qtbot, initialized_db)
+
+    for column in (3, 4, 5, 6, 7):
+        _sort_by(table, column)
+        values = [
+            table.item(row, column).text().casefold()
+            for row in range(table.rowCount())
+        ]
+        assert values == sorted(values)
+
+
+# --- Context menu ---
+
+
+class _FakeSignal:
+    def __init__(self):
+        self._slots = []
+
+    def connect(self, slot):
+        self._slots.append(slot)
+
+    def emit(self):
+        for slot in self._slots:
+            slot()
+
+
+class _FakeAction:
+    def __init__(self, text):
+        self.text = text
+        self._object_name = ""
+        self._enabled = True
+        self._data = None
+        self.triggered = _FakeSignal()
+
+    def setObjectName(self, name):
+        self._object_name = name
+
+    def objectName(self):
+        return self._object_name
+
+    def setEnabled(self, enabled):
+        self._enabled = enabled
+
+    def isEnabled(self):
+        return self._enabled
+
+    def setData(self, data):
+        self._data = data
+
+    def data(self):
+        return self._data
+
+
+class _FakeMenu:
+    instances: ClassVar[list] = []
+
+    def __init__(self, *args, **kwargs):
+        self._actions = []
+        self._menu_action = _FakeAction("")
+        self.exec_called = False
+        _FakeMenu.instances.append(self)
+
+    def addAction(self, text):
+        action = _FakeAction(text)
+        self._actions.append(action)
+        return action
+
+    def addMenu(self, text):
+        submenu = _FakeMenu()
+        submenu._menu_action = _FakeAction(text)
+        self._actions.append(submenu._menu_action)
+        return submenu
+
+    def addSeparator(self):
+        self._actions.append(None)
+
+    def menuAction(self):
+        return self._menu_action
+
+    def actions(self):
+        return self._actions
+
+    def exec(self, *args):
+        self.exec_called = True
+
+
+def test_show_context_menu_opens_for_a_row(qtbot, review_db, monkeypatch):
+    _FakeMenu.instances.clear()
+    monkeypatch.setattr(import_review_mod, "QMenu", _FakeMenu)
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    table.resize(400, 300)
+    table.show()
+    qtbot.waitExposed(table)
+
+    pos = table.visualItemRect(table.item(0, 0)).center()
+    item._show_context_menu(table, pos)
+
+    main = next(menu for menu in _FakeMenu.instances if menu.exec_called)
+    assert main.actions()
+
+
+def test_show_context_menu_ignores_non_rows(qtbot, review_db, monkeypatch):
+    _FakeMenu.instances.clear()
+    monkeypatch.setattr(import_review_mod, "QMenu", _FakeMenu)
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    table.resize(400, 300)
+    table.show()
+    qtbot.waitExposed(table)
+
+    # Below the last row: no menu.
+    item._show_context_menu(table, QPoint(0, 9999))
+    assert _FakeMenu.instances == []
+
+    # A row whose date cell carries no ImportedRow: no menu.
+    table.item(0, 0).setData(Qt.ItemDataRole.UserRole, "not-a-row")
+    pos = table.visualItemRect(table.item(0, 0)).center()
+    item._show_context_menu(table, pos)
+    assert _FakeMenu.instances == []
+
+    # A row whose date cell is missing: no menu.
+    table.takeItem(0, 0)
+    pos = table.visualItemRect(table.item(0, 1)).center()
+    item._show_context_menu(table, pos)
+    assert _FakeMenu.instances == []
+
+
+def test_view_transaction_ignores_parked_line(
+    qtbot, review_db, monkeypatch
+):
+    opened: list[int] = []
+    _fake_split_dialog(monkeypatch, opened)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+    parked = fetch_imported_rows(status=ImportStatus.UNMATCHED)[0]
+    assert parked.transaction_id is None
+
+    item._view_transaction(parked)
+
+    assert opened == []
+
+
+# --- Undo last import ---
+
+
+def test_undo_without_imports_reports_nothing_to_undo(
+    qtbot, initialized_db, monkeypatch
+):
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+    messages = _patch_messages(monkeypatch)
+
+    item._undo_last_import()
+
+    assert any(level == "information" for level, _ in messages)
+    assert not _undo_button(detail).isEnabled()
+
+
+def test_undo_last_import_single_record(
+    qtbot, initialized_db, monkeypatch, tmp_path
+):
+    qif = tmp_path / "one.qif"
+    qif.write_text(
+        "!Type:Bank\nD3/1/2026\nT-10.00\nP coffee shop\n^\n",
+        encoding="utf-8",
+    )
+    detail = _import_detail(qtbot)
+    _patch_import_dialogs(monkeypatch, str(qif))
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+    assert len(_records(initialized_db)) == 1
+
+    messages = _patch_messages(
+        monkeypatch, question_answer=QMessageBox.StandardButton.Yes
+    )
+    _undo_button(detail).click()
+
+    assert _records(initialized_db) == []
+    assert any(level == "information" for level, _ in messages)
+    assert not _undo_button(detail).isEnabled()
+
+
+def test_undo_last_import_multiple_records(
+    qtbot, initialized_db, monkeypatch
+):
+    detail = _import_detail(qtbot)
+    _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+    assert len(_records(initialized_db)) == 20
+
+    messages = _patch_messages(
+        monkeypatch, question_answer=QMessageBox.StandardButton.Yes
+    )
+    _undo_button(detail).click()
+
+    assert _records(initialized_db) == []
+    assert any(level == "information" for level, _ in messages)
+
+
+def test_undo_last_import_cancel_keeps_records(
+    qtbot, initialized_db, monkeypatch
+):
+    detail = _import_detail(qtbot)
+    _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    _patch_messages(
+        monkeypatch, question_answer=QMessageBox.StandardButton.No
+    )
+    _undo_button(detail).click()
+
+    assert len(_records(initialized_db)) == 20
+
+
+def test_undo_last_import_reports_failure(
+    qtbot, initialized_db, monkeypatch
+):
+    detail = _import_detail(qtbot)
+    _patch_import_dialogs(monkeypatch, QFX_PATH)
+    _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
+    _import_button(detail).click()
+
+    def fail(run_id):
+        raise ValueError("refused")
+
+    monkeypatch.setattr(import_review_mod, "undo_import", fail)
+    messages = _patch_messages(
+        monkeypatch, question_answer=QMessageBox.StandardButton.Yes
+    )
+    _undo_button(detail).click()
+
+    assert any(level == "warning" for level, _ in messages)
+    assert len(_records(initialized_db)) == 20
+
+
+# --- Approve and failure paths ---
+
+
+def test_approve_handler_confirms_tentative_match(qtbot, review_db):
+    item = ImportReviewItem()
+    detail, table = _detail(item)
+    qtbot.addWidget(detail)
+    assert table.rowCount() == 19
+
+    item._approve(review_db.tentative_id)
+
+    record = next(
+        r for r in _records(review_db.db) if r.id == review_db.tentative_id
+    )
+    assert record.status is ImportStatus.MATCHED
+    assert table.rowCount() == 18
+
+
+def test_approve_handler_reports_failure(qtbot, review_db, monkeypatch):
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._approve(review_db.parked_id)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+def test_match_handler_reports_failure(qtbot, review_db, monkeypatch):
+    class FakeMatchDialog:
+        def __init__(self, parent=None, *, import_id):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected_entry_id(self):
+            return 999
+
+    monkeypatch.setattr(import_review_mod, "MatchDialog", FakeMatchDialog)
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._match(review_db.parked_id)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+def test_book_handler_reports_failure(qtbot, review_db, monkeypatch):
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._book(review_db.matched_id)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+def test_balance_with_handler_reports_failure(qtbot, review_db, monkeypatch):
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._balance_with(review_db.matched_id, review_db.cash_id)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+def test_exclude_handler_reports_failure(qtbot, review_db, monkeypatch):
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._exclude(review_db.matched_id)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+def test_unmatch_handler_reports_failure(qtbot, review_db, monkeypatch):
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._unmatch(review_db.parked_id)
+
+    assert any(level == "warning" for level, _ in messages)
+
+
+def test_restore_handler_reports_failure(qtbot, review_db, monkeypatch):
+    messages = _patch_messages(monkeypatch)
+    item = ImportReviewItem()
+    detail, _ = _detail(item)
+    qtbot.addWidget(detail)
+
+    item._restore(review_db.parked_id)
+
+    assert any(level == "warning" for level, _ in messages)
