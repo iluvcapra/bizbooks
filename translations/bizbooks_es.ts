@@ -102,154 +102,105 @@
 <context>
     <name>ApplyRulesDialog</name>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="78"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="66"/>
         <source>Name matches /%1/</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="87"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="75"/>
         <source>Memo matches /%1/</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="98"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="86"/>
         <source>Amount between %1 and %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="108"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="96"/>
         <source>Source account %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="136"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="124"/>
         <source>Rule Matches</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="152"/>
-        <source>%1 imported lines match rules. Review and apply, modify, or reject each.</source>
+        <location filename="../app/windows/apply_rules_dialog.py" line="144"/>
+        <source>Check a line to apply it; uncheck it to leave it unmatched. Apply books each checked line and balances it against the rule&apos;s account. Blocked lines cannot be checked. Cancel leaves everything unchanged.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="161"/>
-        <source>Accept books the line and balances it against the chosen account. Modify changes the balancing account. Reject leaves the line unmatched.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="171"/>
-        <location filename="../app/windows/apply_rules_dialog.py" line="216"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="155"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="196"/>
         <source>Apply</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="172"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="156"/>
         <source>Date</source>
         <translation type="unfinished">Fecha</translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="173"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="135"/>
+        <source>%1 imported lines match rules. Review the proposals and apply them, or cancel.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/apply_rules_dialog.py" line="157"/>
         <source>Amount</source>
         <translation type="unfinished">Importe</translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="174"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="158"/>
         <source>Name</source>
         <translation type="unfinished">Nombre</translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="175"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="159"/>
         <source>Memo</source>
         <translation type="unfinished">Nota</translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="176"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="160"/>
         <source>Source account</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="177"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="161"/>
         <source>Rule</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="178"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="162"/>
         <source>Balancing account</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="179"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="163"/>
         <source>Note</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="205"/>
-        <source>Accept All</source>
+        <location filename="../app/windows/apply_rules_dialog.py" line="271"/>
+        <source>Blocked</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="206"/>
-        <source>Reject All</source>
+        <location filename="../app/windows/apply_rules_dialog.py" line="284"/>
+        <source>%1 ready, %2 blocked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="268"/>
-        <source>(Select account)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="295"/>
-        <source>The line is zero and needs no counterpart</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="301"/>
-        <source>Source account %1 is locked</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="309"/>
-        <source>Select a balancing account</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="312"/>
-        <source>The balancing account was not found</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="317"/>
-        <source>Balancing account %1 is locked</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="324"/>
-        <source>The balancing account is the source account</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="342"/>
-        <source>Rejected</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="348"/>
-        <source>Modified</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="350"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="222"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="269"/>
         <source>Ready</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="356"/>
+        <location filename="../app/windows/apply_rules_dialog.py" line="229"/>
         <source>Blocked: %1</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../app/windows/apply_rules_dialog.py" line="395"/>
-        <source>%1 to apply, %2 rejected, %3 blocked.</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

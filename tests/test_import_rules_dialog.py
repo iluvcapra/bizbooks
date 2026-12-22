@@ -5,7 +5,12 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
+    QMessageBox,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
@@ -300,9 +305,16 @@ def test_apply_dialog_accept_books_and_balances(qtbot, tmp_path):
     qtbot.addWidget(dialog)
 
     assert dialog._table.rowCount() == 1
-    assert dialog._table.item(0, 0).checkState() == Qt.CheckState.Checked
+    # The left-most cell is the apply checkbox; the rest is read-only.
+    apply_item = dialog._table.item(0, 0)
+    assert apply_item.checkState() == Qt.CheckState.Checked
+    assert apply_item.flags() & Qt.ItemFlag.ItemIsUserCheckable
+    assert not (apply_item.flags() & Qt.ItemFlag.ItemIsEditable)
+    assert dialog._table.cellWidget(0, 7) is None
     assert "coffee" in dialog._table.item(0, 6).text()
     assert "Expenses" in dialog._table.item(0, 6).text()
+    assert dialog._table.item(0, 7).text() == "Expenses"
+    assert dialog._table.item(0, 8).text() == "Ready"
 
     dialog._apply()
     result = dialog.application_result()
@@ -316,12 +328,16 @@ def test_apply_dialog_accept_books_and_balances(qtbot, tmp_path):
     )
 
 
-def test_apply_dialog_reject_leaves_unmatched(qtbot, tmp_path):
+def test_apply_dialog_unchecking_line_leaves_unmatched(qtbot, tmp_path):
     db, record_id, _expenses, _other, proposals = _proposal_setup(tmp_path)
     dialog = ApplyRulesDialog(proposals=proposals)
     qtbot.addWidget(dialog)
 
-    dialog._table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
+    apply_item = dialog._table.item(0, 0)
+    apply_item.setCheckState(Qt.CheckState.Unchecked)
+    assert dialog._table.item(0, 8).text() == "Blocked"
+    assert dialog._summary_label.text() == "0 ready, 1 blocked."
+
     dialog._apply()
     result = dialog.application_result()
     assert result is not None
@@ -330,25 +346,9 @@ def test_apply_dialog_reject_leaves_unmatched(qtbot, tmp_path):
     assert _record(db, record_id).status is ImportStatus.UNMATCHED
 
 
-def test_apply_dialog_modify_uses_chosen_account(qtbot, tmp_path):
-    db, record_id, _expenses, other, proposals = _proposal_setup(tmp_path)
-    dialog = ApplyRulesDialog(proposals=proposals)
-    qtbot.addWidget(dialog)
-
-    combo = dialog._table.cellWidget(0, 7)
-    combo.setCurrentIndex(combo.findData(other))
-    dialog._apply()
-    record = _record(db, record_id)
-    assert record.status is ImportStatus.MATCHED
-    assert any(
-        leg.account_id == other for leg in record.entry.transaction.entries
-    )
-
-
-def test_apply_dialog_blocked_row_can_be_fixed(qtbot, tmp_path):
+def test_apply_dialog_blocked_proposal_left_unmatched(qtbot, tmp_path):
     db = _db(tmp_path)
     cash = _account_id(db, "Cash")
-    expenses = _account_id(db, "Expenses")
     to_lock = _account_id(db, "Other")
     record_id = _add_imported(db, cash, Decimal("-45.50"))
     create_import_rule(_rule_data(to_lock, name_pattern="coffee"))
@@ -360,39 +360,40 @@ def test_apply_dialog_blocked_row_can_be_fixed(qtbot, tmp_path):
 
     apply_item = dialog._table.item(0, 0)
     assert not (apply_item.flags() & Qt.ItemFlag.ItemIsUserCheckable)
-
-    combo = dialog._table.cellWidget(0, 7)
-    combo.setCurrentIndex(combo.findData(expenses))
-    assert apply_item.flags() & Qt.ItemFlag.ItemIsUserCheckable
-    assert apply_item.checkState() == Qt.CheckState.Checked
+    assert apply_item.checkState() == Qt.CheckState.Unchecked
+    assert dialog._table.item(0, 8).text().startswith("Blocked:")
     dialog._apply()
-    record = _record(db, record_id)
-    assert record.status is ImportStatus.MATCHED
-    assert any(
-        leg.account_id == expenses for leg in record.entry.transaction.entries
-    )
+    result = dialog.application_result()
+    assert result is not None
+    assert result.applied == 0
+    assert result.left_unmatched == 1
+    assert _record(db, record_id).status is ImportStatus.UNMATCHED
 
 
-def test_apply_dialog_accept_and_reject_all(qtbot, tmp_path):
-    db = _db(tmp_path)
-    cash = _account_id(db, "Cash")
-    expenses = _account_id(db, "Expenses")
-    _add_imported(db, cash, Decimal(-1), name="coffee one")
-    _add_imported(db, cash, Decimal(-2), name="coffee two")
-    create_import_rule(_rule_data(expenses, name_pattern="coffee"))
-    dialog = ApplyRulesDialog(proposals=preview_import_rules())
+def test_apply_dialog_table_is_read_only(qtbot, tmp_path):
+    _db, _record_id, _expenses, _other, proposals = _proposal_setup(tmp_path)
+    dialog = ApplyRulesDialog(proposals=proposals)
     qtbot.addWidget(dialog)
 
-    dialog._reject_all()
-    assert all(
-        dialog._table.item(row, 0).checkState() == Qt.CheckState.Unchecked
-        for row in range(dialog._table.rowCount())
+    assert (
+        dialog._table.editTriggers()
+        == QAbstractItemView.EditTrigger.NoEditTriggers
     )
-    dialog._accept_all()
-    assert all(
-        dialog._table.item(row, 0).checkState() == Qt.CheckState.Checked
-        for row in range(dialog._table.rowCount())
+    apply_item = dialog._table.item(0, 0)
+    assert apply_item is not None
+    assert apply_item.flags() & Qt.ItemFlag.ItemIsUserCheckable
+    assert not (apply_item.flags() & Qt.ItemFlag.ItemIsEditable)
+    for column in range(1, dialog._table.columnCount()):
+        assert dialog._table.cellWidget(0, column) is None
+        item = dialog._table.item(0, column)
+        assert item is not None
+        assert not (item.flags() & Qt.ItemFlag.ItemIsUserCheckable)
+        assert not (item.flags() & Qt.ItemFlag.ItemIsEditable)
+    ok_button = dialog._buttons.button(
+        QDialogButtonBox.StandardButton.Ok
     )
+    assert ok_button is not None
+    assert ok_button.text() == "Apply"
 
 
 def test_apply_dialog_cancel_changes_nothing(qtbot, tmp_path):
