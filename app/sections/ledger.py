@@ -89,6 +89,7 @@ class LedgerItem(SourceItem):
                 "LedgerItem", "Show only unbalanced transactions"
             )
         )
+        unbalanced_check.setObjectName("unbalanced_only_check")
         layout.addWidget(unbalanced_check)
 
         table = LedgerTable()
@@ -99,6 +100,7 @@ class LedgerItem(SourceItem):
         new_transaction_button = QPushButton(
             QCoreApplication.translate("LedgerItem", "New Transaction...")
         )
+        new_transaction_button.setObjectName("new_transaction_button")
         button_row = QHBoxLayout()
         button_row.addStretch()
         button_row.addWidget(new_transaction_button)

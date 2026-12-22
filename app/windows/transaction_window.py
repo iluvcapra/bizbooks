@@ -289,18 +289,22 @@ class SplitDialog(UiStateMixin, QDialog):
         layout.addLayout(totals_row)
 
         add_split_button = QPushButton(self.tr("Add Split..."))
+        add_split_button.setObjectName("add_split_button")
         add_split_button.clicked.connect(self._add_split_row)
 
         remove_button = QPushButton(self.tr("Remove"))
+        remove_button.setObjectName("remove_entry_button")
         remove_button.setEnabled(False)
         remove_button.clicked.connect(self._remove_selected)
 
         delete_button = QPushButton(self.tr("Delete transaction..."))
+        delete_button.setObjectName("delete_transaction_button")
         delete_button.setVisible(transaction_id is not None)
         delete_button.clicked.connect(self._delete_transaction)
         self._delete_button = delete_button
 
         post_transaction_button = QPushButton(self.tr("Save Transaction"))
+        post_transaction_button.setObjectName("save_transaction_button")
         post_transaction_button.clicked.connect(self._post_split)
         post_transaction_button.setDefault(True)
         self._post_button = post_transaction_button
@@ -543,7 +547,8 @@ class SplitDialog(UiStateMixin, QDialog):
         self._credits_label.setText(
             format_placeholders(self.tr("Credits: %1"), f"{total_credits:,.2f}")
         )
-        if total_debits == total_credits:
+        self._balanced = total_debits == total_credits
+        if self._balanced:
             self._balance_label.setText(self.tr("Balanced"))
         else:
             self._balance_label.setText(

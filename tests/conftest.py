@@ -5,10 +5,27 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from PySide6.QtCore import QLocale
 
 import app.core.database as database_module
 from app.core.database import initialize
 from app.core.sample_data import SAMPLE_ACCOUNTS
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _pin_english_locale():
+    """Keep the suite deterministic regardless of the developer's locale.
+
+    The app translates its UI through Qt. Tests assert on structure rather
+    than translated copy, but pinning the locale also keeps any remaining
+    Qt-provided text (standard buttons, calendar widgets) in English.
+    """
+    previous = QLocale()
+    QLocale.setDefault(
+        QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+    )
+    yield
+    QLocale.setDefault(previous)
 
 
 @pytest.fixture(autouse=True)

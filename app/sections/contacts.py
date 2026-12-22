@@ -232,10 +232,12 @@ class ContactsItem(SourceItem):
         new_button = QPushButton(
             QCoreApplication.translate("ContactsItem", "New Contact...")
         )
+        new_button.setObjectName("new_contact_button")
         new_button.clicked.connect(new_contact)
         import_button = QPushButton(
             QCoreApplication.translate("ContactsItem", "Import...")
         )
+        import_button.setObjectName("import_contacts_button")
         import_button.clicked.connect(run_import)
         button_row = QHBoxLayout()
         button_row.addStretch()

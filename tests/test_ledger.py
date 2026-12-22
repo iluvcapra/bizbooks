@@ -273,19 +273,24 @@ def test_ledger_date_change_while_active_reloads(ledger_db, qtbot):
     assert table.rowCount() == 0
 
 
+def _action(menu: QMenu, name: str):
+    for action in menu.actions():
+        if action.objectName() == name:
+            return action
+    raise AssertionError(f"no action named {name!r}")
+
+
 def test_ledger_range_menu(ledger_db, qtbot):
     container = LedgerItem().detail()
     qtbot.addWidget(container)
     table = container.findChild(LedgerTable)
-    range_button = next(
-        button
-        for button in container.findChildren(QPushButton)
-        if button.text() == "Range"
-    )
-    actions = {action.text(): action for action in range_button.menu().actions()}
+    range_button = container.findChild(QPushButton, "range_button")
+    assert range_button is not None
+    menu = range_button.menu()
+    assert menu is not None
 
     # "This Year" brackets the whole current year.
-    actions["This Year"].trigger()
+    _action(menu, "this_year_action").trigger()
     today = QDate.currentDate()
     expected = fetch_ledger_transactions(
         date(today.year(), 1, 1), date(today.year(), 12, 31)
@@ -293,7 +298,7 @@ def test_ledger_range_menu(ledger_db, qtbot):
     assert table.rowCount() == sum(1 + len(txn.entries) for txn in expected)
 
     # "All Entries" clears the filters and shows everything again.
-    actions["All Entries"].trigger()
+    _action(menu, "all_entries_action").trigger()
     assert table.rowCount() == 9
 
 
@@ -332,11 +337,9 @@ def test_ledger_view_settings_persist_to_document(ledger_db, qtbot):
 
 def _unbalanced_check(container: QWidget) -> QCheckBox:
     """The ledger's 'Show only unbalanced transactions' checkbox."""
-    return next(
-        check
-        for check in container.findChildren(QCheckBox)
-        if check.text() == "Show only unbalanced transactions"
-    )
+    check = container.findChild(QCheckBox, "unbalanced_only_check")
+    assert check is not None
+    return check
 
 
 def _date_filter_checks(container: QWidget) -> tuple[QCheckBox, QCheckBox]:
@@ -361,7 +364,7 @@ def test_ledger_unbalanced_badge(ledger_db, qtbot):
     assert table.item(0, LedgerTable.COL_NAME).data(BADGE_ROLE) is None
     assert table.item(3, LedgerTable.COL_NAME).data(BADGE_ROLE) is None
     # The unbalanced transaction's main row carries it.
-    assert table.item(7, LedgerTable.COL_NAME).data(BADGE_ROLE) == "Unbalanced"
+    assert table.item(7, LedgerTable.COL_NAME).data(BADGE_ROLE)
 
 
 def test_ledger_unbalanced_only_filter(ledger_db, qtbot):
@@ -526,12 +529,10 @@ def test_ledger_double_click_reloads_after_accept(ledger_db, qtbot, monkeypatch)
     assert reloads == [(None, None)]
 
 
-def _button(container: QWidget, text: str) -> QPushButton:
-    return next(
-        button
-        for button in container.findChildren(QPushButton)
-        if button.text() == text
-    )
+def _button(container: QWidget, name: str) -> QPushButton:
+    button = container.findChild(QPushButton, name)
+    assert button is not None
+    return button
 
 
 def test_ledger_new_transaction_button_opens_dialog(ledger_db, qtbot, monkeypatch):
@@ -550,7 +551,7 @@ def test_ledger_new_transaction_button_opens_dialog(ledger_db, qtbot, monkeypatc
 
     monkeypatch.setattr("app.sections.ledger.SplitDialog", FakeDialog)
 
-    _button(container, "New Transaction...").click()
+    _button(container, "new_transaction_button").click()
     # A None transaction id puts the dialog in create mode.
     assert opened == [None]
 
@@ -574,7 +575,7 @@ def test_ledger_new_transaction_reloads_after_accept(ledger_db, qtbot, monkeypat
         lambda *args: reloads.append(args) or [],
     )
 
-    _button(container, "New Transaction...").click()
+    _button(container, "new_transaction_button").click()
 
     # The post-save reload ran with the view's current filters.
     assert reloads == [(None, None)]
@@ -590,9 +591,7 @@ def test_ledger_balance_with_books_entry(ledger_db, qtbot):
     # The March transaction is the single-leg, unbalanced one.
     txn = fetch_ledger_transactions()[-1]
     menu = table._context_menu_for(txn)
-    balance_menu = next(
-        action for action in menu.actions() if action.text() == "Balance With"
-    )
+    balance_menu = _action(menu, "balance_with_action")
     assert balance_menu.isEnabled()
 
     # Balancing with Sales Revenue books a -89.99 leg: the cash debit
@@ -655,13 +654,9 @@ def test_ledger_balance_with_new_account_creates_and_books(
     )
 
     menu = table._context_menu_for(txn)
-    balance_menu = next(
-        action for action in menu.actions() if action.text() == "Balance With"
-    )
-    new_action = next(
-        action
-        for action in cast(QMenu, balance_menu.menu()).actions()
-        if action.text() == "New Account..."
+    balance_menu = _action(menu, "balance_with_action")
+    new_action = _action(
+        cast(QMenu, balance_menu.menu()), "new_account_action"
     )
     new_action.trigger()
 
@@ -686,11 +681,7 @@ def test_ledger_balance_with_disabled_when_uncounterable(ledger_db, qtbot):
 
     def balance_action(txn):
         menu = table._context_menu_for(txn)
-        return next(
-            action
-            for action in menu.actions()
-            if action.text() == "Balance With"
-        )
+        return _action(menu, "balance_with_action")
 
     # The two-leg rent payment and the three-leg split can take no
     # counterpart leg; the lone debit can.
@@ -759,11 +750,7 @@ def test_ledger_sub_rows_are_not_selectable(ledger_db, qtbot):
 
 def _delete_action(table: LedgerTable, txn):
     menu = table._context_menu_for(txn)
-    return next(
-        action
-        for action in menu.actions()
-        if action.text() == "Delete transaction..."
-    )
+    return _action(menu, "delete_transaction_action")
 
 
 def test_ledger_delete_action_enabled_for_deletable(ledger_db, qtbot):

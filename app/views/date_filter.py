@@ -69,6 +69,7 @@ class DateFilter(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         self.range_button = QPushButton(self.tr("Range"))
+        self.range_button.setObjectName("range_button")
         range_menu = QMenu(self.range_button)
         self.range_button.setMenu(range_menu)
         layout.addWidget(self.range_button)
@@ -91,30 +92,36 @@ class DateFilter(QWidget):
         today = QDate.currentDate()
         first_of_month = QDate(today.year(), today.month(), 1)
         last_of_month = first_of_month.addMonths(1).addDays(-1)
-        range_menu.addAction(
+        all_entries_action = range_menu.addAction(
             self.tr("All Entries"), lambda: self.apply_range(None, None)
         )
-        range_menu.addAction(
+        all_entries_action.setObjectName("all_entries_action")
+        this_month_action = range_menu.addAction(
             self.tr("This Month"),
             lambda: self.apply_range(first_of_month, last_of_month),
         )
-        range_menu.addAction(
+        this_month_action.setObjectName("this_month_action")
+        this_month_to_date_action = range_menu.addAction(
             self.tr("This Month to Date"),
             lambda: self.apply_range(first_of_month, today),
         )
-        range_menu.addAction(
+        this_month_to_date_action.setObjectName("this_month_to_date_action")
+        this_year_action = range_menu.addAction(
             self.tr("This Year"),
             lambda: self.apply_range(
                 QDate(today.year(), 1, 1), QDate(today.year(), 12, 31)
             ),
         )
-        range_menu.addAction(
+        this_year_action.setObjectName("this_year_action")
+        this_year_to_date_action = range_menu.addAction(
             self.tr("This Year to Date"),
             lambda: self.apply_range(QDate(today.year(), 1, 1), today),
         )
-        range_menu.addAction(
+        this_year_to_date_action.setObjectName("this_year_to_date_action")
+        custom_range_action = range_menu.addAction(
             self.tr("Custom"), lambda: self.apply_range(None, None)
         )
+        custom_range_action.setObjectName("custom_range_action")
 
         self.start_edit.dateChanged.connect(self._on_control_changed)
         self.end_edit.dateChanged.connect(self._on_control_changed)

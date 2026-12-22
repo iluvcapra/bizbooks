@@ -153,6 +153,7 @@ class ChartOfAccountsItem(SourceItem):
         new_account_button = QPushButton(
             QCoreApplication.translate("ChartOfAccountsItem", "New Account...")
         )
+        new_account_button.setObjectName("new_account_button")
         # Connect the button's click signal to the create handler.
         new_account_button.clicked.connect(self._new_account)
 
@@ -296,16 +297,20 @@ class ChartOfAccountsItem(SourceItem):
         new_sub_account_action = menu.addAction(
             QCoreApplication.translate("ChartOfAccountsItem", "New sub-account...")
         )
+        new_sub_account_action.setObjectName("new_sub_account_action")
         properties_action = menu.addAction(
             QCoreApplication.translate("ChartOfAccountsItem", "Properties...")
         )
+        properties_action.setObjectName("properties_action")
         statement_action = menu.addAction(
             QCoreApplication.translate("ChartOfAccountsItem", "View statement")
         )
+        statement_action.setObjectName("view_statement_action")
         menu.addSeparator()
         delete_action = menu.addAction(
             QCoreApplication.translate("ChartOfAccountsItem", "Delete...")
         )
+        delete_action.setObjectName("delete_account_action")
         delete_action.setEnabled(account_id in fetch_deletable_account_ids())
         new_sub_account_action.triggered.connect(
             lambda: self._create_account(account_id)

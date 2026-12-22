@@ -215,9 +215,11 @@ class ReceiptsItem(SourceItem):
         import_button = QPushButton(
             QCoreApplication.translate("ReceiptsItem", "Import Receipts...")
         )
+        import_button.setObjectName("import_receipts_button")
         import_button.clicked.connect(
             lambda checked=False: self._run_import(container)
         )
+        self._import_button = import_button
 
         button_row = QHBoxLayout()
         button_row.addStretch()

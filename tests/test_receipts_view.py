@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
+from PySide6.QtWidgets import QDialog, QMessageBox
 from sqlalchemy import select
 
 from app.core.database import initialize, session_scope
@@ -15,7 +15,7 @@ from app.core.modify.receipts import ReceiptDetails, book_receipt
 from app.core.schema import Account
 from app.core.types import AccountSide, ReceiptStatus
 from app.ingest.receipts import import_receipts
-from app.sections.receipts import ReceiptsItem
+from app.sections.receipts import ReceiptsItem, _status_label
 
 
 @pytest.fixture
@@ -69,11 +69,6 @@ def _cell_text(table, row: int, column: int) -> str:
     return item.text()
 
 
-def _button(widget, text: str) -> QPushButton:
-    matches = [b for b in widget.findChildren(QPushButton) if b.text() == text]
-    assert len(matches) == 1
-    return matches[0]
-
 
 def _fake_message_box(
     monkeypatch, *, question_answer=QMessageBox.StandardButton.No
@@ -121,7 +116,7 @@ def test_view_lists_imported_receipts(qtbot, receipt_db, tmp_path):
         _cell_text(source._table, row, 1)
         for row in range(source._table.rowCount())
     }
-    assert statuses == {"Pending"}
+    assert statuses == {_status_label(ReceiptStatus.PENDING)}
 
 
 def test_view_shows_booked_details(qtbot, receipt_db, tmp_path):
@@ -131,7 +126,7 @@ def test_view_shows_booked_details(qtbot, receipt_db, tmp_path):
     widget = source.detail()
     qtbot.addWidget(widget)
 
-    assert _cell_text(source._table, 0, 1) == "Booked"
+    assert _cell_text(source._table, 0, 1) == _status_label(ReceiptStatus.BOOKED)
     assert _cell_text(source._table, 0, 3) == "Cash"
     assert _cell_text(source._table, 0, 4) == "-10.00"
     assert _cell_text(source._table, 0, 5) == "Paper Co"
@@ -205,7 +200,7 @@ def test_view_discard_removes_receipt(
         monkeypatch, question_answer=QMessageBox.StandardButton.Yes
     )
 
-    _button(widget, "Discard...").click()
+    source._discard_button.click()
 
     assert fetch_receipt(receipt_id) is None
     assert source._table.rowCount() == 0
@@ -231,13 +226,13 @@ def test_view_import_button_imports_files(
 
     monkeypatch.setattr("app.sections.receipts.QFileDialog", FakeFileDialog)
 
-    _button(widget, "Import Receipts...").click()
+    source._import_button.click()
 
     assert source._table.rowCount() == 1
     assert _cell_text(source._table, 0, 0) == "groceries.png"
     assert notifications
     assert messages[0][0] == "information"
-    assert "Imported 1 receipt" in messages[0][1]
+    assert "1" in messages[0][1]
 
 
 def test_view_book_receipt_opens_dialog(
@@ -261,7 +256,7 @@ def test_view_book_receipt_opens_dialog(
 
     monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
 
-    _button(widget, "Book Receipt...").click()
+    source._book_button.click()
 
     assert opened == [receipt_id]
 
@@ -295,7 +290,7 @@ def test_view_create_transaction_opens_split_dialog(
     monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
     monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
 
-    _button(widget, "Book Receipt...").click()
+    source._book_button.click()
 
     assert opened == [42]
 
@@ -320,7 +315,7 @@ def test_view_transaction_opens_split_dialog(
 
     monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
 
-    _button(widget, "View Transaction...").click()
+    source._view_button.click()
 
     assert opened == [txn_id]
 
@@ -335,12 +330,12 @@ def test_view_unmatch_returns_receipt_to_pending(
     qtbot.addWidget(widget)
     source._table.selectRow(0)
 
-    _button(widget, "Unmatch...").click()
+    source._unmatch_button.click()
 
     receipt = fetch_receipt(receipt_id)
     assert receipt is not None
     assert receipt.status is ReceiptStatus.PENDING
-    assert _cell_text(source._table, 0, 1) == "Pending"
+    assert _cell_text(source._table, 0, 1) == _status_label(ReceiptStatus.PENDING)
     source._table.selectRow(0)
     assert source._book_button.isEnabled()
     assert not source._unmatch_button.isEnabled()

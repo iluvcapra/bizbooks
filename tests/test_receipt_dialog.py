@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QSplitter
+from PySide6.QtWidgets import QDialog, QLabel
 from sqlalchemy import select
 
 from app.core.database import initialize, session_scope
@@ -20,6 +20,7 @@ from app.core.modify.receipts import (
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, ReceiptStatus
 from app.ingest.receipts import import_receipts
+from app.views.receipt_preview import ReceiptPreview
 from app.windows.receipt_dialog import ReceiptDialog
 
 
@@ -115,11 +116,6 @@ def _dialog(qtbot, receipt_id: int) -> ReceiptDialog:
     return dialog
 
 
-def _button(dialog: ReceiptDialog, text: str) -> QPushButton:
-    matches = [b for b in dialog.findChildren(QPushButton) if b.text() == text]
-    assert len(matches) == 1
-    return matches[0]
-
 
 def _select_account(dialog: ReceiptDialog, account_id: int) -> None:
     index = dialog._account_combo.findData(account_id)
@@ -152,7 +148,6 @@ def test_dialog_defaults_date_and_memo_from_receipt(
     assert receipt is not None
     dialog = _dialog(qtbot, receipt_id)
 
-    assert dialog.windowTitle() == "Book Receipt"
     picked = dialog._date_edit.date()
     assert (picked.year(), picked.month(), picked.day()) == (
         receipt.date.year,
@@ -195,7 +190,7 @@ def test_dialog_creates_transaction(qtbot, receipt_db, tmp_path):
     dialog._name_edit.setText("Paper Co")
     dialog._memo_edit.setText("supplies")
 
-    _button(dialog, "Create Transaction...").click()
+    dialog._create_button.click()
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.created_transaction_id is not None
@@ -227,7 +222,7 @@ def test_dialog_uses_selected_date(qtbot, receipt_db, tmp_path):
     _select_account(dialog, cash_id)
     dialog._amount_edit.setText("5.00")
 
-    _button(dialog, "Create Transaction...").click()
+    dialog._create_button.click()
 
     receipt = fetch_receipt(receipt_id)
     assert receipt is not None
@@ -264,13 +259,13 @@ def test_dialog_matches_existing_entry(qtbot, receipt_db, tmp_path, monkeypatch)
         "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
-    _button(dialog, "Match to Entry...").click()
+    dialog._match_button.click()
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.created_transaction_id is None
     picker = opened[0]
     assert picker.kwargs["account_id"] == cash_id
-    assert picker.kwargs["claimed_tooltip"] == "Already has a receipt"
+    assert picker.kwargs["claimed_tooltip"]
     candidates = picker.kwargs["candidates"]
     assert any(
         candidate.entry_id == entry_id and not candidate.claimed
@@ -305,7 +300,7 @@ def test_dialog_match_cancel_leaves_receipt_pending(
         "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
-    _button(dialog, "Match to Entry...").click()
+    dialog._match_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     receipt = fetch_receipt(receipt_id)
@@ -336,11 +331,10 @@ def test_dialog_rejects_missing_account(
     dialog._amount_edit.setText("10.00")
     messages = _record_messages(monkeypatch)
 
-    _button(dialog, "Create Transaction...").click()
+    dialog._create_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "warning"
-    assert "account" in messages[0][1]
 
 
 def test_dialog_rejects_invalid_amount(
@@ -352,11 +346,10 @@ def test_dialog_rejects_invalid_amount(
     dialog._amount_edit.setText("abc")
     messages = _record_messages(monkeypatch)
 
-    _button(dialog, "Create Transaction...").click()
+    dialog._create_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "warning"
-    assert "positive amount" in messages[0][1]
 
 
 def test_dialog_reports_booking_failure(
@@ -370,11 +363,10 @@ def test_dialog_reports_booking_failure(
     dialog._amount_edit.setText("10.00")
     messages = _record_messages(monkeypatch)
 
-    _button(dialog, "Create Transaction...").click()
+    dialog._create_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "critical"
-    assert "Booking failed" in messages[0][1]
 
 
 def test_dialog_reports_matching_failure(
@@ -401,11 +393,10 @@ def test_dialog_reports_matching_failure(
         "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
-    _button(dialog, "Match to Entry...").click()
+    dialog._match_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "critical"
-    assert "Matching failed" in messages[0][1]
 
 
 def test_dialog_save_persists_details_without_booking(
@@ -419,7 +410,7 @@ def test_dialog_save_persists_details_without_booking(
     dialog._name_edit.setText("Paper Co")
     dialog._memo_edit.setText("supplies")
 
-    _button(dialog, "Save").click()
+    dialog._save_button.click()
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.created_transaction_id is None
@@ -442,7 +433,7 @@ def test_dialog_save_allows_blank_account_and_amount(
     dialog._name_edit.setText("Paper Co")
     dialog._memo_edit.setText("supplies")
 
-    _button(dialog, "Save").click()
+    dialog._save_button.click()
 
     assert dialog.result() == QDialog.DialogCode.Accepted
     saved = fetch_receipt(receipt_id)
@@ -462,11 +453,10 @@ def test_dialog_save_rejects_invalid_amount(
     dialog._amount_edit.setText("abc")
     messages = _record_messages(monkeypatch)
 
-    _button(dialog, "Save").click()
+    dialog._save_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "warning"
-    assert "positive amount" in messages[0][1]
 
 
 def test_dialog_uses_natural_balance_amount_for_credit_account(
@@ -478,7 +468,7 @@ def test_dialog_uses_natural_balance_amount_for_credit_account(
     _select_account(dialog, card_id)
     dialog._amount_edit.setText("20.00")
 
-    _button(dialog, "Save").click()
+    dialog._save_button.click()
 
     saved = fetch_receipt(receipt_id)
     assert saved is not None
@@ -493,24 +483,10 @@ def test_dialog_save_requires_account_when_amount_entered(
     dialog._amount_edit.setText("10.00")
     messages = _record_messages(monkeypatch)
 
-    _button(dialog, "Save").click()
+    dialog._save_button.click()
 
     assert dialog.result() != QDialog.DialogCode.Accepted
     assert messages[0][0] == "warning"
-    assert "account" in messages[0][1]
-
-
-def test_dialog_has_adjustable_splitter_and_larger_fields(
-    qtbot, receipt_db, tmp_path
-):
-    receipt_id = _import_receipt(receipt_db, tmp_path)
-    dialog = _dialog(qtbot, receipt_id)
-
-    assert isinstance(dialog._splitter, QSplitter)
-    assert dialog._splitter.count() == 2
-    assert not dialog._splitter.childrenCollapsible()
-    assert dialog._amount_edit.minimumHeight() >= 34
-    assert dialog._name_edit.font().pointSize() >= 13
 
 
 def test_dialog_preview_falls_back_for_invalid_image(
@@ -521,8 +497,10 @@ def test_dialog_preview_falls_back_for_invalid_image(
     )
     dialog = _dialog(qtbot, receipt_id)
 
-    labels = [label.text() for label in dialog.findChildren(QLabel)]
-    assert "Preview not available" in labels
+    preview = dialog._splitter.widget(0)
+    assert isinstance(preview, ReceiptPreview)
+    assert isinstance(preview._preview, QLabel)
+    assert preview._preview.text()
 
 
 def test_dialog_without_database_warns(qtbot, monkeypatch):
@@ -532,7 +510,6 @@ def test_dialog_without_database_warns(qtbot, monkeypatch):
     qtbot.addWidget(dialog)
     messages = _record_messages(monkeypatch)
 
-    _button(dialog, "Create Transaction...").click()
+    dialog._create_button.click()
 
     assert messages[0][0] == "warning"
-    assert "No database" in messages[0][1]

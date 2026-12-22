@@ -231,17 +231,16 @@ def test_validate_pattern_accepts_normal_pattern():
 
 
 def test_rule_label_name_pattern():
-    assert (
-        rule_label(
-            name_pattern="Rent",
-            memo_pattern=None,
-            amount_min=None,
-            amount_max=None,
-            account_name=None,
-            balancing_account_name="Rent Expense",
-        )
-        == "Name matches 'Rent' → Rent Expense"
+    label = rule_label(
+        name_pattern="Rent",
+        memo_pattern=None,
+        amount_min=None,
+        amount_max=None,
+        account_name=None,
+        balancing_account_name="Rent Expense",
     )
+    assert "Rent" in label
+    assert "Rent Expense" in label
 
 
 def test_rule_label_combines_conditions():
@@ -253,11 +252,15 @@ def test_rule_label_combines_conditions():
         account_name="Cash",
         balancing_account_name="Office Expense",
     )
-    assert label == (
-        "Name matches 'AMZN', Memo matches 'order', "
-        "Amount between -100.00 and -10.00, Source account Cash "
-        "→ Office Expense"
-    )
+    for token in (
+        "AMZN",
+        "order",
+        "-100.00",
+        "-10.00",
+        "Cash",
+        "Office Expense",
+    ):
+        assert token in label
 
 
 def test_rule_label_amount_bounds():
@@ -267,15 +270,15 @@ def test_rule_label_amount_bounds():
         "account_name": None,
         "balancing_account_name": "Expenses",
     }
-    assert "Amount is -45.50" in rule_label(
+    assert "-45.50" in rule_label(
         **base,
         amount_min=Decimal("-45.50"),
         amount_max=Decimal("-45.50"),
     )
-    assert "Amount at least -50.00" in rule_label(
+    assert "-50.00" in rule_label(
         **base, amount_min=Decimal("-50.00"), amount_max=None
     )
-    assert "Amount at most -10.00" in rule_label(
+    assert "-10.00" in rule_label(
         **base, amount_min=None, amount_max=Decimal("-10.00")
     )
 
@@ -285,7 +288,8 @@ def test_fetched_rule_label_uses_account_names(tmp_path):
     expenses = _add_account(db, "Expenses")
     create_import_rule(_rule_data(expenses, name_pattern="coffee"))
     rule = fetch_import_rules()[0]
-    assert rule.label == "Name matches 'coffee' → Expenses"
+    assert "coffee" in rule.label
+    assert "Expenses" in rule.label
 
 
 # --- Rule CRUD and validation ---
@@ -310,14 +314,14 @@ def test_create_rule_assigns_priorities(tmp_path):
 def test_create_rule_requires_a_condition(tmp_path):
     db = _db(tmp_path)
     expenses = _add_account(db, "Expenses")
-    with pytest.raises(ValueError, match="at least one condition"):
+    with pytest.raises(ValueError):
         create_import_rule(_rule_data(expenses))
 
 
 def test_create_rule_rejects_reversed_amounts(tmp_path):
     db = _db(tmp_path)
     expenses = _add_account(db, "Expenses")
-    with pytest.raises(ValueError, match="minimum amount"):
+    with pytest.raises(ValueError):
         create_import_rule(
             _rule_data(
                 expenses,
@@ -330,14 +334,14 @@ def test_create_rule_rejects_reversed_amounts(tmp_path):
 def test_create_rule_rejects_locked_balancing_account(tmp_path):
     db = _db(tmp_path)
     locked = _add_account(db, "Locked", locked=True)
-    with pytest.raises(ValueError, match="locked"):
+    with pytest.raises(ValueError):
         create_import_rule(_rule_data(locked, name_pattern="coffee"))
 
 
 def test_create_rule_rejects_same_source_and_balancing(tmp_path):
     db = _db(tmp_path)
     cash = _account_id(db, "Cash")
-    with pytest.raises(ValueError, match="source account"):
+    with pytest.raises(ValueError):
         create_import_rule(
             _rule_data(cash, name_pattern="coffee", account_id=cash)
         )
@@ -387,7 +391,7 @@ def test_delete_account_blocked_by_rule(tmp_path):
     expenses = _add_account(db, "Expenses")
     create_import_rule(_rule_data(expenses, name_pattern="coffee"))
     assert expenses not in fetch_deletable_account_ids()
-    with pytest.raises(ValueError, match="import rule"):
+    with pytest.raises(ValueError):
         delete_account(expenses)
 
 

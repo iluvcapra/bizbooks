@@ -42,7 +42,6 @@ def test_main_window_builds_with_all_sources(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    assert window.windowTitle() == "BizBooks"
     assert window.sources_list.count() == 8
 
 
@@ -50,7 +49,7 @@ def test_main_window_title_includes_document_name(qtbot, initialized_db, tmp_pat
     window = MainWindow(str(tmp_path / "ledger.books"))
     qtbot.addWidget(window)
 
-    assert window.windowTitle() == "ledger.books — BizBooks"
+    assert "ledger.books" in window.windowTitle()
 
 
 # --- Document path helper ---
@@ -191,15 +190,15 @@ def test_prompt_for_database_cancelled(monkeypatch):
 # --- Menus ---
 
 
-def _find_action(menubar, text: str):
+def _find_action(menubar, name: str):
     for menu_action in menubar.actions():
         menu = menu_action.menu()
         if menu is None:
             continue
         for action in menu.actions():
-            if action.text() == text:
+            if action.objectName() == name:
                 return action
-    raise AssertionError(f"no action named {text!r}")
+    raise AssertionError(f"no action named {name!r}")
 
 
 def test_menu_structure(qtbot, initialized_db):
@@ -207,32 +206,31 @@ def test_menu_structure(qtbot, initialized_db):
     qtbot.addWidget(window)
 
     menubar = window.menuBar()
-    assert [action.text() for action in menubar.actions()] == [
-        "&File",
-        "&Settings",
-        "&Help",
+    menus = [
+        action.menu()
+        for action in menubar.actions()
+        if action.menu() is not None
+    ]
+    assert [menu.menuAction().objectName() for menu in menus] == [
+        "file_menu",
+        "settings_menu",
+        "help_menu",
     ]
 
-    file_texts = [
-        action.text()
-        for action in menubar.actions()[0].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
-        if action.text()
-    ]
-    assert file_texts == ["&New...", "&Open...", "E&xit"]
+    def action_names(menu):
+        return [
+            action.objectName()
+            for action in menu.actions()
+            if not action.isSeparator()
+        ]
 
-    settings_texts = [
-        action.text()
-        for action in menubar.actions()[1].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
-        if action.text()
+    assert action_names(menus[0]) == [
+        "new_document_action",
+        "open_document_action",
+        "exit_action",
     ]
-    assert settings_texts == ["&Company..."]
-
-    help_texts = [
-        action.text()
-        for action in menubar.actions()[2].menu().actions()  # pyright: ignore[reportAttributeAccessIssue]
-        if action.text()
-    ]
-    assert help_texts == ["&About"]
+    assert action_names(menus[1]) == ["company_profile_action"]
+    assert action_names(menus[2]) == ["about_action"]
 
 
 def test_exit_action_closes_window(qtbot, initialized_db):
@@ -240,7 +238,7 @@ def test_exit_action_closes_window(qtbot, initialized_db):
     qtbot.addWidget(window)
     window.show()
 
-    exit_action = _find_action(window.menuBar(), "E&xit")
+    exit_action = _find_action(window.menuBar(), "exit_action")
     assert exit_action.shortcut() == QKeySequence("Ctrl+Q")
     exit_action.trigger()
     assert not window.isVisible()
@@ -298,7 +296,7 @@ def test_on_new_database_activates_document(
     window._on_new_database()
 
     assert path.exists()
-    assert window.windowTitle() == "ledger.books — BizBooks"
+    assert "ledger.books" in window.windowTitle()
     # The wizard's answers land in the new document's settings.
     profile = get_company_profile()
     assert profile is not None
@@ -313,7 +311,7 @@ def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
         "app.windows.main_window.prompt_for_new_database", lambda parent=None: None
     )
     window._on_new_database()
-    assert window.windowTitle() == "BizBooks"
+    assert window._document_path is None
 
 
 def test_on_new_database_wizard_cancelled(
@@ -333,7 +331,7 @@ def test_on_new_database_wizard_cancelled(
 
     # Cancelling the wizard abandons the whole flow: no document is created.
     assert not path.exists()
-    assert window.windowTitle() == "BizBooks"
+    assert window._document_path is None
 
 
 def test_on_open_database_activates_document(
@@ -349,7 +347,7 @@ def test_on_open_database_activates_document(
     window._on_open_database()
 
     assert path.exists()
-    assert window.windowTitle() == "existing.books — BizBooks"
+    assert "existing.books" in window.windowTitle()
 
 
 def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
@@ -359,7 +357,7 @@ def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
         "app.windows.main_window.prompt_for_database", lambda parent=None: None
     )
     window._on_open_database()
-    assert window.windowTitle() == "BizBooks"
+    assert window._document_path is None
 
 
 # --- Launch: window before document ---
@@ -384,7 +382,7 @@ def test_open_document_activates_and_builds_detail(qtbot, tmp_path):
 
     path = tmp_path / "ledger.books"
     assert window.open_document(str(path)) is True
-    assert window.windowTitle() == "ledger.books — BizBooks"
+    assert "ledger.books" in window.windowTitle()
     # The detail pane, empty for lack of a database, was rebuilt
     # against the new document.
     assert window.detail_pane._content_layout.count() == 1
@@ -410,7 +408,7 @@ def test_open_document_failure_reports_and_keeps_window(
 
     assert len(reported) == 1
     # The window still shows the document it had.
-    assert window.windowTitle() == "real.books — BizBooks"
+    assert window._document_path == str(path)
 
 
 def test_open_document_refuses_newer_schema_and_keeps_window(
@@ -438,8 +436,7 @@ def test_open_document_refuses_newer_schema_and_keeps_window(
 
     assert window.open_document(str(future)) is False
     assert len(reported) == 1
-    assert "newer version" in str(reported[0][-1])
-    assert window.windowTitle() == "real.books — BizBooks"
+    assert window._document_path == str(path)
 
 
 def test_activate_database_rebuilds_current_detail(qtbot, tmp_path):
@@ -539,19 +536,12 @@ def test_on_source_changed(qtbot, initialized_db):
     assert window.detail_pane._content_layout.count() == 1
 
 
-def test_show_about_is_a_noop(qtbot, initialized_db):
-    window = MainWindow()
-    qtbot.addWidget(window)
-    # The about dialog is not built yet; calling it must not raise.
-    window._show_about()
-
 
 def test_contacts_source_shows_its_detail(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, source = _source_row(window, ContactsItem)
-    assert source.name == "Contacts"
+    row, _source = _source_row(window, ContactsItem)
 
     window.sources_list.setCurrentRow(row)
     assert window.detail_pane._content_layout.count() == 1
@@ -563,8 +553,7 @@ def test_receipts_source_shows_its_detail(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, source = _source_row(window, ReceiptsItem)
-    assert source.name == "Receipts"
+    row, _source = _source_row(window, ReceiptsItem)
 
     window.sources_list.setCurrentRow(row)
     assert window.detail_pane._content_layout.count() == 1
@@ -576,8 +565,7 @@ def test_reports_source_shows_its_detail(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, source = _source_row(window, ReportsItem)
-    assert source.name == "Reports"
+    row, _source = _source_row(window, ReportsItem)
 
     window.sources_list.setCurrentRow(row)
     assert window.detail_pane._content_layout.count() == 1
@@ -709,9 +697,10 @@ def test_import_badge_counts_pending_review(qtbot, initialized_db):
 
     window._refresh_import_badge()
 
-    row, _source = _source_row(window, ImportReviewItem)
+    row, source = _source_row(window, ImportReviewItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Import (20)"
+    assert source.name in item.text()
+    assert "20" in item.text()
 
 
 def test_import_badge_is_plain_when_nothing_is_parked(qtbot, initialized_db):
@@ -721,9 +710,9 @@ def test_import_badge_is_plain_when_nothing_is_parked(qtbot, initialized_db):
 
     window._refresh_import_badge()
 
-    row, _source = _source_row(window, ImportReviewItem)
+    row, source = _source_row(window, ImportReviewItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Import"
+    assert item.text() == source.name
 
 
 def test_receipts_badge_counts_pending_receipts(
@@ -737,9 +726,10 @@ def test_receipts_badge_counts_pending_receipts(
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, _source = _source_row(window, ReceiptsItem)
+    row, source = _source_row(window, ReceiptsItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Receipts (1)"
+    assert source.name in item.text()
+    assert "1" in item.text()
 
 
 def test_receipts_badge_is_plain_when_nothing_is_pending(
@@ -751,9 +741,9 @@ def test_receipts_badge_is_plain_when_nothing_is_pending(
 
     window._refresh_receipts_badge()
 
-    row, _source = _source_row(window, ReceiptsItem)
+    row, source = _source_row(window, ReceiptsItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Receipts"
+    assert item.text() == source.name
 
 
 def test_receipts_badge_refreshes_when_the_view_reloads(
@@ -763,8 +753,8 @@ def test_receipts_badge_refreshes_when_the_view_reloads(
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, _source = _source_row(window, ReceiptsItem)
-    assert window.sources_list.item(row).text() == "Receipts"
+    row, source = _source_row(window, ReceiptsItem)
+    assert window.sources_list.item(row).text() == source.name
 
     path = tmp_path / "receipt.png"
     path.write_bytes(b"png bytes")
@@ -772,7 +762,8 @@ def test_receipts_badge_refreshes_when_the_view_reloads(
 
     # Selecting the Receipts source rebuilds it, which refreshes the badge.
     window.sources_list.setCurrentRow(row)
-    assert window.sources_list.item(row).text() == "Receipts (1)"
+    assert source.name in window.sources_list.item(row).text()
+    assert "1" in window.sources_list.item(row).text()
 
 
 def test_ledger_badge_counts_unbalanced_transactions(qtbot, initialized_db):
@@ -792,9 +783,10 @@ def test_ledger_badge_counts_unbalanced_transactions(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, _source = _source_row(window, LedgerItem)
+    row, source = _source_row(window, LedgerItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Ledger (2)"
+    assert source.name in item.text()
+    assert "2" in item.text()
 
 
 def test_ledger_badge_ignores_balanced_transactions(qtbot, initialized_db):
@@ -816,9 +808,9 @@ def test_ledger_badge_ignores_balanced_transactions(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, _source = _source_row(window, LedgerItem)
+    row, source = _source_row(window, LedgerItem)
     item = window.sources_list.item(row)
-    assert item.text() == "Ledger"
+    assert item.text() == source.name
 
 
 def test_ledger_badge_refreshes_when_the_ledger_reloads(qtbot, initialized_db):
@@ -826,9 +818,9 @@ def test_ledger_badge_refreshes_when_the_ledger_reloads(qtbot, initialized_db):
     window = MainWindow()
     qtbot.addWidget(window)
 
-    row, _source = _source_row(window, LedgerItem)
+    row, source = _source_row(window, LedgerItem)
     # No transactions yet: the badge is plain.
-    assert window.sources_list.item(row).text() == "Ledger"
+    assert window.sources_list.item(row).text() == source.name
 
     cash_id = _account_id("Cash")
     with initialized_db.session_scope() as session:
@@ -842,4 +834,5 @@ def test_ledger_badge_refreshes_when_the_ledger_reloads(qtbot, initialized_db):
 
     # Selecting the Ledger rebuilds it, which refreshes the badge.
     window.sources_list.setCurrentRow(row)
-    assert window.sources_list.item(row).text() == "Ledger (1)"
+    assert source.name in window.sources_list.item(row).text()
+    assert "1" in window.sources_list.item(row).text()

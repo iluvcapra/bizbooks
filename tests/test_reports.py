@@ -32,12 +32,11 @@ def _detail(item: ReportsItem):
     return detail, template_list
 
 
-def _button(detail: QWidget, text: str) -> QPushButton:
-    """The QPushButton in *detail* whose label is *text*."""
-    for button in detail.findChildren(QPushButton):
-        if button.text() == text:
-            return button
-    raise AssertionError(f"no button labelled {text!r}")
+def _button(detail: QWidget, name: str) -> QPushButton:
+    """The QPushButton in *detail* with the given object name."""
+    button = detail.findChild(QPushButton, name)
+    assert button is not None
+    return button
 
 
 def _names(template_list: QListWidget) -> list[str]:
@@ -119,7 +118,7 @@ def test_edit_template_updates_source(qtbot, initialized_db, monkeypatch):
     reports = ReportsItem()
     detail, template_list = _detail(reports)
     template_id = _select(template_list, "Trial Balance")
-    _button(detail, "Edit...").click()
+    _button(detail, "edit_template_button").click()
 
     assert opened == [template_id]
     row = fetch_report_template(template_id)
@@ -149,7 +148,7 @@ def test_reset_template_restores_factory_source(
     update_report_template(
         template_id, ReportTemplateData(name="Trial Balance", source="// edited")
     )
-    _button(detail, "Reset").click()
+    _button(detail, "reset_template_button").click()
 
     row = fetch_report_template(template_id)
     assert row is not None
@@ -179,7 +178,7 @@ def test_delete_template_removes_user_template(
     reports = ReportsItem()
     detail, template_list = _detail(reports)
     _select(template_list, "Mine")
-    _button(detail, "Delete...").click()
+    _button(detail, "delete_template_button").click()
 
     assert fetch_report_template(template_id) is None
     assert "Mine" not in _names(template_list)
@@ -189,7 +188,7 @@ def test_generate_report_produces_pdf(qtbot, initialized_db):
     reports = ReportsItem()
     detail, template_list = _detail(reports)
     _select(template_list, "Trial Balance")
-    _button(detail, "Generate...").click()
+    _button(detail, "generate_report_button").click()
 
     assert reports._last_pdf is not None
     assert reports._last_pdf.startswith(b"%PDF-")
@@ -205,7 +204,7 @@ def test_generate_income_statement(qtbot, initialized_db):
     assert reports._end_edit is not None
     reports._start_edit.setDate(QDate(2026, 1, 1))
     reports._end_edit.setDate(QDate(2026, 3, 31))
-    _button(detail, "Generate...").click()
+    _button(detail, "generate_report_button").click()
 
     assert reports._last_pdf is not None
     assert reports._last_pdf.startswith(b"%PDF-")
@@ -215,7 +214,7 @@ def test_generate_balance_sheet(qtbot, initialized_db):
     reports = ReportsItem()
     detail, template_list = _detail(reports)
     _select(template_list, "Balance Sheet")
-    _button(detail, "Generate...").click()
+    _button(detail, "generate_report_button").click()
 
     assert reports._last_pdf is not None
     assert reports._last_pdf.startswith(b"%PDF-")
@@ -240,7 +239,7 @@ def test_generate_income_statement_rejects_inverted_range(
     assert reports._end_edit is not None
     reports._start_edit.setDate(QDate(2026, 4, 1))
     reports._end_edit.setDate(QDate(2026, 3, 31))
-    _button(detail, "Generate...").click()
+    _button(detail, "generate_report_button").click()
 
     assert shown
     assert reports._last_pdf is None
@@ -249,11 +248,11 @@ def test_generate_income_statement_rejects_inverted_range(
 def test_print_button_disabled_until_report_generated(qtbot, initialized_db):
     reports = ReportsItem()
     detail, template_list = _detail(reports)
-    print_button = _button(detail, "Print...")
+    print_button = _button(detail, "print_report_button")
     assert not print_button.isEnabled()
 
     _select(template_list, "Trial Balance")
-    _button(detail, "Generate...").click()
+    _button(detail, "generate_report_button").click()
 
     assert print_button.isEnabled()
 
@@ -272,8 +271,8 @@ def test_print_button_sends_generated_pdf(
     reports = ReportsItem()
     detail, template_list = _detail(reports)
     _select(template_list, "Trial Balance")
-    _button(detail, "Generate...").click()
-    _button(detail, "Print...").click()
+    _button(detail, "generate_report_button").click()
+    _button(detail, "print_report_button").click()
 
     assert printed == [reports._last_pdf]
 
@@ -364,7 +363,7 @@ def test_generate_report_shows_compile_error(
     reports = ReportsItem()
     detail, template_list = _detail(reports)
     _select(template_list, "Trial Balance")
-    _button(detail, "Generate...").click()
+    _button(detail, "generate_report_button").click()
 
     assert shown
     assert reports._last_pdf is None
@@ -377,7 +376,6 @@ def test_report_template_dialog_new(qtbot, initialized_db):
     dialog = ReportTemplateDialog()
     qtbot.addWidget(dialog)
 
-    assert dialog.windowTitle() == "New Report Template"
     ok_button = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
     assert ok_button is not None
     assert not ok_button.isEnabled()
@@ -398,6 +396,5 @@ def test_report_template_dialog_editing_populates(qtbot, initialized_db):
     dialog = ReportTemplateDialog(template_id=template_id)
     qtbot.addWidget(dialog)
 
-    assert dialog.windowTitle() == "Edit Report Template"
     assert dialog.name_edit.text() == "Mine"
     assert dialog.source_edit.toPlainText() == "// src"

@@ -12,13 +12,10 @@ from PySide6.QtCore import QCoreApplication, QDate, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
-    QLabel,
     QMenu,
     QMessageBox,
     QTableWidgetItem,
-    QVBoxLayout,
     QWidget,
 )
 from sqlalchemy import and_, or_, select
@@ -314,6 +311,7 @@ class AttachmentMixin:
         action = menu.addAction(
             QCoreApplication.translate("AttachmentMixin", "Add attachment...")
         )
+        action.setObjectName("add_attachment_action")
         action.triggered.connect(
             lambda checked=False, tid=transaction_id: self._attach_document(tid)
         )
@@ -379,23 +377,6 @@ class AttachmentMixin:
             content = attachment.content
         open_attachment_file(title, content)
 
-
-def show_wip_dialog(parent: QWidget, title: str) -> None:
-    """Show a placeholder dialog for features that aren't built yet."""
-    dialog = QDialog(parent)
-    dialog.setWindowTitle(title)
-    layout = QVBoxLayout(dialog)
-    layout.addWidget(
-        QLabel(
-            QCoreApplication.translate(
-                "util", "This feature is a work in progress."
-            )
-        )
-    )
-    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
-    buttons.accepted.connect(dialog.accept)
-    layout.addWidget(buttons)
-    dialog.exec()
 
 
 def confirm_delete_transaction(parent: QWidget) -> bool:

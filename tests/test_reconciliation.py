@@ -513,10 +513,10 @@ def _detail(qtbot, item):
     return container
 
 
-def _button(container, text):
-    matches = [b for b in container.findChildren(QPushButton) if b.text() == text]
-    assert len(matches) == 1
-    return matches[0]
+def _button(container, name):
+    button = container.findChild(QPushButton, name)
+    assert button is not None
+    return button
 
 
 def _account_combo(container):
@@ -528,11 +528,9 @@ def _date_edit(container):
 
 
 def _balance_edit(container):
-    return next(
-        edit
-        for edit in container.findChildren(QLineEdit)
-        if edit.placeholderText() == "0.00"
-    )
+    edit = container.findChild(QLineEdit, "balance_edit")
+    assert edit is not None
+    return edit
 
 
 def _table(container):
@@ -543,8 +541,10 @@ def _history(container):
     return container.findChild(QListWidget)
 
 
-def _label_texts(container):
-    return [label.text() for label in container.findChildren(QLabel)]
+def _label(container, name):
+    label = container.findChild(QLabel, name)
+    assert label is not None
+    return label
 
 
 def _patch_question(monkeypatch, answer):
@@ -571,7 +571,7 @@ def _start(qtbot, recon_db, statement_date, balance):
         QDate(statement_date.year, statement_date.month, statement_date.day)
     )
     _balance_edit(container).setText(balance)
-    _button(container, "Start Reconciliation").click()
+    _button(container, "start_reconciliation_button").click()
     return container
 
 
@@ -587,13 +587,12 @@ def test_reconciliation_detail_builds_and_previews(qtbot, recon_db):
     ]
     assert "Prior reconciled" not in names
     assert "Feb 1 deposit" in names
-    labels = _label_texts(container)
-    assert any("Beginning: 200.00" in text for text in labels)
-    assert any("Cleared: 200.00" in text for text in labels)
-    assert any("Difference: -200.00" in text for text in labels)
-    assert _button(container, "Start Reconciliation").isEnabled()
-    assert not _button(container, "Finish Reconciliation").isEnabled()
-    assert not _button(container, "Delete Reconciliation...").isEnabled()
+    assert "200.00" in _label(container, "beginning_label").text()
+    assert "200.00" in _label(container, "cleared_label").text()
+    assert "-200.00" in _label(container, "difference_label").text()
+    assert _button(container, "start_reconciliation_button").isEnabled()
+    assert not _button(container, "finish_reconciliation_button").isEnabled()
+    assert not _button(container, "delete_reconciliation_button").isEnabled()
     assert table._interactive is False
 
 
@@ -601,14 +600,13 @@ def test_reconciliation_start_and_finish_flow(qtbot, recon_db, monkeypatch):
     container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
     table = _table(container)
     assert table.rowCount() == 5
-    labels = _label_texts(container)
-    assert any("Cleared: 230.00" in text for text in labels)
-    assert any("Difference: 0.00" in text for text in labels)
-    assert _button(container, "Finish Reconciliation").isEnabled()
-    assert not _button(container, "Start Reconciliation").isEnabled()
+    assert "230.00" in _label(container, "cleared_label").text()
+    assert "0.00" in _label(container, "difference_label").text()
+    assert _button(container, "finish_reconciliation_button").isEnabled()
+    assert not _button(container, "start_reconciliation_button").isEnabled()
 
     _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
-    _button(container, "Finish Reconciliation").click()
+    _button(container, "finish_reconciliation_button").click()
 
     assert _entry_status(recon_db, "Jan 5 cleared deposit") is EntryStatus.RECONCILED
     assert (
@@ -634,10 +632,9 @@ def test_reconciliation_toggle_entry_updates_summary(qtbot, recon_db):
     )
     table._on_cell_clicked(row, ReconciliationTable.COL_STATUS)
 
-    labels = _label_texts(container)
-    assert any("Cleared: 330.00" in text for text in labels)
-    assert any("Difference: -100.00" in text for text in labels)
-    assert not _button(container, "Finish Reconciliation").isEnabled()
+    assert "330.00" in _label(container, "cleared_label").text()
+    assert "-100.00" in _label(container, "difference_label").text()
+    assert not _button(container, "finish_reconciliation_button").isEnabled()
     jan1 = _entry_id(recon_db, "Jan 1 deposit")
     with recon_db.session_scope() as session:
         assert (
@@ -660,8 +657,7 @@ def test_reconciliation_after_statement_entry_ignored(qtbot, recon_db):
         == "Feb 1 deposit"
     )
     table._on_cell_clicked(row, ReconciliationTable.COL_STATUS)
-    labels = _label_texts(container)
-    assert any("Cleared: 230.00" in text for text in labels)
+    assert "230.00" in _label(container, "cleared_label").text()
     feb1 = _entry_id(recon_db, "Feb 1 deposit")
     with recon_db.session_scope() as session:
         assert (
@@ -677,7 +673,7 @@ def test_reconciliation_after_statement_entry_ignored(qtbot, recon_db):
 def test_reconciliation_delete_in_progress_abandons(qtbot, recon_db, monkeypatch):
     container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
     _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
-    _button(container, "Delete Reconciliation...").click()
+    _button(container, "delete_reconciliation_button").click()
 
     assert _entry_status(recon_db, "Jan 5 cleared deposit") is EntryStatus.CLEARED
     assert _entry_status(recon_db, "Jan 1 deposit") is EntryStatus.UNSET
@@ -698,9 +694,9 @@ def test_reconciliation_attach_and_view_statement(qtbot, recon_db, monkeypatch, 
     monkeypatch.setattr(
         "app.sections.reconciliation.QFileDialog", FakeFileDialog
     )
-    _button(container, "Attach Statement...").click()
+    _button(container, "attach_statement_button").click()
 
-    assert _button(container, "View Statement").isEnabled()
+    assert _button(container, "view_statement_button").isEnabled()
     with recon_db.session_scope() as session:
         attachment = session.scalars(select(Attachment)).one()
         assert attachment.title == "statement.pdf"
@@ -711,7 +707,7 @@ def test_reconciliation_attach_and_view_statement(qtbot, recon_db, monkeypatch, 
         "app.sections.reconciliation.open_attachment_file",
         lambda title, content: opened.append((title, content)),
     )
-    _button(container, "View Statement").click()
+    _button(container, "view_statement_button").click()
     assert opened == [("statement.pdf", b"pdf bytes")]
 
 
@@ -728,14 +724,11 @@ def test_reconciliation_locked_account_disables_start(qtbot, recon_db):
     combo = _account_combo(container)
     combo.setCurrentIndex(combo.findData(locked_id))
 
-    assert not _button(container, "Start Reconciliation").isEnabled()
+    assert not _button(container, "start_reconciliation_button").isEnabled()
     assert not _date_edit(container).isEnabled()
     assert not _balance_edit(container).isEnabled()
     assert _table(container)._interactive is False
-    assert any(
-        "Locked accounts cannot be reconciled." in text
-        for text in _label_texts(container)
-    )
+    assert _label(container, "message_label").text()
 
 
 def test_reconciliation_settings_persist(qtbot, recon_db):

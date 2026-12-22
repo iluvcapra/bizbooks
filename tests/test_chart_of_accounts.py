@@ -170,11 +170,10 @@ def test_account_dialog_new_is_top_level_by_default(qtbot, initialized_db):
     dialog = AccountDialog()
     qtbot.addWidget(dialog)
 
-    assert dialog.windowTitle() == "New Account"
     assert dialog.name_edit.text() == ""
     assert dialog.debit_radio.isChecked()
     assert dialog.parent_combo.currentData() is None
-    assert dialog.parent_combo.itemText(0) == "(Top level)"
+    assert dialog.parent_combo.itemData(0) is None
 
 
 def test_account_dialog_ok_disabled_until_usable_name(qtbot, initialized_db):
@@ -206,7 +205,6 @@ def test_account_dialog_populates_for_editing(qtbot, initialized_db):
     dialog = AccountDialog(account_id=cash_id)
     qtbot.addWidget(dialog)
 
-    assert dialog.windowTitle() == "Edit Account"
     assert dialog.name_edit.text() == "Cash"
     assert dialog.debit_radio.isChecked()
     assert dialog.parent_combo.currentData() == _account_id("Current Assets")
@@ -357,12 +355,11 @@ def _names(tree: QTreeWidget) -> list[str]:
     return names
 
 
-def _button(detail: QWidget, text: str) -> QPushButton:
-    """The QPushButton in *detail* whose label is *text*."""
-    for button in detail.findChildren(QPushButton):
-        if button.text() == text:
-            return button
-    raise AssertionError(f"no button labelled {text!r}")
+def _button(detail: QWidget, name: str) -> QPushButton:
+    """The QPushButton in *detail* with the given object name."""
+    button = detail.findChild(QPushButton, name)
+    assert button is not None
+    return button
 
 
 def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
@@ -394,7 +391,7 @@ def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
     detail, tree = _detail(chart)
     assert "Petty Cash" not in _names(tree)
 
-    _button(detail, "New Account...").click()
+    _button(detail, "new_account_button").click()
 
     assert "Petty Cash" in _names(tree)
     assert any(row.name == "Petty Cash" for row in fetch_account_rows())
@@ -425,7 +422,7 @@ def test_new_account_button_cancel_creates_nothing(
 
     chart = ChartOfAccountsItem()
     detail, tree = _detail(chart)
-    _button(detail, "New Account...").click()
+    _button(detail, "new_account_button").click()
 
     assert "Petty Cash" not in _names(tree)
     assert len(fetch_account_rows()) == _count_tree(SAMPLE_ACCOUNTS)
@@ -467,7 +464,7 @@ def test_new_account_prefills_selected_tree_account(
     )
     tree.setCurrentItem(current_assets_item)
 
-    _button(detail, "New Account...").click()
+    _button(detail, "new_account_button").click()
 
     # Current Assets is a debit-side account, so the dialog inherits both.
     assert opened == [(current_assets_id, AccountSide.DEBIT)]
@@ -501,7 +498,7 @@ def test_new_account_without_selection_has_no_default_parent(
 
     chart = ChartOfAccountsItem()
     detail, _ = _detail(chart)
-    _button(detail, "New Account...").click()
+    _button(detail, "new_account_button").click()
 
     assert opened == [(None, None)]
 
@@ -569,12 +566,12 @@ def _item(tree: QTreeWidget, name: str) -> QTreeWidgetItem:
     raise AssertionError(f"no account named {name!r}")
 
 
-def _action(menu: QMenu, text: str):
-    """The menu action whose label is *text*."""
+def _action(menu: QMenu, name: str):
+    """The menu action with the given object name."""
     for action in menu.actions():
-        if action.text() == text:
+        if action.objectName() == name:
             return action
-    raise AssertionError(f"no action labelled {text!r}")
+    raise AssertionError(f"no action named {name!r}")
 
 
 def test_context_menu_delete_disabled_for_used_account(
@@ -586,10 +583,10 @@ def test_context_menu_delete_disabled_for_used_account(
 
     menu = chart._build_context_menu(tree, _item(tree, "Current Assets"))  # pyright: ignore[reportArgumentType]
 
-    assert not _action(menu, "Delete...").isEnabled()
+    assert not _action(menu, "delete_account_action").isEnabled()
     # The other actions stay available.
-    assert _action(menu, "Properties...").isEnabled()
-    assert _action(menu, "View statement").isEnabled()
+    assert _action(menu, "properties_action").isEnabled()
+    assert _action(menu, "view_statement_action").isEnabled()
 
 
 def test_context_menu_delete_enabled_for_unused_account(
@@ -607,7 +604,7 @@ def test_context_menu_delete_enabled_for_unused_account(
 
     menu = chart._build_context_menu(tree, _item(tree, "Petty Cash"))  # pyright: ignore[reportArgumentType]
 
-    assert _action(menu, "Delete...").isEnabled()
+    assert _action(menu, "delete_account_action").isEnabled()
 
 
 def test_context_menu_new_sub_account_uses_clicked_account(
@@ -645,7 +642,7 @@ def test_context_menu_new_sub_account_uses_clicked_account(
     current_assets_id = _account_id("Current Assets")
 
     menu = chart._build_context_menu(tree, _item(tree, "Current Assets"))  # pyright: ignore[reportArgumentType]
-    _action(menu, "New sub-account...").trigger()
+    _action(menu, "new_sub_account_action").trigger()
 
     assert opened == [(current_assets_id, AccountSide.DEBIT)]
     created = _item(tree, "Petty Cash")

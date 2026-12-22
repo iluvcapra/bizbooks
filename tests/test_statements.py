@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from PySide6.QtCore import QDate, QPoint, QRect, Qt
+from PySide6.QtCore import QCoreApplication, QDate, QPoint, QRect, Qt
 from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -249,18 +249,23 @@ def test_statements_date_change_while_active_reloads(qtbot, seeded_db):
     assert table.rowCount() == 0
 
 
+def _action(menu: QMenu, name: str):
+    for action in menu.actions():
+        if action.objectName() == name:
+            return action
+    raise AssertionError(f"no action named {name!r}")
+
+
 def test_statements_range_menu(qtbot, seeded_db):
     container, cash_id = _cash_detail(qtbot, seeded_db)
     table = container.findChild(TransactionTable)
-    range_button = next(
-        button
-        for button in container.findChildren(QPushButton)
-        if button.text() == "Range"
-    )
-    actions = {action.text(): action for action in range_button.menu().actions()}
+    range_button = container.findChild(QPushButton, "range_button")
+    assert range_button is not None
+    menu = range_button.menu()
+    assert menu is not None
 
     # "This Year" brackets the whole current year.
-    actions["This Year"].trigger()
+    _action(menu, "this_year_action").trigger()
     today = QDate.currentDate()
     expected = fetch_entries(
         cash_id, date(today.year(), 1, 1), date(today.year(), 12, 31)
@@ -268,7 +273,7 @@ def test_statements_range_menu(qtbot, seeded_db):
     assert table.rowCount() == len(expected) * 2
 
     # "All Entries" clears the filters and shows everything again.
-    actions["All Entries"].trigger()
+    _action(menu, "all_entries_action").trigger()
     assert table.rowCount() == 10
 
 
@@ -286,12 +291,16 @@ def test_statements_counterparty(counterparty_db):
 
     # Three-leg split: the counterparty is "(Split)".
     split = by_date[date(2026, 2, 1)]
-    assert split.counterparty_display == "(Split)"
+    assert split.counterparty_display == QCoreApplication.translate(
+        "entries", "(Split)"
+    )
     assert split.counterparty_tooltip is None
 
     # Single-leg entry: the counterparty is "(None)".
     single_leg = by_date[date(2026, 3, 1)]
-    assert single_leg.counterparty_display == "(None)"
+    assert single_leg.counterparty_display == QCoreApplication.translate(
+        "entries", "(None)"
+    )
     assert single_leg.counterparty_tooltip is None
 
 
@@ -318,9 +327,7 @@ def test_statements_balance_with_books_entry(qtbot, counterparty_db):
     # The March entry is the single-leg, unbalanced transaction.
     entry = fetch_entries(counterparty_db.cash_id)[-1]
     menu = table._context_menu_for(entry)
-    balance_menu = next(
-        action for action in menu.actions() if action.text() == "Balance With"
-    )
+    balance_menu = _action(menu, "balance_with_action")
 
     # Balancing with Expenses books a -100 leg that inherits the base
     # entry's name.
@@ -374,13 +381,9 @@ def test_statements_balance_with_new_account_creates_and_books(
     )
 
     menu = table._context_menu_for(entry)
-    balance_menu = next(
-        action for action in menu.actions() if action.text() == "Balance With"
-    )
-    new_action = next(
-        action
-        for action in cast(QMenu, balance_menu.menu()).actions()
-        if action.text() == "New Account..."
+    balance_menu = _action(menu, "balance_with_action")
+    new_action = _action(
+        cast(QMenu, balance_menu.menu()), "new_account_action"
     )
     new_action.trigger()
 
@@ -592,10 +595,10 @@ def test_entry_table_context_menu_offers_attachment(qtbot, seeded_db):
     # disabled — see the next test); the attachment action rides
     # alongside it.
     assert {
-        action.text()
+        action.objectName()
         for action in menu.actions()
         if not action.isSeparator()
-    } == {"Balance With", "Add attachment..."}
+    } == {"balance_with_action", "add_attachment_action"}
 
 
 def test_entry_table_balance_with_disabled_when_uncounterable(
@@ -607,11 +610,7 @@ def test_entry_table_balance_with_disabled_when_uncounterable(
 
     def balance_action_of(entry):
         menu = table._context_menu_for(entry)
-        return next(
-            action
-            for action in menu.actions()
-            if action.text() == "Balance With"
-        )
+        return _action(menu, "balance_with_action")
 
     # The March entry is the single-leg, unbalanced transaction:
     # the submenu is offered.

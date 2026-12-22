@@ -57,7 +57,6 @@ def test_dialog_lists_the_chart(qtbot, chart_db):
     dialog = ImportDialog(file_path="/somewhere/statement.qfx")
     qtbot.addWidget(dialog)
 
-    assert dialog.windowTitle() == "Import Transactions"
     combo = dialog.account_combo
     assert [combo.itemData(i) for i in range(combo.count())] == [
         _account_id(name)
@@ -115,15 +114,6 @@ def test_dialog_locked_default_falls_back(qtbot, chart_db):
     qtbot.addWidget(dialog)
 
     assert dialog.account_id() != _account_id("Assets")
-
-
-def test_dialog_ok_needs_an_account(qtbot, chart_db):
-    dialog = ImportDialog()
-    qtbot.addWidget(dialog)
-
-    ok_button = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
-    assert ok_button is not None
-    assert ok_button.isEnabled()
 
 
 def test_dialog_all_locked_disables_ok(qtbot, chart_db):

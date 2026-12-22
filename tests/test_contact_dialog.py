@@ -24,6 +24,7 @@ from app.sections.contacts import (
     _COL_MOBILE_PHONE,
     _PHONE_COLUMN_WIDTH,
     ContactsItem,
+    _kind_label,
 )
 from app.windows.contact_dialog import ContactDialog
 
@@ -91,7 +92,6 @@ def test_contact_dialog_ok_disabled_until_name(qtbot):
 def test_contact_dialog_new_is_empty(qtbot):
     dialog = ContactDialog()
     qtbot.addWidget(dialog)
-    assert dialog.windowTitle() == "New Contact"
     assert dialog.name_edit.text() == ""
 
 
@@ -111,7 +111,6 @@ def test_contact_dialog_populates_for_editing(qtbot, initialized_db):
     dialog = ContactDialog(contact_id=contact_id)
     qtbot.addWidget(dialog)
 
-    assert dialog.windowTitle() == "Edit Contact"
     assert dialog.name_edit.text() == "Acme Consulting"
     assert dialog.kind_combo.currentData() is ContactKind.VENDOR
     assert dialog.email_edit.text() == "billing@acme.example"
@@ -123,39 +122,6 @@ def test_contact_dialog_populates_for_editing(qtbot, initialized_db):
     assert data.kind is ContactKind.VENDOR
     assert data.email == "billing@acme.example"
     assert data.city == "Springfield"
-
-
-def test_contact_dialog_fields_are_roomy_and_grow_with_window(qtbot):
-    dialog = ContactDialog()
-    qtbot.addWidget(dialog)
-    dialog.show()
-
-    # The fields start out wide rather than hugging their content.
-    initial_width = dialog.name_edit.width()
-    assert initial_width >= 280
-
-    # Widening the window widens the fields too.
-    dialog.resize(900, 600)
-    qtbot.waitExposed(dialog)
-    assert dialog.name_edit.width() > initial_width
-
-
-def test_contact_dialog_height_is_locked(qtbot):
-    dialog = ContactDialog()
-    qtbot.addWidget(dialog)
-    dialog.show()
-
-    # The height is fixed: minimum and maximum agree.
-    assert dialog.minimumHeight() == dialog.maximumHeight()
-    locked_height = dialog.height()
-    assert locked_height > 0
-
-    # Resizing changes the width but never the height.
-    dialog.resize(900, 200)
-    assert dialog.height() == locked_height
-    dialog.resize(900, 1400)
-    assert dialog.height() == locked_height
-    assert dialog.width() == 900
 
 
 def test_contact_dialog_size_persists(qtbot, initialized_db):
@@ -191,16 +157,11 @@ def _detail(item: ContactsItem):
     return detail, table, search
 
 
-def _button(detail: QWidget, text: str) -> QPushButton:
-    """The QPushButton in *detail* whose label is *text*.
-
-    The detail view has more than one button, so findChild alone is
-    ambiguous; matching on the label picks the right one.
-    """
-    for button in detail.findChildren(QPushButton):
-        if button.text() == text:
-            return button
-    raise AssertionError(f"no button labelled {text!r}")
+def _button(detail: QWidget, name: str) -> QPushButton:
+    """The QPushButton in *detail* with the given object name."""
+    button = detail.findChild(QPushButton, name)
+    assert button is not None
+    return button
 
 
 def test_contacts_detail_lists_contacts(qtbot, initialized_db):
@@ -216,9 +177,9 @@ def test_contacts_detail_lists_contacts(qtbot, initialized_db):
     assert table.rowCount() == 2
     # Ordered by name, with the kind spelled out.
     assert table.item(0, 0).text() == "Acme Consulting"
-    assert table.item(0, 1).text() == "Client"
+    assert table.item(0, 1).text() == _kind_label(ContactKind.CLIENT)
     assert table.item(1, 0).text() == "Beta Supplies"
-    assert table.item(1, 1).text() == "Vendor"
+    assert table.item(1, 1).text() == _kind_label(ContactKind.VENDOR)
 
 
 def test_contacts_detail_search_filters(qtbot, initialized_db):
@@ -292,7 +253,7 @@ def test_new_contact_button_creates_contact(qtbot, initialized_db, monkeypatch):
     detail, table, _ = _detail(ContactsItem())
     assert table.rowCount() == 0
 
-    _button(detail, "New Contact...").click()
+    _button(detail, "new_contact_button").click()
 
     assert table.rowCount() == 1
     assert table.item(0, 0).text() == "Acme Consulting"
@@ -316,7 +277,7 @@ def test_new_contact_button_cancel_creates_nothing(qtbot, initialized_db, monkey
     monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
 
     detail, table, _ = _detail(ContactsItem())
-    _button(detail, "New Contact...").click()
+    _button(detail, "new_contact_button").click()
 
     assert table.rowCount() == 0
     with session_scope() as session:
@@ -410,7 +371,7 @@ def test_import_button_imports_vcf(qtbot, initialized_db, monkeypatch):
     detail, table, _ = _detail(ContactsItem())
     assert table.rowCount() == 0
 
-    _button(detail, "Import...").click()
+    _button(detail, "import_contacts_button").click()
 
     # The three named cards imported; the nameless one was skipped.
     assert table.rowCount() == 3

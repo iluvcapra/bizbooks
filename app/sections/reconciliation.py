@@ -110,6 +110,7 @@ class ReconciliationItem(SourceItem):
             )
         )
         balance_edit = QLineEdit()
+        balance_edit.setObjectName("balance_edit")
         balance_edit.setPlaceholderText("0.00")
         form_row.addWidget(balance_edit)
         form_row.addStretch()
@@ -117,8 +118,14 @@ class ReconciliationItem(SourceItem):
 
         summary_row = QHBoxLayout()
         beginning_label = QLabel()
+        beginning_label.setObjectName("beginning_label")
         cleared_label = QLabel()
+        cleared_label.setObjectName("cleared_label")
         difference_label = QLabel()
+        difference_label.setObjectName("difference_label")
+        self._beginning_label = beginning_label
+        self._cleared_label = cleared_label
+        self._difference_label = difference_label
         summary_row.addWidget(beginning_label)
         summary_row.addSpacing(16)
         summary_row.addWidget(cleared_label)
@@ -128,6 +135,7 @@ class ReconciliationItem(SourceItem):
         layout.addLayout(summary_row)
 
         message_label = QLabel()
+        message_label.setObjectName("message_label")
         layout.addWidget(message_label)
 
         table = ReconciliationTable()
@@ -139,29 +147,35 @@ class ReconciliationItem(SourceItem):
                 "ReconciliationItem", "Start Reconciliation"
             )
         )
+        start_button.setObjectName("start_reconciliation_button")
         save_button = QPushButton(
             QCoreApplication.translate("ReconciliationItem", "Save Progress")
         )
+        save_button.setObjectName("save_reconciliation_button")
         finish_button = QPushButton(
             QCoreApplication.translate(
                 "ReconciliationItem", "Finish Reconciliation"
             )
         )
+        finish_button.setObjectName("finish_reconciliation_button")
         delete_button = QPushButton(
             QCoreApplication.translate(
                 "ReconciliationItem", "Delete Reconciliation..."
             )
         )
+        delete_button.setObjectName("delete_reconciliation_button")
         attach_button = QPushButton(
             QCoreApplication.translate(
                 "ReconciliationItem", "Attach Statement..."
             )
         )
+        attach_button.setObjectName("attach_statement_button")
         view_statement_button = QPushButton(
             QCoreApplication.translate(
                 "ReconciliationItem", "View Statement"
             )
         )
+        view_statement_button.setObjectName("view_statement_button")
         button_row.addWidget(start_button)
         button_row.addWidget(save_button)
         button_row.addWidget(finish_button)

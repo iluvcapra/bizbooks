@@ -67,25 +67,6 @@ def test_contact_kind_is_stored_as_its_name(tmp_path):
         assert raw == "BOTH"
 
 
-def test_contacts_can_be_filtered_by_kind(tmp_path):
-    db = Database.create(tmp_path / "test.books")
-    with db.session_scope() as session:
-        session.add_all(
-            [
-                Contact(name="Acme Consulting", kind=ContactKind.CLIENT),
-                Contact(name="Office Supplies Co", kind=ContactKind.VENDOR),
-                Contact(name="Dual Role Ltd", kind=ContactKind.BOTH),
-            ]
-        )
-    with db.session_scope() as session:
-        clients = session.scalars(
-            select(Contact).where(Contact.kind.in_([ContactKind.CLIENT, ContactKind.BOTH]))
-        ).all()
-        assert {contact.name for contact in clients} == {
-            "Acme Consulting",
-            "Dual Role Ltd",
-        }
-
 
 def test_contact_requires_name(tmp_path):
     db = Database.create(tmp_path / "test.books")

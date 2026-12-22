@@ -221,6 +221,7 @@ class TransactionTable(
         selected = self.selected_entries()
         targets = selected if any(e is entry for e in selected) else [entry]
         balance_menu = menu.addMenu(self.tr("Balance With"))
+        balance_menu.menuAction().setObjectName("balance_with_action")
         # Booking would fail on a transaction that does not hold exactly
         # one non-zero entry, so the submenu stays disabled until every
         # selected transaction passes can_counter.
@@ -243,6 +244,7 @@ class TransactionTable(
         # balanced against straight away, for the whole selection.
         balance_menu.addSeparator()
         new_action = balance_menu.addAction(self.tr("New Account..."))
+        new_action.setObjectName("new_account_action")
         new_action.triggered.connect(
             lambda checked=False, ents=targets: self._balance_with_new_accounts(ents)
         )

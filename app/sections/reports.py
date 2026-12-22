@@ -126,8 +126,11 @@ class ReportsItem(SourceItem):
         layout.addWidget(template_list, 1)
 
         edit_button = QPushButton("Edit...")
+        edit_button.setObjectName("edit_template_button")
         reset_button = QPushButton("Reset")
+        reset_button.setObjectName("reset_template_button")
         delete_button = QPushButton("Delete...")
+        delete_button.setObjectName("delete_template_button")
         self._edit_button = edit_button
         self._reset_button = reset_button
         self._delete_button = delete_button
@@ -171,6 +174,7 @@ class ReportsItem(SourceItem):
         exclude_check = QCheckBox("Exclude unbalanced transactions")
         self._exclude_unbalanced_check = exclude_check
         generate_button = QPushButton("Generate...")
+        generate_button.setObjectName("generate_report_button")
         self._generate_button = generate_button
         generate_row = QHBoxLayout()
         generate_row.addWidget(QLabel("Report:"))
@@ -191,6 +195,7 @@ class ReportsItem(SourceItem):
         layout.addWidget(preview, 2)
 
         print_button = QPushButton("Print...")
+        print_button.setObjectName("print_report_button")
         print_button.setEnabled(False)
         self._print_button = print_button
         print_row = QHBoxLayout()

@@ -316,6 +316,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         # transaction passes can_counter, since booking would fail on
         # a balanced, split, or empty one.
         balance_menu = menu.addMenu(self.tr("Balance With"))
+        balance_menu.menuAction().setObjectName("balance_with_action")
         balance_menu.menuAction().setEnabled(can_counter(txn.transaction_id))
         for account in fetch_accounts():
             action = balance_menu.addAction(account.label)
@@ -332,11 +333,13 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
         # balanced against straight away.
         balance_menu.addSeparator()
         new_action = balance_menu.addAction(self.tr("New Account..."))
+        new_action.setObjectName("new_account_action")
         new_action.triggered.connect(
             lambda: self._balance_with_new_account(txn.transaction_id)
         )
         menu.addSeparator()
         delete_action = menu.addAction(self.tr("Delete transaction..."))
+        delete_action.setObjectName("delete_transaction_action")
         delete_action.setEnabled(_is_deletable(txn))
         delete_action.triggered.connect(
             lambda checked=False, tid=txn.transaction_id: (

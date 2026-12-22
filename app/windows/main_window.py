@@ -123,25 +123,31 @@ class MainWindow(UiStateMixin, QMainWindow):
         menubar = self.menuBar()
 
         file_menu = menubar.addMenu(self.tr("&File"))
+        file_menu.menuAction().setObjectName("file_menu")
 
         new_action = QAction(self.tr("&New..."), self)
+        new_action.setObjectName("new_document_action")
         new_action.triggered.connect(self._on_new_database)
         file_menu.addAction(new_action)
 
         open_action = QAction(self.tr("&Open..."), self)
+        open_action.setObjectName("open_document_action")
         open_action.triggered.connect(self._on_open_database)
         file_menu.addAction(open_action)
 
         file_menu.addSeparator()
 
         exit_action = QAction(self.tr("E&xit"), self)
+        exit_action.setObjectName("exit_action")
         exit_action.setShortcut("Ctrl+Q")
         exit_action.triggered.connect(self.close)
         file_menu.addAction(exit_action)
 
         settings_menu = menubar.addMenu(self.tr("&Settings"))
+        settings_menu.menuAction().setObjectName("settings_menu")
 
         company_action = QAction(self.tr("&Company..."), self)
+        company_action.setObjectName("company_profile_action")
         company_action.triggered.connect(self._on_edit_company_profile)
         settings_menu.addAction(company_action)
         # The profile lives in the document's settings, so the action is
@@ -149,8 +155,10 @@ class MainWindow(UiStateMixin, QMainWindow):
         self._company_action = company_action
 
         help_menu = menubar.addMenu(self.tr("&Help"))
+        help_menu.menuAction().setObjectName("help_menu")
 
         about_action = QAction(self.tr("&About"), self)
+        about_action.setObjectName("about_action")
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
 

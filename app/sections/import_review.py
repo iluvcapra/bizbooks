@@ -373,17 +373,21 @@ class ImportReviewItem(SourceItem):
         undo_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Undo last import...")
         )
+        undo_button.setObjectName("undo_import_button")
         self._undo_button = undo_button
         self._update_undo_enabled()
         rules_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Rules...")
         )
+        rules_button.setObjectName("import_rules_button")
         apply_rules_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Apply Rules...")
         )
+        apply_rules_button.setObjectName("apply_rules_button")
         import_button = QPushButton(
             QCoreApplication.translate("ImportReviewItem", "Import...")
         )
+        import_button.setObjectName("import_button")
         rules_button.clicked.connect(self._open_rules)
         apply_rules_button.clicked.connect(self._apply_rules)
         button_row = QHBoxLayout()
@@ -707,6 +711,7 @@ class ImportReviewItem(SourceItem):
             approve_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "Approve")
             )
+            approve_action.setObjectName("approve_action")
             approve_action.triggered.connect(
                 lambda: self._approve(imported.id)
             )
@@ -717,6 +722,7 @@ class ImportReviewItem(SourceItem):
                         "ImportReviewItem", "Apply rules..."
                     )
                 )
+                apply_rules_action.setObjectName("apply_rules_action")
                 apply_rules_action.triggered.connect(
                     lambda: self._apply_rules_to(imported.id)
                 )
@@ -733,6 +739,7 @@ class ImportReviewItem(SourceItem):
                 )
             )
             match_action = menu.addAction(match_title)
+            match_action.setObjectName("match_action")
             # Booking and balancing both land a new transaction on the
             # line's account, which a locked account refuses outright.
             accounts = fetch_accounts()
@@ -743,10 +750,12 @@ class ImportReviewItem(SourceItem):
             book_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "New Split...")
             )
+            book_action.setObjectName("book_action")
             book_action.setEnabled(not account_locked)
             balance_menu = menu.addMenu(
                 QCoreApplication.translate("ImportReviewItem", "Balance With")
             )
+            balance_menu.menuAction().setObjectName("balance_with_action")
             # Balancing books the line first, so a locked account or a
             # zero line leaves nothing for the counterpart to cancel.
             balance_menu.menuAction().setEnabled(
@@ -771,6 +780,7 @@ class ImportReviewItem(SourceItem):
                     "ImportReviewItem", "New Account..."
                 )
             )
+            new_account_action.setObjectName("new_account_action")
             new_account_action.triggered.connect(
                 lambda checked=False, iid=imported.id: (
                     self._balance_with_new_account(iid)
@@ -779,6 +789,7 @@ class ImportReviewItem(SourceItem):
             exclude_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "Exclude")
             )
+            exclude_action.setObjectName("exclude_action")
             match_action.triggered.connect(
                 lambda: self._match(imported.id)
             )
@@ -791,6 +802,7 @@ class ImportReviewItem(SourceItem):
                         "ImportReviewItem", "Create rule from this line..."
                     )
                 )
+                create_rule_action.setObjectName("create_rule_action")
                 create_rule_action.triggered.connect(
                     lambda: self._create_rule_from_line(imported)
                 )
@@ -798,12 +810,14 @@ class ImportReviewItem(SourceItem):
             view_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "View transaction")
             )
+            view_action.setObjectName("view_transaction_action")
             view_action.triggered.connect(
                 lambda: self._view_transaction(imported)
             )
             unmatch_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "Unmatch")
             )
+            unmatch_action.setObjectName("unmatch_action")
             unmatch_action.triggered.connect(
                 lambda: self._unmatch(imported.id)
             )
@@ -811,6 +825,7 @@ class ImportReviewItem(SourceItem):
             restore_action = menu.addAction(
                 QCoreApplication.translate("ImportReviewItem", "Restore")
             )
+            restore_action.setObjectName("restore_action")
             restore_action.triggered.connect(
                 lambda: self._restore(imported.id)
             )

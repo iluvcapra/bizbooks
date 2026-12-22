@@ -189,7 +189,7 @@ def test_dialog_claimed_entry_is_disabled(qtbot, match_db):
     assert item is not None
     # The claimed entry is shown, but not pickable, and says why.
     assert not item.flags() & Qt.ItemFlag.ItemIsEnabled
-    assert item.toolTip() == MatchDialog._CLAIMED_TOOLTIP
+    assert item.toolTip() == dialog._claimed_tooltip
     # The pickable rows stay enabled.
     for entry_id in (match_db.cash_first_id, match_db.cash_second_id):
         other = dialog._table.item(_row_of(dialog._table, entry_id), 0)
@@ -313,7 +313,7 @@ def test_dialog_receipt_mode_disables_entries_with_receipts(qtbot, match_db):
         summary="2025-01-02  3,850.00",
         candidates=fetch_receipt_match_candidates(match_db.cash_id),
         title="Match Receipt to Entry",
-        claimed_tooltip="Already has a receipt",
+        claimed_tooltip="claimed-tooltip",
     )
     qtbot.addWidget(dialog)
 
@@ -321,7 +321,7 @@ def test_dialog_receipt_mode_disables_entries_with_receipts(qtbot, match_db):
     claimed_item = dialog._table.item(claimed_row, 0)
     assert claimed_item is not None
     assert not claimed_item.flags() & Qt.ItemFlag.ItemIsEnabled
-    assert claimed_item.toolTip() == "Already has a receipt"
+    assert claimed_item.toolTip() == "claimed-tooltip"
 
     # An entry claimed by an imported line is still pickable for a receipt.
     imported_row = _row_of(dialog._table, match_db.booked_id)
