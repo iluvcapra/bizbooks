@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QMessageBox, QPushButton
 from sqlalchemy import select
 
 from app.core.database import initialize
-from app.core.fetch import AccountMenuItem
+from app.core.fetch import AccountMenuItem, fetch_entries
 from app.core.modify.accounts import (
     AccountData,
     create_account,
@@ -32,6 +32,7 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
+from app.views.transaction_table import TransactionTable
 from app.windows.transaction_window import _NEW_ACCOUNT, SplitDialog
 
 
@@ -556,6 +557,7 @@ def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
                 memo="Morning fuel",
                 reference="RCP-0001",
                 amount=Decimal("100.00"),
+                status=EntryStatus.UNSET,
             )
         ]
     ]
@@ -1349,6 +1351,142 @@ def test_delete_button_warns_on_failure(qtbot, split_db, monkeypatch):
 # --- Reconciled entries ---
 
 
+def test_status_cell_click_toggles_cleared_and_updates_locks(qtbot, split_db):
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    table = dialog._table
+
+    # UNSET -> CLEARED: the date and account lock immediately.
+    dialog._on_cell_clicked(0, 4)
+    assert dialog._entries[0].status is EntryStatus.CLEARED
+    assert table.item(0, 4).text() == CLEARED_SYMBOL
+    assert not dialog._date_edit.isEnabled()
+    combo = table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+    assert not combo.isEnabled()
+    assert dialog._lock_warning.isHidden()
+
+    # CLEARED -> UNSET: the locks release again.
+    dialog._on_cell_clicked(0, 4)
+    assert dialog._entries[0].status is EntryStatus.UNSET
+    assert table.item(0, 4).text() == " "
+    assert dialog._date_edit.isEnabled()
+    combo = table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+    assert combo.isEnabled()
+    assert dialog._lock_warning.isHidden()
+
+
+def test_status_cell_click_leaves_reconciled_locked(qtbot, split_db):
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [_Leg("Cash", Decimal("100.00"), status=EntryStatus.RECONCILED)],
+    )
+    table = dialog._table
+
+    dialog._on_cell_clicked(0, 4)
+
+    assert dialog._entries[0].status is EntryStatus.RECONCILED
+    assert table.item(0, 4).text() == "R"
+
+
+def test_status_cell_click_toggles_added_leg(qtbot, split_db):
+    dialog = _dialog(qtbot, split_db, [])
+    _button(dialog, "add_split_button").click()
+    table = dialog._table
+
+    dialog._on_cell_clicked(0, 4)
+
+    assert dialog._added_legs[0].status is EntryStatus.CLEARED
+    assert table.item(0, 4).text() == CLEARED_SYMBOL
+    assert not dialog._date_edit.isEnabled()
+    combo = table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+    assert not combo.isEnabled()
+
+
+def test_added_leg_status_is_carried_to_post(qtbot, split_db, monkeypatch):
+    _patch_accounts(monkeypatch, [(7, "Sales Revenue")])
+    dialog = _dialog(qtbot, split_db, [])
+    _button(dialog, "add_split_button").click()
+    dialog._table.item(0, 5).setText("100.00")
+    _select_account(dialog, 0, 7)
+    dialog._on_cell_clicked(0, 4)
+    calls = _record_posts(monkeypatch)
+
+    _button(dialog, "save_transaction_button").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert calls[0][1][0].status is EntryStatus.CLEARED
+
+
+def test_status_change_is_saved_on_post(qtbot, split_db):
+    dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
+    entry_id = dialog._entries[0].entry_id
+    dialog._on_cell_clicked(0, 4)
+
+    _button(dialog, "save_transaction_button").click()
+
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    with split_db.session_scope() as session:
+        entry = session.get(Entry, entry_id)
+        assert entry is not None
+        assert entry.status == EntryStatus.CLEARED
+
+
+def test_cleared_entry_locks_date_and_account(qtbot, split_db):
+    dialog = _dialog(
+        qtbot,
+        split_db,
+        [_Leg("Cash", Decimal("100.00"), status=EntryStatus.CLEARED)],
+    )
+    table = dialog._table
+
+    assert dialog._has_confirmed is True
+    assert not dialog._date_edit.isEnabled()
+    # Amount stays editable for a cleared entry; text stays editable too.
+    for column in (1, 2, 3, 5, 6):
+        assert table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
+    # The account picker is disabled.
+    combo = table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+    assert not combo.isEnabled()
+    assert dialog._lock_warning.isHidden()
+
+
+def test_cleared_flag_toggle_updates_split_dialog_locks(qtbot, split_db):
+    """Toggling the cleared flag in the table changes the dialog's locks."""
+    txn_id = _transaction(split_db, [_Leg("Cash", Decimal("100.00"))])
+    with split_db.session_scope() as session:
+        cash_id = session.scalars(
+            select(Account.id).where(Account.name == "Cash")
+        ).one()
+
+    table = TransactionTable()
+    qtbot.addWidget(table)
+    table.load_entries(fetch_entries(cash_id))
+    table._on_cell_clicked(0, TransactionTable.COL_STATUS)
+    assert fetch_entries(cash_id)[0].status is EntryStatus.CLEARED
+
+    dialog = SplitDialog(txn_id)
+    qtbot.addWidget(dialog)
+    assert not dialog._date_edit.isEnabled()
+    combo = dialog._table.cellWidget(0, 0)
+    assert isinstance(combo, QComboBox)
+    assert not combo.isEnabled()
+    assert dialog._table.item(0, 5).flags() & Qt.ItemFlag.ItemIsEditable
+
+    # Toggling back to unset releases the locks on the next open.
+    table._on_cell_clicked(0, TransactionTable.COL_STATUS)
+    assert fetch_entries(cash_id)[0].status is EntryStatus.UNSET
+    dialog2 = SplitDialog(txn_id)
+    qtbot.addWidget(dialog2)
+    assert dialog2._date_edit.isEnabled()
+    combo2 = dialog2._table.cellWidget(0, 0)
+    assert isinstance(combo2, QComboBox)
+    assert combo2.isEnabled()
+
+
 def test_reconciled_entry_locks_date_amount_and_account(qtbot, split_db):
     dialog = _dialog(
         qtbot,
@@ -1368,6 +1506,7 @@ def test_reconciled_entry_locks_date_amount_and_account(qtbot, split_db):
     combo = table.cellWidget(0, 0)
     assert isinstance(combo, QComboBox)
     assert not combo.isEnabled()
+    assert not dialog._lock_warning.isHidden()
 
 
 def test_reconciled_entry_amount_edit_is_ignored(qtbot, split_db):

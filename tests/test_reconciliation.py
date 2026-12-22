@@ -442,6 +442,70 @@ def test_account_with_reconciliation_cannot_be_deleted(recon_db):
 # --- Reconciled entry immutability ---
 
 
+def test_cleared_entry_guards(recon_db):
+    cash_id = _account_id(recon_db, "Cash")
+    other_id = _account_id(recon_db, "Other")
+    row = _entry_row(recon_db, cash_id, "Jan 5 cleared deposit")
+    assert row.status is EntryStatus.CLEARED
+
+    # Account is immutable for a cleared entry.
+    with pytest.raises(ValueError):
+        update_transaction_entries(
+            [
+                EntryUpdate(
+                    entry_id=row.entry_id,
+                    account_id=other_id,
+                    name=row.name,
+                    memo=row.memo,
+                    reference=row.reference,
+                    amount=row.amount,
+                )
+            ]
+        )
+    # Date is immutable for a cleared entry.
+    with pytest.raises(ValueError):
+        update_transaction_date(row.transaction_id, date(2026, 2, 2))
+    # Amount remains editable for a cleared entry.
+    update_transaction_entries(
+        [
+            EntryUpdate(
+                entry_id=row.entry_id,
+                account_id=cash_id,
+                name=row.name,
+                memo=row.memo,
+                reference=row.reference,
+                amount=row.amount + Decimal("1.00"),
+            )
+        ]
+    )
+    with recon_db.session_scope() as session:
+        entry = session.get(Entry, row.entry_id)
+        assert entry is not None
+        assert entry.amount == row.amount + Decimal("1.00")
+    # A cleared entry can still be toggled back to unset.
+    set_entry_status(row.entry_id, EntryStatus.UNSET)
+    assert _entry_status(recon_db, "Jan 5 cleared deposit") is EntryStatus.UNSET
+
+
+def test_update_transaction_entries_changes_cleared_status(recon_db):
+    cash_id = _account_id(recon_db, "Cash")
+    row = _entry_row(recon_db, cash_id, "Jan 5 cleared deposit")
+    update_transaction_entries(
+        [
+            EntryUpdate(
+                entry_id=row.entry_id,
+                account_id=cash_id,
+                name=row.name,
+                memo=row.memo,
+                reference=row.reference,
+                amount=row.amount,
+                status=EntryStatus.UNSET,
+            )
+        ]
+    )
+    assert _entry_status(recon_db, "Jan 5 cleared deposit") is EntryStatus.UNSET
+
+
 def test_reconciled_entry_guards(recon_db):
     cash_id = _account_id(recon_db, "Cash")
     other_id = _account_id(recon_db, "Other")
@@ -484,9 +548,23 @@ def test_reconciled_entry_guards(recon_db):
     # Date is immutable.
     with pytest.raises(ValueError):
         update_transaction_date(row.transaction_id, date(2026, 2, 2))
-    # Status cannot be toggled.
+    # Status cannot be toggled, through either setter.
     with pytest.raises(ValueError):
         set_entry_status(row.entry_id, EntryStatus.UNSET)
+    with pytest.raises(ValueError):
+        update_transaction_entries(
+            [
+                EntryUpdate(
+                    entry_id=row.entry_id,
+                    account_id=cash_id,
+                    name=row.name,
+                    memo=row.memo,
+                    reference=row.reference,
+                    amount=row.amount,
+                    status=EntryStatus.UNSET,
+                )
+            ]
+        )
     # Text fields remain mutable.
     update_transaction_entries(
         [

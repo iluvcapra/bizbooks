@@ -59,6 +59,7 @@ from app.util import (
     money_pair,
     parse_money,
     status_item,
+    toggle_status,
 )
 from app.views.table_state import TableStateMixin
 from app.windows.ui_state import UiStateMixin
@@ -81,6 +82,7 @@ class _SplitLeg:
     memo: str = ""
     amount: Debit = Decimal(0)
     account_id: int | None = None
+    status: EntryStatus = EntryStatus.UNSET
 
 
 # Table columns. The date is not one of them: it belongs to the
@@ -176,12 +178,6 @@ class SplitDialog(UiStateMixin, QDialog):
         # The rows as fetched, kept to diff against on posting: only
         # rows that changed become updates.
         self._fetched: list[TransactionEntryRow] = list(self._entries)
-        # A reconciled entry locks the transaction's date and its own
-        # amount and account; its other fields stay editable with a
-        # warning.
-        self._has_reconciled = any(
-            entry.status == EntryStatus.RECONCILED for entry in self._entries
-        )
         self._added_legs: list[_SplitLeg] = []
         # Fetched entries the user removed, by id; posting deletes them.
         self._removed_entry_ids: list[int] = []
@@ -217,24 +213,15 @@ class SplitDialog(UiStateMixin, QDialog):
                 self._transaction_date.day,
             )
         )
-        self._date_edit.setEnabled(not self._has_reconciled)
-        if self._has_reconciled:
-            self._date_edit.setToolTip(
-                self.tr("A reconciled entry locks the transaction's date")
-            )
         date_row.addWidget(self._date_edit)
         date_row.addStretch()
         layout.addLayout(date_row)
-        if self._has_reconciled:
-            reconciled_warning = QLabel(
-                self.tr(
-                    "This transaction contains a reconciled entry. Its date "
-                    "and amount are locked; other changes will be saved with "
-                    "a warning."
-                )
-            )
-            reconciled_warning.setWordWrap(True)
-            layout.addWidget(reconciled_warning)
+        # The lock warning is updated by _repaint from the entries'
+        # current statuses, so it follows a cleared flag change.
+        self._lock_warning = QLabel()
+        self._lock_warning.setWordWrap(True)
+        self._lock_warning.setVisible(False)
+        layout.addWidget(self._lock_warning)
 
         table = _SplitTable(len(self._entries), _COLUMN_COUNT, self)
         table.setHorizontalHeaderLabels(
@@ -339,7 +326,9 @@ class SplitDialog(UiStateMixin, QDialog):
                 )
             )
 
+        self._sync_remove_button = sync_remove_button
         table.itemSelectionChanged.connect(sync_remove_button)
+        table.cellClicked.connect(self._on_cell_clicked)
         table.cellChanged.connect(self._on_cell_changed)
 
         self._repaint()
@@ -352,6 +341,24 @@ class SplitDialog(UiStateMixin, QDialog):
         # exit path: accept(), reject(), and window close alike.
         self.finished.connect(self._save_ui_state)
         self._restore_ui_state()
+
+    @property
+    def _has_reconciled(self) -> bool:
+        """True when any entry or added leg is reconciled."""
+        return any(
+            entry.status == EntryStatus.RECONCILED for entry in self._entries
+        ) or any(
+            leg.status == EntryStatus.RECONCILED for leg in self._added_legs
+        )
+
+    @property
+    def _has_confirmed(self) -> bool:
+        """True when any entry or added leg is cleared or reconciled."""
+        return any(
+            entry.status in CONFIRMED_STATUSES for entry in self._entries
+        ) or any(
+            leg.status in CONFIRMED_STATUSES for leg in self._added_legs
+        )
 
     def _persist_enabled(self) -> bool:
         """The dialog persists while any database is open.
@@ -367,24 +374,58 @@ class SplitDialog(UiStateMixin, QDialog):
     def _repaint(self) -> None:
         table = self._table
         amounts = self._ledger_amounts()
+        has_reconciled = self._has_reconciled
+        has_cleared = any(
+            entry.status == EntryStatus.CLEARED for entry in self._entries
+        ) or any(
+            leg.status == EntryStatus.CLEARED for leg in self._added_legs
+        )
+        has_confirmed = has_reconciled or has_cleared
+        self._date_edit.setEnabled(not has_confirmed)
+        if has_reconciled:
+            self._date_edit.setToolTip(
+                self.tr("A reconciled entry locks the transaction's date")
+            )
+            self._lock_warning.setText(
+                self.tr(
+                    "This transaction contains a reconciled entry. Its date, "
+                    "amount, and account are locked; other changes will be "
+                    "saved with a warning."
+                )
+            )
+            self._lock_warning.setVisible(True)
+        else:
+            if has_cleared:
+                self._date_edit.setToolTip(
+                    self.tr("A cleared entry locks the transaction's date")
+                )
+            else:
+                self._date_edit.setToolTip("")
+            self._lock_warning.setVisible(False)
         self._repainting = True
         try:
             table.setRowCount(len(self._entries) + len(self._added_legs))
             for i, entry in enumerate(self._entries):
                 reconciled = entry.status == EntryStatus.RECONCILED
+                confirmed = entry.status in CONFIRMED_STATUSES
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(entry.reference or ""))
                 self._set_account_combo(i, entry.account_id)
-                if reconciled:
-                    combo = table.cellWidget(i, _ACCOUNT_COLUMN)
-                    if isinstance(combo, QComboBox):
+                combo = table.cellWidget(i, _ACCOUNT_COLUMN)
+                if isinstance(combo, QComboBox):
+                    if confirmed:
                         combo.setEnabled(False)
                         combo.setToolTip(
-                            self.tr("A reconciled entry's account is locked")
+                            self.tr(
+                                "A cleared or reconciled entry's account is locked"
+                            )
                         )
+                    else:
+                        combo.setEnabled(True)
+                        combo.setToolTip("")
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(entry.name or ""))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(entry.memo or ""))
-                # The entry's status flag, shown read-only: toggling it
-                # is the ledger table's job, not the dialog's. A matched
+                # The entry's status flag: clicking toggles UNSET and
+                # CLEARED; a reconciled entry stays locked. A matched
                 # entry shows the mark beside its status.
                 table.setItem(
                     i,
@@ -401,15 +442,36 @@ class SplitDialog(UiStateMixin, QDialog):
                 table.setItem(i, _CREDIT_COLUMN, credit_item)
             for j, leg in enumerate(self._added_legs):
                 i = len(self._entries) + j
+                reconciled = leg.status == EntryStatus.RECONCILED
+                confirmed = leg.status in CONFIRMED_STATUSES
                 table.setItem(i, _REF_COLUMN, QTableWidgetItem(leg.reference))
                 self._set_account_combo(i, leg.account_id)
+                combo = table.cellWidget(i, _ACCOUNT_COLUMN)
+                if isinstance(combo, QComboBox):
+                    if confirmed:
+                        combo.setEnabled(False)
+                        combo.setToolTip(
+                            self.tr(
+                                "A cleared or reconciled entry's account is locked"
+                            )
+                        )
+                    else:
+                        combo.setEnabled(True)
+                        combo.setToolTip("")
                 table.setItem(i, _NAME_COLUMN, QTableWidgetItem(leg.name))
                 table.setItem(i, _MEMO_COLUMN, QTableWidgetItem(leg.memo))
                 # A new leg starts unset, like the entries it joins.
-                table.setItem(i, _STATUS_COLUMN, _lock(status_item(EntryStatus.UNSET)))
+                table.setItem(
+                    i, _STATUS_COLUMN, _lock(status_item(leg.status))
+                )
                 debit_text, credit_text = money_pair(amounts[i])
-                table.setItem(i, _DEBIT_COLUMN, money_cell(debit_text))
-                table.setItem(i, _CREDIT_COLUMN, money_cell(credit_text))
+                debit_item = money_cell(debit_text)
+                credit_item = money_cell(credit_text)
+                if reconciled:
+                    debit_item = _lock(debit_item)
+                    credit_item = _lock(credit_item)
+                table.setItem(i, _DEBIT_COLUMN, debit_item)
+                table.setItem(i, _CREDIT_COLUMN, credit_item)
         finally:
             self._repainting = False
 
@@ -468,12 +530,19 @@ class SplitDialog(UiStateMixin, QDialog):
         row = self._row_for_combo(combo)
         if row is None:
             return
-        if (
-            row < len(self._entries)
-            and self._entries[row].status == EntryStatus.RECONCILED
-        ):
-            self._repaint()
-            return
+        if row < len(self._entries):
+            if self._entries[row].status in CONFIRMED_STATUSES:
+                self._repaint()
+                return
+        else:
+            leg_index = row - len(self._entries)
+            if (
+                0 <= leg_index < len(self._added_legs)
+                and self._added_legs[leg_index].status
+                in CONFIRMED_STATUSES
+            ):
+                self._repaint()
+                return
         account_id = combo.currentData()
         if account_id is _NEW_ACCOUNT:
             self._create_account_for_row(row)
@@ -629,12 +698,15 @@ class SplitDialog(UiStateMixin, QDialog):
         # the bare name.
         name = display_name.strip()
         if row < len(self._entries):
-            if self._entries[row].status == EntryStatus.RECONCILED:
+            if self._entries[row].status in CONFIRMED_STATUSES:
                 self._repaint()
                 return
             self._move_entry_to_account(row, account_id, name)
         else:
             leg = self._added_legs[row - len(self._entries)]
+            if leg.status in CONFIRMED_STATUSES:
+                self._repaint()
+                return
             leg.account_id = account_id
             leg.account_name = name
         self._repaint()
@@ -682,6 +754,7 @@ class SplitDialog(UiStateMixin, QDialog):
                     name=leg.name or None,
                     memo=leg.memo or None,
                     reference=leg.reference or None,
+                    status=leg.status,
                 )
             )
         return legs
@@ -754,6 +827,7 @@ class SplitDialog(UiStateMixin, QDialog):
                 memo=entry.memo,
                 reference=entry.reference,
                 amount=entry.amount,
+                status=entry.status,
             )
             for entry, original in zip(self._entries, self._fetched)
             if entry != original
@@ -780,6 +854,36 @@ class SplitDialog(UiStateMixin, QDialog):
             )
             return
         self.accept()
+
+    def _on_cell_clicked(self, row: int, column: int) -> None:
+        """Toggle an entry's cleared flag when its status cell is clicked.
+
+        Fetched entries stage the change in _entries for posting; added
+        legs carry their own status. A reconciled entry is locked and
+        toggle_status returns None. The repaint refreshes the date and
+        account locks from the new statuses.
+        """
+        if column != _STATUS_COLUMN:
+            return
+        if row < len(self._entries):
+            entry = self._entries[row]
+            new_status = toggle_status(entry.status)
+            if new_status is None:
+                return
+            self._entries[row] = entry._replace(status=new_status)
+            self._repaint()
+            self._sync_delete_button()
+            self._sync_remove_button()
+            return
+        leg_index = row - len(self._entries)
+        if leg_index < 0 or leg_index >= len(self._added_legs):
+            return
+        leg = self._added_legs[leg_index]
+        new_status = toggle_status(leg.status)
+        if new_status is None:
+            return
+        leg.status = new_status
+        self._repaint()
 
     def _on_cell_changed(self, row: int, column: int) -> None:
         if self._repainting:
