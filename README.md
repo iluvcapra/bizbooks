@@ -7,10 +7,11 @@ accounts you can build on.
 I created **BizBooks** mostly as an experiment with LLM-assisted coding and
 scratching a longstanding itch I've had to complete my own bookkeeping package
 that worked the way I wanted to without the features or clutter in other
-systems. BizBooks has mostly been composed with DeepSeek V4.1 Flash 1214, with
-some initial work by Qwen 35B A3B. It is not vibecoded, I've prompted features
-but have also done a bunch of fine-grained shaping of the implementation and
-source structure.
+systems. BizBooks has mostly been composed with [DeepSeek V4.1 Flash
+1214](https://openrouter.ai/deepseek/deepseek-v4.1-flash-1214), with some
+initial work by [Qwen 35B A3B](https://openrouter.ai/qwen/qwen4-35b-a3b). It is
+not "vibecoded," I've prompted features but have also done a bunch of
+fine-grained shaping of the implementation and source structure.
 
 ## Principles of Operation
 
