@@ -1,8 +1,41 @@
 # BizBooks
 
-Small-business accounting app built with Qt (PySide6). A "book" is a
-SQLite document stored as a `.books` file; new documents start with a
-sample chart of accounts you can build on.
+Small-business accounting app built with Qt (PySide6). A "book" is a SQLite
+document stored as a `.books` file; new documents start with a sample chart of
+accounts you can build on.
+
+I created **BizBooks** mostly as an experiment with LLM-assisted coding and
+scratching a longstanding itch I've had to complete my own bookkeeping package
+that worked the way I wanted to without the features or clutter in other
+systems. BizBooks has mostly been composed with DeepSeek V4.1 Flash 1214, with
+some initial work by Qwen 35B A3B. It is not vibecoded, I've prompted features
+but have also done a bunch of fine-grained shaping of the implementation and
+source structure.
+
+## Principles of Operation
+
+**BizBooks** maintains a table of *entries* which each represent a natural
+balance change to an given *account*, *accounts* have the property of being
+"Debit" or "Credit" accounts, the former being accounts where positive balance
+changes represent value moving into an account, and the latter being value
+moving out, consistent with accounting terminology.
+
+Entries are bound together into *transactions*, which are "balanced" if the
+debit and credit balance for all of the bound entries are equal. Entries and
+transactions can be created manually or as a consequence of adding receipts or
+other documents to the database, and importing QIF or QFX files can either
+create entries or be matched to existing entries.
+
+**BizBooks** is designed with the goal of never perforce deleting a user-entered
+value: If a QFX is imported but its linked ledger transactions are deleted, they
+remain in the system to be re-linked to new transactions, and receipts or bills
+are linked and remain in the system even when their book transactions are
+deleted.
+
+**BizBooks* uses Qt for UI presentation and implementation, and the `typst`
+typsetting system for printed reports, using templates that are a part of the
+`.books` file. Attached receipts, images and PDF data are also stored in the
+sqlite `.books` database.
 
 ## Screenshots
 
