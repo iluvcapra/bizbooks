@@ -33,7 +33,7 @@ remain in the system to be re-linked to new transactions, and receipts or bills
 are linked and remain in the system even when their book transactions are
 deleted.
 
-**BizBooks* uses Qt for UI presentation and implementation, and the `typst`
+**BizBooks** uses Qt for UI presentation and implementation, and the `typst`
 typsetting system for printed reports, using templates that are a part of the
 `.books` file. Attached receipts, images and PDF data are also stored in the
 sqlite `.books` database.
