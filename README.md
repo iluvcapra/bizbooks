@@ -4,6 +4,20 @@ Small-business accounting app built with Qt (PySide6). A "book" is a
 SQLite document stored as a `.books` file; new documents start with a
 sample chart of accounts you can build on.
 
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Chart of Accounts](docs/screenshots/01-chart-of-accounts.png) | ![Ledger](docs/screenshots/02-ledger.png) |
+| **Chart of Accounts** — the account hierarchy with balances | **Ledger** — every transaction and entry, with status flags and an unbalanced badge |
+| ![Reconciliation](docs/screenshots/04-reconciliation.png) | ![Match dialog](docs/screenshots/13-match-dialog.png) |
+| **Reconciliation** — match the ledger to a statement and track the cleared balance | **Match dialog** — pick the existing entry an imported bank line belongs to |
+| ![Import rules](docs/screenshots/14-import-rules-dialog.png) | |
+| **Import rules** — automatically categorize and balance imported lines | |
+
+More screenshots, including reports, receipts, contacts, and dialogs, are in
+[`docs/screenshots/`](docs/screenshots/README.md).
+
 ## Requirements
 
 - Python 3.12 or newer
@@ -114,6 +128,20 @@ uv run python scripts/translations.py compile  # build app/translations/*.qm
 
 Run `compile` before launching with a translation or before `uv build`.
 See `translations/README.md` for details.
+
+### Screenshots
+
+The UI screenshots under `docs/screenshots/` are generated from a temporary
+demo document:
+
+```sh
+uv run python scripts/screenshots.py
+```
+
+The script runs headless on Qt's offscreen platform by default. Set
+`QT_QPA_PLATFORM=cocoa` (or another platform) to capture with the native
+window style. Use `--only NAME` to regenerate a subset, `--list` to list
+the available shots, and `--keep-workdir` to keep the demo `.books` file.
 
 ### Building distributions
 
