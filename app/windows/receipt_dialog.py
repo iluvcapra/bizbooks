@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -41,6 +42,10 @@ from app.i18n import format_placeholders
 from app.views.receipt_preview import ReceiptPreview
 from app.windows.match_dialog import MatchDialog
 from app.windows.ui_state import UiStateMixin
+
+# Minimum width of the form's fields, so they start out roomy rather
+# than hugging their (short) content.
+_FIELD_MIN_WIDTH = 300
 
 
 def _parse_amount(text: str) -> Decimal | None:
@@ -123,6 +128,10 @@ class ReceiptDialog(UiStateMixin, QDialog):
         form.addWidget(hint)
 
         fields = QFormLayout()
+        # Let the field column absorb extra width when the dialog grows.
+        fields.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
         form.addLayout(fields)
 
         self._date_edit = QDateEdit()
@@ -181,6 +190,13 @@ class ReceiptDialog(UiStateMixin, QDialog):
         ):
             field.setFont(field_font)
             field.setMinimumHeight(34)
+            # Make the fields roomy and let them grow with the dialog:
+            # each field has a minimum width and an expanding horizontal
+            # policy, so widening the window widens the fields too.
+            field.setMinimumWidth(_FIELD_MIN_WIDTH)
+            policy = field.sizePolicy()
+            policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
+            field.setSizePolicy(policy)
 
         form.addStretch()
 
