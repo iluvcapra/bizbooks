@@ -52,9 +52,10 @@ class MatchDialog(UiStateMixin, QDialog):
     *account_id*, *summary*, and optionally *candidates*). The summary
     heads the dialog; below it sits the account's entries, searchable by
     name, memo, or amount text. Entries already claimed by the caller's
-    kind of record appear but stay disabled — one entry stands for at
-    most one bank line, and carries at most one receipt — so a search
-    for their name finds them, with the reason they cannot be picked.
+    kind of record, and entries in the wrong direction for a receipt,
+    appear but stay disabled — one entry stands for at most one bank
+    line, and carries at most one receipt — so a search for their name
+    finds them, with the reason they cannot be picked.
     The OK button stays disabled until a pickable row is selected, and
     double-clicking a row picks it. selected_entry_id() returns the
     chosen entry. The window's geometry persists in the document's
@@ -76,12 +77,18 @@ class MatchDialog(UiStateMixin, QDialog):
         candidates: Sequence[MatchCandidate] | None = None,
         title: str | None = None,
         claimed_tooltip: str | None = None,
+        wrong_direction_tooltip: str | None = None,
     ) -> None:
         super().__init__(parent)
         self._claimed_tooltip = (
             claimed_tooltip
             if claimed_tooltip is not None
             else self.tr("Already matched to an imported line")
+        )
+        self._wrong_direction_tooltip = (
+            wrong_direction_tooltip
+            if wrong_direction_tooltip is not None
+            else self.tr("Wrong direction for this receipt")
         )
         if import_id is not None:
             record = fetch_imported_record(import_id)
@@ -154,9 +161,9 @@ class MatchDialog(UiStateMixin, QDialog):
         layout.addWidget(self.buttons)
 
         self._candidates = candidates_list
-        # Which of the currently visible rows are claimed, in table
-        # order; rebuilt by _populate.
-        self._claimed_rows: list[bool] = []
+        # Why each currently visible row cannot be picked, in table order;
+        # None for a pickable row. Rebuilt by _populate.
+        self._disabled_reasons: list[str | None] = []
         self._populate()
 
         self._search.textChanged.connect(lambda _text: self._populate())
@@ -191,7 +198,9 @@ class MatchDialog(UiStateMixin, QDialog):
             or text in (candidate.memo or "").casefold()
             or text in f"{candidate.amount:,.2f}".casefold()
         ]
-        self._claimed_rows = [candidate.claimed for candidate in visible]
+        self._disabled_reasons = [
+            self._disabled_reason(candidate) for candidate in visible
+        ]
         self._table.setRowCount(len(visible))
         for row, candidate in enumerate(visible):
             values = [
@@ -213,21 +222,30 @@ class MatchDialog(UiStateMixin, QDialog):
             self._table.item(row, _COL_DATE).setData(  # pyright: ignore[reportOptionalMemberAccess]
                 Qt.ItemDataRole.UserRole, candidate.entry_id
             )
-            if candidate.claimed:
-                # Already stands for another bank line: shown, with the
-                # reason, but not pickable — the same show-and-disable
-                # pattern the account pickers use for locked accounts.
+            reason = self._disabled_reasons[row]
+            if reason is not None:
+                # Shown, with the reason, but not pickable — the same
+                # show-and-disable pattern the account pickers use for
+                # locked accounts.
                 for column in range(_COLUMN_COUNT):
                     item = self._table.item(row, column)
                     if item is not None:
                         item.setFlags(Qt.ItemFlag.NoItemFlags)
-                        item.setToolTip(self._claimed_tooltip)
+                        item.setToolTip(reason)
         self._update_ok_enabled()
+
+    def _disabled_reason(self, candidate: MatchCandidate) -> str | None:
+        """Why *candidate* cannot be picked, or None if it can."""
+        if candidate.claimed:
+            return self._claimed_tooltip
+        if candidate.wrong_direction:
+            return self._wrong_direction_tooltip
+        return None
 
     def _on_double_clicked(self) -> None:
         """Double-clicking a pickable row picks it."""
         row = self._table.currentRow()
-        if row >= 0 and not self._claimed_rows[row]:
+        if row >= 0 and self._disabled_reasons[row] is None:
             self.accept()
 
     def _update_ok_enabled(self) -> None:
@@ -236,7 +254,7 @@ class MatchDialog(UiStateMixin, QDialog):
         ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         if ok_button is not None:
             ok_button.setEnabled(
-                row >= 0 and not self._claimed_rows[row]
+                row >= 0 and self._disabled_reasons[row] is None
             )
 
     def selected_entry_id(self) -> int:
@@ -244,8 +262,9 @@ class MatchDialog(UiStateMixin, QDialog):
         row = self._table.currentRow()
         if row < 0:
             raise ValueError(self.tr("No entry is selected"))
-        if self._claimed_rows[row]:
-            raise ValueError(self._claimed_tooltip)
+        reason = self._disabled_reasons[row]
+        if reason is not None:
+            raise ValueError(reason)
         item = self._table.item(row, _COL_DATE)
         if item is None:
             raise ValueError(self.tr("No entry is selected"))

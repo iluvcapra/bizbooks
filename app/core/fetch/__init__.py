@@ -9,6 +9,7 @@ from app.core.fetch.accounts import (
     fetch_account_by_bank_ids,
     fetch_account_lookup,
     fetch_account_rows,
+    fetch_account_subtree_ids,
     fetch_accounts,
     fetch_deletable_account_ids,
 )
@@ -100,6 +101,7 @@ __all__ = [
     "fetch_account_by_bank_ids",
     "fetch_account_lookup",
     "fetch_account_rows",
+    "fetch_account_subtree_ids",
     "fetch_accounts",
     "fetch_attachment_content",
     "fetch_contact",

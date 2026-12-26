@@ -42,6 +42,7 @@ def seed_accounts(session: Session, roots: Sequence[Account]) -> None:
             name=source.name,
             side=source.side,
             locked=bool(source.locked),
+            is_cash=bool(source.is_cash),
             account_class=source.account_class,
         )
         if parent is not None:

@@ -62,7 +62,9 @@ class MatchCandidate(NamedTuple):
     entry stands for at most one bank line, so it cannot be another
     line's counterpart. Claimed entries are listed anyway — the picker
     shows them disabled, with the reason — rather than hidden, so a
-    search for their name finds them.
+    search for their name finds them. ``wrong_direction`` marks an entry
+    whose sign disagrees with the receipt being matched; it is likewise
+    shown disabled with the reason.
     """
 
     entry_id: int
@@ -72,6 +74,7 @@ class MatchCandidate(NamedTuple):
     memo: str | None
     status: EntryStatus
     claimed: bool
+    wrong_direction: bool = False
 
 
 def _to_row(

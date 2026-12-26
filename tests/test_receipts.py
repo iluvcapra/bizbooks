@@ -530,6 +530,20 @@ def test_match_receipt_rejects_unknown_entry(tmp_path):
         match_receipt(receipt_id, 999, _details(cash_id))
 
 
+def test_match_receipt_rejects_entry_in_wrong_direction(tmp_path):
+    db = _make_db(tmp_path)
+    receipt_id = _import_one(db, tmp_path)
+    cash_id = _account_id(db, "Cash")
+    _, entry_id = _add_entry(db, cash_id, "12.50")
+
+    with pytest.raises(ValueError):
+        match_receipt(receipt_id, entry_id, _details(cash_id, "-12.50"))
+
+    receipt = fetch_receipt(receipt_id)
+    assert receipt is not None
+    assert receipt.status is ReceiptStatus.PENDING
+
+
 def test_unmatch_receipt_returns_it_to_pending(tmp_path):
     db = _make_db(tmp_path)
     receipt_id = _import_one(db, tmp_path, "supplies.png")

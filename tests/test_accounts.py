@@ -14,6 +14,7 @@ from app.core.fetch import (
     fetch_account_by_bank_ids,
     fetch_account_lookup,
     fetch_account_rows,
+    fetch_account_subtree_ids,
     fetch_accounts,
     fetch_deletable_account_ids,
 )
@@ -467,3 +468,66 @@ def test_set_account_bank_ids_unknown_account_is_rejected(tmp_path):
     initialize(tmp_path / "test.books")
     with pytest.raises(ValueError):
         set_account_bank_ids(999, "021000021", "******7890")
+
+
+def test_is_cash_round_trips(tmp_path):
+    initialize(tmp_path / "test.books")
+    account_id = create_account(
+        AccountData(
+            name="Checking",
+            side=AccountSide.DEBIT,
+            is_cash=True,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
+    fetched = fetch_account(account_id)
+    assert fetched is not None
+    assert fetched.is_cash is True
+    assert {a.id: a.is_cash for a in fetch_accounts()}[account_id] is True
+    assert fetch_account_lookup()[account_id].is_cash is True
+    assert {r.id: r.is_cash for r in fetch_account_rows()}[account_id] is True
+
+    update_account(
+        account_id,
+        AccountData(
+            name="Checking",
+            side=AccountSide.DEBIT,
+            is_cash=False,
+            account_class=AccountClass.CURRENT_ASSET,
+        ),
+    )
+    assert (
+        fetch_account(account_id).is_cash is False  # type: ignore[union-attr]
+    )
+
+
+def test_fetch_account_subtree_ids(tmp_path):
+    initialize(
+        tmp_path / "test.books",
+        seed_roots=[
+            Account(
+                name="Liabilities",
+                side=AccountSide.CREDIT,
+                children=[
+                    Account(
+                        name="Accounts Payable",
+                        side=AccountSide.CREDIT,
+                        children=[
+                            Account(
+                                name="Vendor Payable",
+                                side=AccountSide.CREDIT,
+                            )
+                        ],
+                    ),
+                    Account(name="Wages Payable", side=AccountSide.CREDIT),
+                ],
+            )
+        ],
+    )
+    rows = {row.name: row.id for row in fetch_account_rows()}
+    assert fetch_account_subtree_ids(rows["Accounts Payable"]) == {
+        rows["Accounts Payable"],
+        rows["Vendor Payable"],
+    }
+    assert fetch_account_subtree_ids(rows["Liabilities"]) == set(rows.values())
+    assert fetch_account_subtree_ids(999) == set()

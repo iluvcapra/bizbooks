@@ -15,7 +15,7 @@ from app.core.types import AccountClass, AccountSide
 # no entries yet, so their balances compute to zero.
 SAMPLE_ACCOUNTS: list[Account] = [
     Account(name="Current Assets", side=AccountSide.DEBIT, account_class=AccountClass.CURRENT_ASSET, children=[
-        Account(name="Cash", side=AccountSide.DEBIT),
+        Account(name="Cash", side=AccountSide.DEBIT, is_cash=True),
         Account(name="Accounts Receivable", side=AccountSide.DEBIT),
         Account(name="Inventory", side=AccountSide.DEBIT),
     ]),

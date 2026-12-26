@@ -6,6 +6,8 @@ from datetime import date
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton
 
+from app.core.company_accounts import DesignatedAccounts
+from app.core.fetch import AccountMenuItem
 from app.reports.profile import CompanyProfile
 from app.windows.company_dialog import CompanyDialog, prompt_for_company_profile
 
@@ -93,3 +95,35 @@ def test_prompt_for_company_profile_accepted(qtbot, monkeypatch):
     assert profile is not None
     assert profile.name == "Acme Co"
     assert profile.fiscal_year_end == date(2025, 12, 31)
+
+
+def test_company_dialog_designated_accounts(qtbot):
+    accounts = [
+        AccountMenuItem(1, "Assets", False),
+        AccountMenuItem(2, "  Checking", False),
+        AccountMenuItem(3, "Liabilities", False),
+        AccountMenuItem(4, "  Accounts Payable", False),
+    ]
+    dialog = CompanyDialog(
+        accounts=accounts,
+        designated_accounts=DesignatedAccounts(
+            accounts_payable_id=4, accounts_receivable_id=2
+        ),
+    )
+    qtbot.addWidget(dialog)
+
+    assert dialog.ap_combo.currentData() == 4
+    assert dialog.ar_combo.currentData() == 2
+    assert dialog.designated_accounts() == DesignatedAccounts(4, 2)
+
+    dialog.ap_combo.setCurrentIndex(0)
+    assert dialog.designated_accounts().accounts_payable_id is None
+
+
+def test_company_dialog_hides_account_pickers_without_accounts(qtbot):
+    dialog = CompanyDialog()
+    qtbot.addWidget(dialog)
+
+    assert dialog.ap_combo.parent() is None
+    assert dialog.ar_combo.parent() is None
+    assert dialog.designated_accounts() == DesignatedAccounts()

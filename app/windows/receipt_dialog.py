@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from enum import Enum, auto
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QFont
@@ -23,9 +24,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.company_accounts import get_designated_accounts
 from app.core.database import default_database
 from app.core.fetch import (
+    AccountMenuItem,
+    MatchCandidate,
     fetch_account_lookup,
+    fetch_account_subtree_ids,
     fetch_accounts,
     fetch_receipt,
     fetch_receipt_content,
@@ -48,6 +53,14 @@ from app.windows.ui_state import UiStateMixin
 _FIELD_MIN_WIDTH = 300
 
 
+class ReceiptKind(Enum):
+    """How the receipt's amount is interpreted; UI-only for now."""
+
+    PURCHASE = auto()
+    BILL = auto()
+    REFUND = auto()
+
+
 def _parse_amount(text: str) -> Decimal | None:
     """Parse an amount cell's text into a positive magnitude.
 
@@ -66,8 +79,13 @@ class ReceiptDialog(UiStateMixin, QDialog):
     """Book a pending receipt against an entry.
 
     Shows the receipt file on the left and the receipt's own details on
-    the right: the date, the account that paid, the amount, the name,
-    and the memo. The date and memo default from the receipt; the rest
+    the right: the type (Purchase, Bill, or Refund), the date, the
+    account, the amount, the name, and the memo. The type filters the
+    account picker — Purchase and Refund offer cash accounts, Bill offers
+    the designated accounts payable account and its children — and sets
+    the amount's direction: Purchase and Bill credit the selected
+    account, while Refund debits it. The type is UI-only and is not
+    persisted. The date and memo default from the receipt; the rest
     start empty. The user can save the entered details as a draft, match
     the receipt to an existing entry on the selected account, or create
     a new transaction carrying an entry for the receipt. Creating a
@@ -90,6 +108,26 @@ class ReceiptDialog(UiStateMixin, QDialog):
         else:
             self._receipt = None
             self._content = None
+
+        self._accounts: list[AccountMenuItem] = []
+        self._account_locked: dict[int, bool] = {}
+        self._account_sides: dict[int, AccountSide] = {}
+        self._account_is_cash: dict[int, bool] = {}
+        self._ap_account_ids: set[int] = set()
+        if default_database() is not None:
+            self._accounts = fetch_accounts()
+            lookup = fetch_account_lookup()
+            for account in self._accounts:
+                self._account_locked[account.id] = account.locked
+                self._account_is_cash[account.id] = account.is_cash
+                row = lookup.get(account.id)
+                if row is not None:
+                    self._account_sides[account.id] = row.side
+            designated = get_designated_accounts()
+            if designated.accounts_payable_id is not None:
+                self._ap_account_ids = fetch_account_subtree_ids(
+                    designated.accounts_payable_id
+                )
 
         layout = QVBoxLayout(self)
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -134,6 +172,19 @@ class ReceiptDialog(UiStateMixin, QDialog):
         )
         form.addLayout(fields)
 
+        self._kind_combo = QComboBox()
+        self._kind_combo.addItem(self.tr("Purchase"), ReceiptKind.PURCHASE)
+        self._kind_combo.addItem(self.tr("Bill"), ReceiptKind.BILL)
+        self._kind_combo.addItem(self.tr("Refund"), ReceiptKind.REFUND)
+        initial_kind = self._initial_kind()
+        initial_index = self._kind_combo.findData(initial_kind)
+        if initial_index >= 0:
+            self._kind_combo.setCurrentIndex(initial_index)
+        fields.addRow(self.tr("Type:"), self._kind_combo)
+        self._kind_hint = QLabel()
+        self._kind_hint.setWordWrap(True)
+        fields.addRow(self._kind_hint)
+
         self._date_edit = QDateEdit()
         self._date_edit.setCalendarPopup(True)
         self._date_edit.setDisplayFormat("yyyy-MM-dd")
@@ -146,21 +197,11 @@ class ReceiptDialog(UiStateMixin, QDialog):
         fields.addRow(self.tr("Date:"), self._date_edit)
 
         self._account_combo = QComboBox()
-        self._account_combo.addItem(self.tr("Select account..."), None)
-        self._account_locked: dict[int, bool] = {}
-        self._account_sides: dict[int, AccountSide] = {}
-        if default_database() is not None:
-            lookup = fetch_account_lookup()
-            for account in fetch_accounts():
-                self._account_combo.addItem(account.label, account.id)
-                self._account_locked[account.id] = account.locked
-                row = lookup.get(account.id)
-                if row is not None:
-                    self._account_sides[account.id] = row.side
-        if self._receipt is not None and self._receipt.account_id is not None:
-            index = self._account_combo.findData(self._receipt.account_id)
-            if index >= 0:
-                self._account_combo.setCurrentIndex(index)
+        preferred_account_id = (
+            self._receipt.account_id if self._receipt is not None else None
+        )
+        self._populate_accounts(initial_kind, preferred_account_id)
+        self._update_kind_hint()
         fields.addRow(self.tr("Account:"), self._account_combo)
 
         self._amount_edit = QLineEdit()
@@ -182,6 +223,7 @@ class ReceiptDialog(UiStateMixin, QDialog):
         field_font = QFont()
         field_font.setPointSize(13)
         for field in (
+            self._kind_combo,
             self._date_edit,
             self._account_combo,
             self._amount_edit,
@@ -223,6 +265,7 @@ class ReceiptDialog(UiStateMixin, QDialog):
         self._account_combo.currentIndexChanged.connect(
             lambda _index: self._sync_create_button()
         )
+        self._kind_combo.currentIndexChanged.connect(self._on_kind_changed)
         self._sync_create_button()
 
         self.resize(900, 600)
@@ -237,6 +280,113 @@ class ReceiptDialog(UiStateMixin, QDialog):
     def _persist_enabled(self) -> bool:
         """The dialog persists while any database is open."""
         return default_database() is not None
+
+    def _selected_kind(self) -> ReceiptKind:
+        """The kind picked in the type menu."""
+        kind = self._kind_combo.currentData()
+        return kind if isinstance(kind, ReceiptKind) else ReceiptKind.PURCHASE
+
+    def _is_eligible(self, account_id: int, kind: ReceiptKind) -> bool:
+        """Whether *account_id* may be booked for *kind*."""
+        if kind is ReceiptKind.BILL:
+            return account_id in self._ap_account_ids
+        return self._account_is_cash.get(account_id, False)
+
+    def _populate_accounts(
+        self, kind: ReceiptKind, preferred_account_id: int | None = None
+    ) -> None:
+        """Fill the account picker with the accounts *kind* allows."""
+        self._account_combo.blockSignals(True)
+        self._account_combo.clear()
+        self._account_combo.addItem(self.tr("Select account..."), None)
+        for account in self._accounts:
+            if self._is_eligible(account.id, kind):
+                self._account_combo.addItem(account.label, account.id)
+        if preferred_account_id is not None:
+            index = self._account_combo.findData(preferred_account_id)
+            if index >= 0:
+                self._account_combo.setCurrentIndex(index)
+        self._account_combo.blockSignals(False)
+
+    def _on_kind_changed(self, _index: int) -> None:
+        """Refilter the account picker when the type changes."""
+        current_id = self._selected_account_id()
+        self._populate_accounts(self._selected_kind(), current_id)
+        self._update_kind_hint()
+        self._sync_create_button()
+
+    def _update_kind_hint(self) -> None:
+        """Explain the selected kind, or why no account is available."""
+        kind = self._selected_kind()
+        eligible = [
+            account
+            for account in self._accounts
+            if self._is_eligible(account.id, kind)
+        ]
+        if not eligible:
+            if kind is ReceiptKind.BILL:
+                text = self.tr(
+                    "No accounts payable account is designated in "
+                    "company settings."
+                )
+            else:
+                text = self.tr(
+                    "No cash accounts are marked in the chart of accounts."
+                )
+        elif kind is ReceiptKind.BILL:
+            text = self.tr(
+                "Bought on credit; booked to the designated accounts "
+                "payable account."
+            )
+        elif kind is ReceiptKind.REFUND:
+            text = self.tr(
+                "Money returned to a cash, bank, or credit card account."
+            )
+        else:
+            text = self.tr("Paid from a cash, bank, or credit card account.")
+        self._kind_hint.setText(text)
+
+    def _initial_kind(self) -> ReceiptKind:
+        """Infer the kind for a saved receipt, defaulting to Purchase."""
+        if self._receipt is None or self._receipt.account_id is None:
+            return ReceiptKind.PURCHASE
+        account_id = self._receipt.account_id
+        if account_id in self._ap_account_ids:
+            return ReceiptKind.BILL
+        if not self._account_is_cash.get(account_id, False):
+            return ReceiptKind.PURCHASE
+        amount = self._receipt.amount
+        side = self._account_sides.get(account_id)
+        if amount is None or side is None:
+            return ReceiptKind.PURCHASE
+        purchase_sign = -1 if side is AccountSide.DEBIT else 1
+        if (amount > 0 and purchase_sign < 0) or (
+            amount < 0 and purchase_sign > 0
+        ):
+            return ReceiptKind.REFUND
+        return ReceiptKind.PURCHASE
+
+    def _signed_amount(
+        self, magnitude: Decimal, side: AccountSide, kind: ReceiptKind
+    ) -> Decimal:
+        """Sign *magnitude* relative to the account's natural balance.
+
+        Purchase and Bill credit the selected account (money out); Refund
+        debits it (money in).
+        """
+        is_debit = kind is ReceiptKind.REFUND
+        if (side is AccountSide.DEBIT) == is_debit:
+            return magnitude
+        return -magnitude
+
+    def _missing_account_message(self) -> str:
+        """The warning shown when no account is selected."""
+        kind = self._selected_kind()
+        if kind is ReceiptKind.BILL:
+            return self.tr("Select the accounts payable account.")
+        if kind is ReceiptKind.REFUND:
+            return self.tr("Select the account that received the refund.")
+        return self.tr("Select the account that paid the receipt.")
 
     def _selected_account_id(self) -> int | None:
         """The account picked in the combo, or None for the placeholder."""
@@ -257,7 +407,8 @@ class ReceiptDialog(UiStateMixin, QDialog):
 
         The account and amount may be left unset for a draft; a
         non-empty amount must still be a valid positive value, and it is
-        converted to the account's natural-balance sign.
+        converted to the account's natural-balance sign according to the
+        selected type.
         """
         account_id = self._selected_account_id()
         amount_text = self._amount_edit.text().strip()
@@ -275,7 +426,7 @@ class ReceiptDialog(UiStateMixin, QDialog):
                 QMessageBox.warning(
                     self,
                     self.tr("Book Receipt"),
-                    self.tr("Select the account that paid the receipt."),
+                    self._missing_account_message(),
                 )
                 return None
             side = self._account_sides.get(account_id)
@@ -283,13 +434,11 @@ class ReceiptDialog(UiStateMixin, QDialog):
                 QMessageBox.warning(
                     self,
                     self.tr("Book Receipt"),
-                    self.tr("Select the account that paid the receipt."),
+                    self._missing_account_message(),
                 )
                 return None
-            amount = (
-                -magnitude
-                if side == AccountSide.DEBIT
-                else magnitude
+            amount = self._signed_amount(
+                magnitude, side, self._selected_kind()
             )
         picked = self._date_edit.date()
         return ReceiptDetails(
@@ -309,7 +458,7 @@ class ReceiptDialog(UiStateMixin, QDialog):
             QMessageBox.warning(
                 self,
                 self.tr("Book Receipt"),
-                self.tr("Select the account that paid the receipt."),
+                self._missing_account_message(),
             )
             return None
         if details.amount is None:
@@ -323,12 +472,23 @@ class ReceiptDialog(UiStateMixin, QDialog):
 
     def _summary(self, details: ReceiptDetails) -> str:
         """A one-line summary of the receipt for the match picker."""
-        parts = [details.date.isoformat()]
+        parts = [self._kind_combo.currentText(), details.date.isoformat()]
         if details.amount is not None:
             parts.append(f"{details.amount:,.2f}")
         if details.name:
             parts.append(details.name)
         return "  ".join(parts)
+
+    def _match_candidates(
+        self, account_id: int, amount: Decimal
+    ) -> list[MatchCandidate]:
+        """The account's entries, marking those in the wrong direction."""
+        return [
+            candidate._replace(wrong_direction=True)
+            if candidate.amount * amount <= 0
+            else candidate
+            for candidate in fetch_receipt_match_candidates(account_id)
+        ]
 
     def _match(self) -> None:
         """Pick an existing entry on the selected account and link it."""
@@ -345,13 +505,19 @@ class ReceiptDialog(UiStateMixin, QDialog):
         account_id = details.account_id
         if account_id is None:
             return
+        amount = details.amount
+        if amount is None:
+            return
         picker = MatchDialog(
             self,
             account_id=account_id,
             summary=self._summary(details),
-            candidates=fetch_receipt_match_candidates(account_id),
+            candidates=self._match_candidates(account_id, amount),
             title=self.tr("Match Receipt to Entry"),
             claimed_tooltip=self.tr("Already has a receipt"),
+            wrong_direction_tooltip=self.tr(
+                "Wrong direction for this receipt"
+            ),
         )
         if picker.exec() != QDialog.DialogCode.Accepted:
             return

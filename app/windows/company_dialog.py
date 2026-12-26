@@ -9,10 +9,12 @@ current profile to edit them.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
+    QComboBox,
     QDateEdit,
     QDialog,
     QDialogButtonBox,
@@ -23,6 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.company_accounts import DesignatedAccounts
+from app.core.fetch import AccountMenuItem
 from app.reports.profile import CompanyProfile
 
 # Minimum width of the form's fields, so they start out roomy rather
@@ -40,6 +44,11 @@ class CompanyDialog(QDialog):
     year-end is a date edit with a calendar popup, defaulting to the end
     of the current calendar year when no profile is given.
     ``company_profile()`` returns the form's contents as plain values.
+    When *accounts* is given, the dialog also offers pickers for the
+    designated accounts payable and accounts receivable accounts;
+    ``designated_accounts()`` returns their ids. The new-document wizard
+    passes no accounts (the chart does not exist yet), so those pickers
+    stay out of the form.
 
     Unlike the account and contact dialogs this one does not persist its
     geometry.
@@ -49,12 +58,29 @@ class CompanyDialog(QDialog):
         self,
         parent: QWidget | None = None,
         profile: CompanyProfile | None = None,
+        accounts: Sequence[AccountMenuItem] | None = None,
+        designated_accounts: DesignatedAccounts | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(self.tr("Company Information"))
 
         self.name_edit = QLineEdit()
         self.fy_end_edit = QDateEdit()
+        self.ap_combo = QComboBox()
+        self.ar_combo = QComboBox()
+        for combo in (self.ap_combo, self.ar_combo):
+            combo.addItem(self.tr("(none)"), None)
+        if accounts is not None:
+            for account in accounts:
+                self.ap_combo.addItem(account.label, account.id)
+                self.ar_combo.addItem(account.label, account.id)
+        if designated_accounts is not None:
+            self._select_account(
+                self.ap_combo, designated_accounts.accounts_payable_id
+            )
+            self._select_account(
+                self.ar_combo, designated_accounts.accounts_receivable_id
+            )
         self.fy_end_edit.setCalendarPopup(True)
         self.fy_end_edit.setDisplayFormat("yyyy-MM-dd")
         if profile is not None:
@@ -70,7 +96,12 @@ class CompanyDialog(QDialog):
 
         # Make the fields roomy and let them grow with the dialog, as the
         # other dialogs do.
-        for widget in (self.name_edit, self.fy_end_edit):
+        for widget in (
+            self.name_edit,
+            self.fy_end_edit,
+            self.ap_combo,
+            self.ar_combo,
+        ):
             widget.setMinimumWidth(_FIELD_MIN_WIDTH)
             policy = widget.sizePolicy()
             policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
@@ -83,6 +114,9 @@ class CompanyDialog(QDialog):
         )
         form.addRow(self.tr("Company name"), self.name_edit)
         form.addRow(self.tr("Fiscal year-end"), self.fy_end_edit)
+        if accounts is not None:
+            form.addRow(self.tr("Accounts payable"), self.ap_combo)
+            form.addRow(self.tr("Accounts receivable"), self.ar_combo)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -99,6 +133,16 @@ class CompanyDialog(QDialog):
         self.name_edit.textChanged.connect(self._update_ok_enabled)
         self._update_ok_enabled()
 
+    def _select_account(
+        self, combo: QComboBox, account_id: int | None
+    ) -> None:
+        """Select the combo entry carrying *account_id*, if present."""
+        if account_id is None:
+            return
+        index = combo.findData(account_id)
+        if index >= 0:
+            combo.setCurrentIndex(index)
+
     def _update_ok_enabled(self) -> None:
         """Enable OK only while the name field holds something."""
         ok_button = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
@@ -111,6 +155,13 @@ class CompanyDialog(QDialog):
         return CompanyProfile(
             name=self.name_edit.text().strip(),
             fiscal_year_end=date(qdate.year(), qdate.month(), qdate.day()),
+        )
+
+    def designated_accounts(self) -> DesignatedAccounts:
+        """The chosen accounts payable and receivable accounts."""
+        return DesignatedAccounts(
+            accounts_payable_id=self.ap_combo.currentData(),
+            accounts_receivable_id=self.ar_combo.currentData(),
         )
 
 

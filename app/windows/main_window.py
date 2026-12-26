@@ -18,9 +18,14 @@ from PySide6.QtWidgets import (
 )
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.core.company_accounts import (
+    get_designated_accounts,
+    set_designated_accounts,
+)
 from app.core.config import set_last_document
 from app.core.database import default_database, initialize
 from app.core.fetch import (
+    fetch_accounts,
     fetch_pending_receipt_count,
     fetch_pending_review_count,
     fetch_unbalanced_transaction_count,
@@ -177,10 +182,20 @@ class MainWindow(UiStateMixin, QMainWindow):
         accepting writes the edited values back to its settings.
         """
         current = get_company_profile()
-        dialog = CompanyDialog(self, profile=current)
+        dialog = CompanyDialog(
+            self,
+            profile=current,
+            accounts=fetch_accounts(),
+            designated_accounts=get_designated_accounts(),
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             profile = dialog.company_profile()
             set_company_profile(profile.name, profile.fiscal_year_end)
+            designated = dialog.designated_accounts()
+            set_designated_accounts(
+                designated.accounts_payable_id,
+                designated.accounts_receivable_id,
+            )
 
     def create_new_document(self) -> bool:
         """Create a new document and make it the active one.

@@ -24,14 +24,16 @@ class AccountRow(NamedTuple):
     parent_id: int | None
     balance: Amount | None = None
     locked: bool = False
+    is_cash: bool = False
 
 
 class AccountMenuItem(NamedTuple):
-    """One account as a picker entry: its display name and lock state."""
+    """One account as a picker entry: display name, lock state, cash flag."""
 
     id: int
     indented_display_name: str
     locked: bool
+    is_cash: bool = False
 
     @property
     def label(self) -> str:
@@ -50,8 +52,9 @@ def fetch_accounts() -> list[AccountMenuItem]:
     menu orderings match the chart tree. Indentation depth is the count
     of colons in the full name path: account names may hold no colon
     (the schema rejects one), so every colon is a path separator. Each
-    option carries the account's lock state, so the pickers that disable
-    locked accounts need no second query.
+    option carries the account's lock state and cash flag, so the
+    pickers that disable locked accounts or filter to cash accounts need
+    no second query.
     """
     account_tree = _account_tree_cte()
     stmt = select(
@@ -59,12 +62,15 @@ def fetch_accounts() -> list[AccountMenuItem]:
         account_tree.c.name,
         account_tree.c.full_name,
         account_tree.c.locked,
+        account_tree.c.is_cash,
     ).order_by(account_tree.c.full_name)
     with session_scope() as session:
         rows = session.execute(stmt).all()
     return [
-        AccountMenuItem(account_id, "  " * full_name.count(":") + name, locked)
-        for account_id, name, full_name, locked in rows
+        AccountMenuItem(
+            account_id, "  " * full_name.count(":") + name, locked, is_cash
+        )
+        for account_id, name, full_name, locked, is_cash in rows
     ]
 
 
@@ -83,6 +89,7 @@ def _account_tree_cte():
         Account.parent_id,
         Account.balance,
         Account.locked,
+        Account.is_cash,
     ).where(Account.parent_id.is_(None))
     # The recursive branch references the CTE through a plain table — a
     # bare name in the SQL text. A second CTE object with the same name
@@ -96,6 +103,7 @@ def _account_tree_cte():
         column("parent_id"),
         column("balance"),
         column("locked"),
+        column("is_cash"),
     )
     recursive = select(
         Account.id,
@@ -105,6 +113,7 @@ def _account_tree_cte():
         Account.parent_id,
         Account.balance,
         Account.locked,
+        Account.is_cash,
     ).join_from(Account, tree_ref, Account.parent_id == tree_ref.c.id)
     return base.union_all(recursive).cte("tree", recursive=True)
 
@@ -124,6 +133,7 @@ def fetch_account(account_id: int) -> AccountData | None:
             side=account.side,
             parent_id=account.parent_id,
             locked=account.locked,
+            is_cash=account.is_cash,
             account_class=account.account_class,
         )
 
@@ -161,6 +171,31 @@ def fetch_deletable_account_ids() -> set[int]:
         )
 
 
+def fetch_account_subtree_ids(root_id: int) -> set[int]:
+    """The ids of *root_id* and every account beneath it.
+
+    Returns an empty set when *root_id* names no account. Used by the
+    receipt dialog to offer the designated accounts payable account and
+    its children.
+    """
+    with session_scope() as session:
+        rows = session.execute(select(Account.id, Account.parent_id)).all()
+    children: dict[int | None, list[int]] = {}
+    for account_id, parent_id in rows:
+        children.setdefault(parent_id, []).append(account_id)
+    if root_id not in {account_id for account_id, _ in rows}:
+        return set()
+    result: set[int] = set()
+    stack = [root_id]
+    while stack:
+        current = stack.pop()
+        if current in result:
+            continue
+        result.add(current)
+        stack.extend(children.get(current, []))
+    return result
+
+
 def fetch_account_by_bank_ids(bank_id: str | None, acct_id: str | None) -> int | None:
     """The id of the account carrying these bank identifiers, if any.
 
@@ -187,9 +222,9 @@ def fetch_account_lookup() -> dict[int, AccountRow]:
 
     One light query over the account tree serves the views that need an
     account's full name path (entry and transaction tooltips) together
-    with its side (the split dialog's column choice) and lock state, so
-    they no longer each run their own traversal. The balance aggregate
-    is deliberately not selected.
+    with its side (the split dialog's column choice), lock state, and
+    cash flag, so they no longer each run their own traversal. The
+    balance aggregate is deliberately not selected.
     """
     account_tree = _account_tree_cte()
     stmt = select(
@@ -199,6 +234,7 @@ def fetch_account_lookup() -> dict[int, AccountRow]:
         account_tree.c.side,
         account_tree.c.parent_id,
         account_tree.c.locked,
+        account_tree.c.is_cash,
     )
     with session_scope() as session:
         rows = session.execute(stmt).all()
@@ -210,8 +246,10 @@ def fetch_account_lookup() -> dict[int, AccountRow]:
             side=side,
             parent_id=parent_id,
             locked=locked,
+            is_cash=is_cash,
         )
-        for account_id, name, full_name, side, parent_id, locked in rows
+        for account_id, name, full_name, side, parent_id, locked, is_cash
+        in rows
     }
 
 
@@ -232,6 +270,7 @@ def fetch_account_rows() -> list[AccountRow]:
         account_tree.c.parent_id,
         account_tree.c.balance,
         account_tree.c.locked,
+        account_tree.c.is_cash,
     ).order_by(account_tree.c.full_name)
     with session_scope() as session:
         rows = session.execute(stmt).all()

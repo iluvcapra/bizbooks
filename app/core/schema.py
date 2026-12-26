@@ -81,7 +81,9 @@ class Account(Base):
 
     Branch accounts carry children; leaf accounts carry a balance. Every
     account declares its own side — a leaf's side need not match its
-    parent's, as with contra accounts.
+    parent's, as with contra accounts. ``is_cash`` marks the accounts
+    usable as the payment side of a receipt: cash, bank, and credit card
+    accounts.
     """
 
     __tablename__ = "accounts"
@@ -103,6 +105,11 @@ class Account(Base):
     # app.core.modify.accounts and the importers reject anything landing on it,
     # and the account pickers disable it. Existing entries are untouched.
     locked: Mapped[bool] = mapped_column(default=False)
+
+    # Marks an account usable as the payment side of a receipt: cash,
+    # bank, and credit card accounts. The receipt dialog offers only
+    # these for purchases and refunds.
+    is_cash: Mapped[bool] = mapped_column(default=False)
     
     # The bank identifiers a QFX statement carries — BANKID and ACCTID
     # in its account block. Recorded when a QFX is imported into the

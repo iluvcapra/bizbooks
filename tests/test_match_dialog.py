@@ -334,3 +334,32 @@ def test_dialog_receipt_mode_disables_entries_with_receipts(qtbot, match_db):
     free_item = dialog._table.item(free_row, 0)
     assert free_item is not None
     assert free_item.flags() & Qt.ItemFlag.ItemIsEnabled
+
+
+def test_dialog_wrong_direction_entry_is_disabled(qtbot, match_db):
+    candidates = [
+        candidate._replace(wrong_direction=True)
+        if candidate.entry_id == match_db.cash_second_id
+        else candidate
+        for candidate in fetch_receipt_match_candidates(match_db.cash_id)
+    ]
+    dialog = MatchDialog(
+        account_id=match_db.cash_id,
+        summary="2025-01-02  3,850.00",
+        candidates=candidates,
+        title="Match Receipt to Entry",
+        claimed_tooltip="claimed-tooltip",
+        wrong_direction_tooltip="wrong-direction-tooltip",
+    )
+    qtbot.addWidget(dialog)
+
+    wrong_row = _row_of(dialog._table, match_db.cash_second_id)
+    wrong_item = dialog._table.item(wrong_row, 0)
+    assert wrong_item is not None
+    assert not wrong_item.flags() & Qt.ItemFlag.ItemIsEnabled
+    assert wrong_item.toolTip() == "wrong-direction-tooltip"
+
+    free_row = _row_of(dialog._table, match_db.cash_first_id)
+    free_item = dialog._table.item(free_row, 0)
+    assert free_item is not None
+    assert free_item.flags() & Qt.ItemFlag.ItemIsEnabled

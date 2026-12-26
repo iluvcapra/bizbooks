@@ -741,3 +741,38 @@ def test_delete_account_cancel_keeps_account(qtbot, initialized_db, monkeypatch)
     chart._delete_account(petty_id, "Petty Cash")
 
     assert "Petty Cash" in _names(tree)
+
+
+def test_account_dialog_cash_round_trips(qtbot, initialized_db):
+    """The Cash checkbox feeds the data and is reflected back on edit."""
+    dialog = AccountDialog()
+    qtbot.addWidget(dialog)
+
+    dialog.name_edit.setText("Checking")
+    dialog.cash_check.setChecked(True)
+    assert dialog.account_data().is_cash is True
+
+    account_id = create_account(
+        AccountData(
+            name="Checking",
+            side=AccountSide.DEBIT,
+            is_cash=True,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
+    editor = AccountDialog(account_id=account_id)
+    qtbot.addWidget(editor)
+
+    assert editor.cash_check.isChecked()
+    assert editor.account_data().is_cash is True
+
+    plain_id = create_account(
+        AccountData(
+            name="Inventory",
+            side=AccountSide.DEBIT,
+            account_class=AccountClass.CURRENT_ASSET,
+        )
+    )
+    plain = AccountDialog(account_id=plain_id)
+    qtbot.addWidget(plain)
+    assert not plain.cash_check.isChecked()

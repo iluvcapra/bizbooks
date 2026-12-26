@@ -19,7 +19,8 @@ class AccountData(NamedTuple):
     ``parent_id`` is None for a top-level account. The name doubles as a
     colon-delimited path segment in the tree's sort key, so it may hold
     no colon (the schema rejects one). ``locked`` marks the account as
-    closed to new transactions. ``account_class`` is the reporting
+    closed to new transactions. ``is_cash`` marks it usable for receipt
+    purchases and refunds. ``account_class`` is the reporting
     classification of a top-level account; it is None for every other
     account (see ``_validate_account_class``).
     """
@@ -28,6 +29,7 @@ class AccountData(NamedTuple):
     side: AccountSide
     parent_id: int | None = None
     locked: bool = False
+    is_cash: bool = False
     account_class: AccountClass | None = None
 
 
@@ -112,6 +114,7 @@ def create_account(data: AccountData) -> int:
             side=data.side,
             parent=parent,
             locked=data.locked,
+            is_cash=data.is_cash,
             account_class=data.account_class,
         )
         session.add(account)
@@ -197,6 +200,7 @@ def update_account(account_id: int, data: AccountData) -> None:
         account.name = name
         account.parent = parent
         account.locked = data.locked
+        account.is_cash = data.is_cash
         account.account_class = data.account_class
 
 

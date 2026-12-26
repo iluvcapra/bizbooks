@@ -80,7 +80,8 @@ class AccountDialog(UiStateMixin, QDialog):
     ``default_side`` pre-select its parent and side — the chart passes
     the account selected in its tree — and picking a parent also fills
     in that parent's side. The Locked checkbox marks the
-    account as closed to new transactions; ``allow_lock=False`` leaves
+    account as closed to new transactions, and the Cash checkbox marks
+    it usable for receipt purchases and refunds; ``allow_lock=False`` leaves
     it out for an account being created to take a transaction, which a
     locked account refuses. When editing an existing account the side
     radios are disabled, since an account's side is fixed at creation.
@@ -128,6 +129,9 @@ class AccountDialog(UiStateMixin, QDialog):
         self.locked_check = QCheckBox(
             self.tr("Locked — no new transactions")
         )
+        self.cash_check = QCheckBox(
+            self.tr("Cash account — usable for purchases and refunds")
+        )
 
         # Make the fields roomy and let them grow with the dialog: each
         # field has a minimum width and an expanding horizontal policy,
@@ -153,6 +157,7 @@ class AccountDialog(UiStateMixin, QDialog):
         form.addRow(self.tr("Side"), side_widget)
         form.addRow(self.tr("Parent"), self.parent_combo)
         form.addRow(self.tr("Class"), self.class_combo)
+        form.addRow("", self.cash_check)
         # The Locked option only suits an account that may take
         # transactions; a caller creating one to be balanced against
         # passes allow_lock=False, leaving it out (and unchecked).
@@ -269,6 +274,7 @@ class AccountDialog(UiStateMixin, QDialog):
         self._set_side(account.side)
         self._set_parent(account.parent_id)
         self.locked_check.setChecked(account.locked)
+        self.cash_check.setChecked(account.is_cash)
         self._set_class(account.account_class)
 
     def _set_side(self, side: AccountSide) -> None:
@@ -352,5 +358,6 @@ class AccountDialog(UiStateMixin, QDialog):
             side=side,
             parent_id=parent_id,
             locked=self.locked_check.isChecked(),
+            is_cash=self.cash_check.isChecked(),
             account_class=account_class,
         )

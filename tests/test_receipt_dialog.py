@@ -9,6 +9,7 @@ from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QLabel
 from sqlalchemy import select
 
+from app.core.company_accounts import set_designated_accounts
 from app.core.database import initialize, session_scope
 from app.core.fetch import fetch_receipt, fetch_receipts
 from app.core.modify.receipts import (
@@ -21,7 +22,7 @@ from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, ReceiptStatus
 from app.ingest.receipts import import_receipts
 from app.views.receipt_preview import ReceiptPreview
-from app.windows.receipt_dialog import ReceiptDialog
+from app.windows.receipt_dialog import ReceiptDialog, ReceiptKind
 
 
 @pytest.fixture
@@ -33,7 +34,9 @@ def receipt_db(tmp_path):
             Account(
                 name="Assets",
                 side=AccountSide.DEBIT,
-                children=[Account(name="Cash", side=AccountSide.DEBIT)],
+                children=[
+                    Account(name="Cash", side=AccountSide.DEBIT, is_cash=True)
+                ],
             ),
             Account(
                 name="Expenses",
@@ -45,7 +48,23 @@ def receipt_db(tmp_path):
             Account(
                 name="Liabilities",
                 side=AccountSide.CREDIT,
-                children=[Account(name="Credit Card", side=AccountSide.CREDIT)],
+                children=[
+                    Account(
+                        name="Credit Card",
+                        side=AccountSide.CREDIT,
+                        is_cash=True,
+                    ),
+                    Account(
+                        name="Accounts Payable",
+                        side=AccountSide.CREDIT,
+                        children=[
+                            Account(
+                                name="Vendor Payable",
+                                side=AccountSide.CREDIT,
+                            )
+                        ],
+                    ),
+                ],
             ),
         ],
     )
@@ -123,6 +142,12 @@ def _select_account(dialog: ReceiptDialog, account_id: int) -> None:
     dialog._account_combo.setCurrentIndex(index)
 
 
+def _select_kind(dialog: ReceiptDialog, kind: ReceiptKind) -> None:
+    index = dialog._kind_combo.findData(kind)
+    assert index >= 0
+    dialog._kind_combo.setCurrentIndex(index)
+
+
 def _record_messages(monkeypatch):
     """Capture QMessageBox warnings/criticals shown by the dialog."""
     messages: list[tuple[str, str]] = []
@@ -171,13 +196,13 @@ def test_dialog_disables_create_for_locked_account(
     receipt_id = _import_receipt(receipt_db, tmp_path)
     dialog = _dialog(qtbot, receipt_id)
     cash_id = _account_id("Cash")
-    supplies_id = _account_id("Supplies Expense")
+    card_id = _account_id("Credit Card")
 
     _select_account(dialog, cash_id)
     assert not dialog._create_button.isEnabled()
     assert dialog._match_button.isEnabled()
 
-    _select_account(dialog, supplies_id)
+    _select_account(dialog, card_id)
     assert dialog._create_button.isEnabled()
 
 
@@ -513,3 +538,179 @@ def test_dialog_without_database_warns(qtbot, monkeypatch):
     dialog._create_button.click()
 
     assert messages[0][0] == "warning"
+
+
+def test_dialog_purchase_filters_to_cash_accounts(qtbot, receipt_db, tmp_path):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+
+    offered = {
+        dialog._account_combo.itemData(index)
+        for index in range(dialog._account_combo.count())
+    }
+    assert _account_id("Cash") in offered
+    assert _account_id("Credit Card") in offered
+    assert _account_id("Supplies Expense") not in offered
+    assert _account_id("Accounts Payable") not in offered
+
+
+def test_dialog_refund_flips_sign_on_bank_account(qtbot, receipt_db, tmp_path):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.REFUND)
+    _select_account(dialog, _account_id("Cash"))
+    dialog._amount_edit.setText("12.50")
+
+    dialog._save_button.click()
+
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.amount == Decimal("12.50")
+
+
+def test_dialog_refund_flips_sign_on_credit_card(qtbot, receipt_db, tmp_path):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.REFUND)
+    _select_account(dialog, _account_id("Credit Card"))
+    dialog._amount_edit.setText("20.00")
+
+    dialog._save_button.click()
+
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.amount == Decimal("-20.00")
+
+
+def test_dialog_bill_filters_to_designated_ap_subtree(
+    qtbot, receipt_db, tmp_path
+):
+    ap_id = _account_id("Accounts Payable")
+    vendor_id = _account_id("Vendor Payable")
+    set_designated_accounts(ap_id, None)
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.BILL)
+
+    offered = {
+        dialog._account_combo.itemData(index)
+        for index in range(dialog._account_combo.count())
+    }
+    assert offered == {None, ap_id, vendor_id}
+
+
+def test_dialog_bill_credits_ap(qtbot, receipt_db, tmp_path):
+    ap_id = _account_id("Accounts Payable")
+    set_designated_accounts(ap_id, None)
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.BILL)
+    _select_account(dialog, ap_id)
+    dialog._amount_edit.setText("12.50")
+
+    dialog._save_button.click()
+
+    saved = fetch_receipt(receipt_id)
+    assert saved is not None
+    assert saved.amount == Decimal("12.50")
+
+
+def test_dialog_bill_without_designated_ap_offers_nothing(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.BILL)
+
+    assert dialog._account_combo.count() == 1
+    assert dialog._account_combo.currentData() is None
+    assert "company settings" in dialog._kind_hint.text()
+
+
+def test_dialog_kind_switch_keeps_eligible_account(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    cash_id = _account_id("Cash")
+    _select_account(dialog, cash_id)
+
+    _select_kind(dialog, ReceiptKind.REFUND)
+    assert dialog._account_combo.currentData() == cash_id
+
+    _select_kind(dialog, ReceiptKind.BILL)
+    assert dialog._account_combo.currentData() is None
+
+
+def test_dialog_matching_marks_wrong_direction(
+    qtbot, receipt_db, tmp_path, monkeypatch
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    cash_id = _account_id("Cash")
+    _, refund_entry_id = _add_entry(receipt_db, cash_id, "12.50")
+    _, purchase_entry_id = _add_entry(receipt_db, cash_id, "-12.50")
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.REFUND)
+    _select_account(dialog, cash_id)
+    dialog._amount_edit.setText("12.50")
+
+    opened: list = []
+
+    class FakeMatchDialog:
+        def __init__(self, parent=None, **kwargs):
+            self.kwargs = kwargs
+            opened.append(self)
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+        def selected_entry_id(self):
+            return refund_entry_id
+
+    monkeypatch.setattr(
+        "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
+    )
+
+    dialog._match_button.click()
+
+    candidates = {
+        candidate.entry_id: candidate
+        for candidate in opened[0].kwargs["candidates"]
+    }
+    assert candidates[refund_entry_id].wrong_direction is False
+    assert candidates[purchase_entry_id].wrong_direction is True
+
+
+def test_dialog_infers_refund_kind_from_saved_amount(
+    qtbot, receipt_db, tmp_path
+):
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    cash_id = _account_id("Cash")
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.REFUND)
+    _select_account(dialog, cash_id)
+    dialog._amount_edit.setText("12.50")
+    dialog._save_button.click()
+
+    reopened = _dialog(qtbot, receipt_id)
+
+    assert reopened._selected_kind() is ReceiptKind.REFUND
+    assert reopened._account_combo.currentData() == cash_id
+
+
+def test_dialog_infers_bill_kind_from_saved_ap_account(
+    qtbot, receipt_db, tmp_path
+):
+    ap_id = _account_id("Accounts Payable")
+    set_designated_accounts(ap_id, None)
+    receipt_id = _import_receipt(receipt_db, tmp_path)
+    dialog = _dialog(qtbot, receipt_id)
+    _select_kind(dialog, ReceiptKind.BILL)
+    _select_account(dialog, ap_id)
+    dialog._amount_edit.setText("12.50")
+    dialog._save_button.click()
+
+    reopened = _dialog(qtbot, receipt_id)
+
+    assert reopened._selected_kind() is ReceiptKind.BILL
+    assert reopened._account_combo.currentData() == ap_id

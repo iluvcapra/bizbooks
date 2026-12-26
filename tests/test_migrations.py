@@ -56,6 +56,8 @@ def _create_legacy_document(path: Path) -> None:
             "alter table import_rules "
             "add column name varchar(255) not null default ''"
         )
+        # The baseline accounts table predates revision 0004's is_cash.
+        connection.exec_driver_sql("alter table accounts drop column is_cash")
     engine.dispose()
 
 
@@ -276,6 +278,7 @@ def test_revision_0003_drops_import_rule_name(tmp_path):
             "alter table import_rules "
             "add column name varchar(255) not null default ''"
         )
+        connection.exec_driver_sql("alter table accounts drop column is_cash")
         connection.exec_driver_sql(
             "update alembic_version set version_num = '0002'"
         )
@@ -290,7 +293,7 @@ def test_revision_0003_drops_import_rule_name(tmp_path):
 
     assert outcome.action == "upgraded"
     assert outcome.from_revision == "0002"
-    assert outcome.to_revision == "0003"
+    assert outcome.to_revision == "0004"
     with engine.connect() as connection:
         columns = {
             col["name"]
@@ -304,4 +307,37 @@ def test_revision_0003_drops_import_rule_name(tmp_path):
             )
         ).one()
         assert tuple(row) == (1, 0, "rent", account_id)
+    engine.dispose()
+
+
+def test_revision_0004_adds_account_is_cash(tmp_path):
+    path = tmp_path / "book.books"
+    db = Database.create(
+        path, [Account(name="Cash", side=AccountSide.DEBIT)]
+    )
+    db.dispose()
+    engine = create_engine(_url(path))
+    with engine.begin() as connection:
+        connection.exec_driver_sql("alter table accounts drop column is_cash")
+        connection.exec_driver_sql(
+            "update alembic_version set version_num = '0003'"
+        )
+
+    outcome = migrate(engine, path)
+
+    assert outcome.action == "upgraded"
+    assert outcome.from_revision == "0003"
+    assert outcome.to_revision == "0004"
+    with engine.connect() as connection:
+        columns = {
+            col["name"]
+            for col in inspect(connection).get_columns("accounts")
+        }
+        assert "is_cash" in columns
+        assert (
+            connection.execute(
+                text("select is_cash from accounts")
+            ).scalar_one()
+            == 0
+        )
     engine.dispose()

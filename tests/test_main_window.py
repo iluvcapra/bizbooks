@@ -10,6 +10,7 @@ from PySide6.QtGui import QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QComboBox, QDialog, QLineEdit, QListWidget, QMessageBox
 from sqlalchemy import create_engine, select, text
 
+from app.core.company_accounts import DesignatedAccounts
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
 from app.core.sample_data import SAMPLE_ACCOUNTS
@@ -254,9 +255,16 @@ def test_edit_company_profile_saves(qtbot, initialized_db, monkeypatch):
     new = CompanyProfile(name="New Co", fiscal_year_end=date(2025, 12, 31))
 
     prefilled: list = []
+    designated = DesignatedAccounts()
 
     class _FakeDialog:
-        def __init__(self, parent=None, profile=None):
+        def __init__(
+            self,
+            parent=None,
+            profile=None,
+            accounts=None,
+            designated_accounts=None,
+        ):
             prefilled.append(profile)
 
         def exec(self):
@@ -264,6 +272,9 @@ def test_edit_company_profile_saves(qtbot, initialized_db, monkeypatch):
 
         def company_profile(self):
             return new
+
+        def designated_accounts(self):
+            return designated
 
     monkeypatch.setattr("app.windows.main_window.CompanyDialog", _FakeDialog)
     window._on_edit_company_profile()

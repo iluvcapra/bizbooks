@@ -164,10 +164,11 @@ def match_receipt(
     is re-owned by the entry. The entry itself is left untouched — a
     receipt is evidence, not a bank confirmation. Raises ValueError if
     the receipt id is unknown, the receipt is not pending, the account
-    is unset, the entry is unknown, sits on another account, or already
-    has a receipt, or the amount is unset or zero or not finite.
+    is unset, the entry is unknown, sits on another account, is in the
+    wrong direction for the receipt, or already has a receipt, or the
+    amount is unset or zero or not finite.
     """
-    account_id, _ = _booking_details(details)
+    account_id, amount = _booking_details(details)
     with session_scope() as session:
         receipt = _pending_receipt(session, receipt_id)
         entry = session.get(Entry, entry_id)
@@ -185,6 +186,16 @@ def match_receipt(
                 format_placeholders(
                     QCoreApplication.translate(
                         "receipts", "Entry %1 must sit on the receipt's account"
+                    ),
+                    repr(entry_id),
+                )
+            )
+        if entry.amount * amount <= 0:
+            raise ValueError(
+                format_placeholders(
+                    QCoreApplication.translate(
+                        "receipts",
+                        "Entry %1 is in the wrong direction for this receipt",
                     ),
                     repr(entry_id),
                 )

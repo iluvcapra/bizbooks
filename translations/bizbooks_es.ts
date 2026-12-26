@@ -4,62 +4,67 @@
 <context>
     <name>AccountDialog</name>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="102"/>
+        <location filename="../app/windows/account_dialog.py" line="103"/>
         <source>Edit Account</source>
         <translation>Editar cuenta</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="104"/>
+        <location filename="../app/windows/account_dialog.py" line="105"/>
         <source>New Account</source>
         <translation>Nueva cuenta</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="110"/>
+        <location filename="../app/windows/account_dialog.py" line="111"/>
         <source>Debit</source>
         <translation>Debe</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="111"/>
+        <location filename="../app/windows/account_dialog.py" line="112"/>
         <source>Credit</source>
         <translation>Haber</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="123"/>
+        <location filename="../app/windows/account_dialog.py" line="124"/>
         <source>(choose a class)</source>
         <translation>(elija una clase)</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="129"/>
+        <location filename="../app/windows/account_dialog.py" line="130"/>
         <source>Locked — no new transactions</source>
         <translation>Bloqueada — sin nuevas transacciones</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="152"/>
+        <location filename="../app/windows/account_dialog.py" line="133"/>
+        <source>Cash account — usable for purchases and refunds</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/account_dialog.py" line="156"/>
         <source>Name</source>
         <translation>Nombre</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="153"/>
+        <location filename="../app/windows/account_dialog.py" line="157"/>
         <source>Side</source>
         <translation>Lado</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="154"/>
+        <location filename="../app/windows/account_dialog.py" line="158"/>
         <source>Parent</source>
         <translation>Padre</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="155"/>
+        <location filename="../app/windows/account_dialog.py" line="159"/>
         <source>Class</source>
         <translation>Clase</translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="183"/>
+        <location filename="../app/windows/account_dialog.py" line="188"/>
         <source>Side cannot be changed after creation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/windows/account_dialog.py" line="241"/>
+        <location filename="../app/windows/account_dialog.py" line="246"/>
         <source>(Top level)</source>
         <translation>(Nivel superior)</translation>
     </message>
@@ -302,19 +307,34 @@ Las cuentas con asientos o subcuentas no se pueden eliminar.</translation>
 <context>
     <name>CompanyDialog</name>
     <message>
-        <location filename="../app/windows/company_dialog.py" line="54"/>
+        <location filename="../app/windows/company_dialog.py" line="65"/>
         <source>Company Information</source>
         <translation>Información de la empresa</translation>
     </message>
     <message>
-        <location filename="../app/windows/company_dialog.py" line="84"/>
+        <location filename="../app/windows/company_dialog.py" line="72"/>
+        <source>(none)</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/company_dialog.py" line="115"/>
         <source>Company name</source>
         <translation>Nombre de la empresa</translation>
     </message>
     <message>
-        <location filename="../app/windows/company_dialog.py" line="85"/>
+        <location filename="../app/windows/company_dialog.py" line="116"/>
         <source>Fiscal year-end</source>
         <translation>Fin del ejercicio fiscal</translation>
+    </message>
+    <message>
+        <location filename="../app/windows/company_dialog.py" line="118"/>
+        <source>Accounts payable</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/company_dialog.py" line="119"/>
+        <source>Accounts receivable</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>
@@ -1231,62 +1251,62 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../app/windows/main_window.py" line="125"/>
+        <location filename="../app/windows/main_window.py" line="130"/>
         <source>&amp;File</source>
         <translation>&amp;Archivo</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="128"/>
+        <location filename="../app/windows/main_window.py" line="133"/>
         <source>&amp;New...</source>
         <translation>&amp;Nuevo...</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="133"/>
+        <location filename="../app/windows/main_window.py" line="138"/>
         <source>&amp;Open...</source>
         <translation>&amp;Abrir...</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="140"/>
+        <location filename="../app/windows/main_window.py" line="145"/>
         <source>E&amp;xit</source>
         <translation>&amp;Salir</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="146"/>
+        <location filename="../app/windows/main_window.py" line="151"/>
         <source>&amp;Settings</source>
         <translation>&amp;Configuración</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="149"/>
+        <location filename="../app/windows/main_window.py" line="154"/>
         <source>&amp;Company...</source>
         <translation>&amp;Empresa...</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="157"/>
+        <location filename="../app/windows/main_window.py" line="162"/>
         <source>&amp;Help</source>
         <translation>&amp;Ayuda</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="160"/>
+        <location filename="../app/windows/main_window.py" line="165"/>
         <source>&amp;About</source>
         <translation>&amp;Acerca de</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="74"/>
+        <location filename="../app/windows/main_window.py" line="79"/>
         <source>New database file</source>
         <translation>Nuevo archivo de base de datos</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="87"/>
+        <location filename="../app/windows/main_window.py" line="92"/>
         <source>Open database file</source>
         <translation>Abrir archivo de base de datos</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="54"/>
+        <location filename="../app/windows/main_window.py" line="59"/>
         <source>%1 documents (*%2);;All files (*)</source>
         <translation>Documentos de %1 (*%2);;Todos los archivos (*)</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="221"/>
+        <location filename="../app/windows/main_window.py" line="236"/>
         <source>Could not open %1.
 
 %2</source>
@@ -1295,14 +1315,14 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 %2</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="266"/>
+        <location filename="../app/windows/main_window.py" line="281"/>
         <source>%1 — %2</source>
         <translation>%1 — %2</translation>
     </message>
     <message>
-        <location filename="../app/windows/main_window.py" line="366"/>
-        <location filename="../app/windows/main_window.py" line="387"/>
-        <location filename="../app/windows/main_window.py" line="409"/>
+        <location filename="../app/windows/main_window.py" line="381"/>
+        <location filename="../app/windows/main_window.py" line="402"/>
+        <location filename="../app/windows/main_window.py" line="424"/>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
     </message>
@@ -1325,63 +1345,68 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation>Conciliado</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="100"/>
+        <location filename="../app/windows/match_dialog.py" line="107"/>
         <source>Match Imported Transaction</source>
         <translation>Vincular transacción importada</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="91"/>
+        <location filename="../app/windows/match_dialog.py" line="98"/>
         <source>Imported transaction %1 was not found</source>
         <translation>No se encontró la transacción importada %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="117"/>
+        <location filename="../app/windows/match_dialog.py" line="91"/>
+        <source>Wrong direction for this receipt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/match_dialog.py" line="124"/>
         <source>Search entries...</source>
         <translation>Buscar asientos...</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="123"/>
+        <location filename="../app/windows/match_dialog.py" line="130"/>
         <source>Date</source>
         <translation>Fecha</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="124"/>
+        <location filename="../app/windows/match_dialog.py" line="131"/>
         <source>Amount</source>
         <translation>Importe</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="125"/>
+        <location filename="../app/windows/match_dialog.py" line="132"/>
         <source>Name</source>
         <translation>Nombre</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="126"/>
+        <location filename="../app/windows/match_dialog.py" line="133"/>
         <source>Memo</source>
         <translation>Nota</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="127"/>
+        <location filename="../app/windows/match_dialog.py" line="134"/>
         <source>Status</source>
         <translation>Estado</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="84"/>
+        <location filename="../app/windows/match_dialog.py" line="86"/>
         <source>Already matched to an imported line</source>
         <translation>Ya está vinculado a una línea importada</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="246"/>
-        <location filename="../app/windows/match_dialog.py" line="251"/>
+        <location filename="../app/windows/match_dialog.py" line="264"/>
+        <location filename="../app/windows/match_dialog.py" line="270"/>
         <source>No entry is selected</source>
         <translation>No hay ningún asiento seleccionado</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="104"/>
+        <location filename="../app/windows/match_dialog.py" line="111"/>
         <source>A match dialog needs an import or an account</source>
         <translation>Un diálogo de coincidencia necesita una importación o una cuenta</translation>
     </message>
     <message>
-        <location filename="../app/windows/match_dialog.py" line="112"/>
+        <location filename="../app/windows/match_dialog.py" line="119"/>
         <source>Select Entry</source>
         <translation>Seleccionar asiento</translation>
     </message>
@@ -1389,127 +1414,185 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>ReceiptDialog</name>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="76"/>
-        <location filename="../app/windows/receipt_dialog.py" line="254"/>
-        <location filename="../app/windows/receipt_dialog.py" line="261"/>
-        <location filename="../app/windows/receipt_dialog.py" line="269"/>
-        <location filename="../app/windows/receipt_dialog.py" line="295"/>
-        <location filename="../app/windows/receipt_dialog.py" line="302"/>
-        <location filename="../app/windows/receipt_dialog.py" line="322"/>
-        <location filename="../app/windows/receipt_dialog.py" line="348"/>
-        <location filename="../app/windows/receipt_dialog.py" line="359"/>
-        <location filename="../app/windows/receipt_dialog.py" line="371"/>
-        <location filename="../app/windows/receipt_dialog.py" line="382"/>
-        <location filename="../app/windows/receipt_dialog.py" line="396"/>
+        <location filename="../app/windows/receipt_dialog.py" line="100"/>
+        <location filename="../app/windows/receipt_dialog.py" line="423"/>
+        <location filename="../app/windows/receipt_dialog.py" line="430"/>
+        <location filename="../app/windows/receipt_dialog.py" line="438"/>
+        <location filename="../app/windows/receipt_dialog.py" line="462"/>
+        <location filename="../app/windows/receipt_dialog.py" line="469"/>
+        <location filename="../app/windows/receipt_dialog.py" line="500"/>
+        <location filename="../app/windows/receipt_dialog.py" line="532"/>
+        <location filename="../app/windows/receipt_dialog.py" line="543"/>
+        <location filename="../app/windows/receipt_dialog.py" line="555"/>
+        <location filename="../app/windows/receipt_dialog.py" line="566"/>
+        <location filename="../app/windows/receipt_dialog.py" line="580"/>
         <source>Book Receipt</source>
         <translation>Contabilizar recibo</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="102"/>
+        <location filename="../app/windows/receipt_dialog.py" line="147"/>
         <source>Preview not available</source>
         <translation>Vista previa no disponible</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="137"/>
+        <location filename="../app/windows/receipt_dialog.py" line="199"/>
         <source>Date:</source>
         <translation>Fecha:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="140"/>
+        <location filename="../app/windows/receipt_dialog.py" line="303"/>
         <source>Select account...</source>
         <translation>Seleccionar cuenta...</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="155"/>
+        <location filename="../app/windows/receipt_dialog.py" line="207"/>
         <source>Account:</source>
         <translation>Cuenta:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="161"/>
+        <location filename="../app/windows/receipt_dialog.py" line="178"/>
+        <source>Purchase</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="179"/>
+        <source>Bill</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="180"/>
+        <source>Refund</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="185"/>
+        <source>Type:</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="213"/>
         <source>Amount:</source>
         <translation>Importe:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="166"/>
+        <location filename="../app/windows/receipt_dialog.py" line="218"/>
         <source>Name:</source>
         <translation>Nombre:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="171"/>
+        <location filename="../app/windows/receipt_dialog.py" line="223"/>
         <source>Memo:</source>
         <translation>Nota:</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="187"/>
+        <location filename="../app/windows/receipt_dialog.py" line="247"/>
         <source>Match to Entry...</source>
         <translation>Vincular a asiento...</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="190"/>
+        <location filename="../app/windows/receipt_dialog.py" line="250"/>
         <source>Create Transaction...</source>
         <translation>Crear transacción...</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="193"/>
+        <location filename="../app/windows/receipt_dialog.py" line="253"/>
         <source>Save</source>
         <translation>Guardar</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="196"/>
+        <location filename="../app/windows/receipt_dialog.py" line="256"/>
         <source>Cancel</source>
         <translation>Cancelar</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="262"/>
-        <location filename="../app/windows/receipt_dialog.py" line="270"/>
-        <location filename="../app/windows/receipt_dialog.py" line="296"/>
+        <location filename="../app/windows/receipt_dialog.py" line="331"/>
+        <source>No accounts payable account is designated in company settings.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="336"/>
+        <source>No cash accounts are marked in the chart of accounts.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="340"/>
+        <source>Bought on credit; booked to the designated accounts payable account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="345"/>
+        <source>Money returned to a cash, bank, or credit card account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="348"/>
+        <source>Paid from a cash, bank, or credit card account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="388"/>
+        <source>Select the accounts payable account.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="390"/>
+        <source>Select the account that received the refund.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="391"/>
         <source>Select the account that paid the receipt.</source>
         <translation>Seleccione la cuenta que pagó el recibo.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="255"/>
-        <location filename="../app/windows/receipt_dialog.py" line="303"/>
+        <location filename="../app/windows/receipt_dialog.py" line="424"/>
+        <location filename="../app/windows/receipt_dialog.py" line="470"/>
         <source>Enter a valid positive amount.</source>
         <translation>Introduzca un importe positivo válido.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="118"/>
+        <location filename="../app/windows/receipt_dialog.py" line="163"/>
         <source>Save the details, match this receipt to an existing entry, or create a new transaction from it.</source>
         <translation>Guarde los datos, vincule este recibo a un asiento existente o cree una nueva transacción a partir de él.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="323"/>
-        <location filename="../app/windows/receipt_dialog.py" line="360"/>
-        <location filename="../app/windows/receipt_dialog.py" line="383"/>
+        <location filename="../app/windows/receipt_dialog.py" line="501"/>
+        <location filename="../app/windows/receipt_dialog.py" line="544"/>
+        <location filename="../app/windows/receipt_dialog.py" line="567"/>
         <source>No database is open.</source>
         <translation>No hay ninguna base de datos abierta.</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="337"/>
+        <location filename="../app/windows/receipt_dialog.py" line="518"/>
         <source>Match Receipt to Entry</source>
         <translation>Vincular recibo a asiento</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="338"/>
+        <location filename="../app/windows/receipt_dialog.py" line="519"/>
         <source>Already has a receipt</source>
         <translation>Ya tiene un recibo</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="349"/>
+        <location filename="../app/windows/receipt_dialog.py" line="521"/>
+        <source>Wrong direction for this receipt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/windows/receipt_dialog.py" line="533"/>
         <source>Matching failed:
 %1</source>
         <translation>Error al vincular:
 %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="372"/>
+        <location filename="../app/windows/receipt_dialog.py" line="556"/>
         <source>Saving failed:
 %1</source>
         <translation>Error al guardar:
 %1</translation>
     </message>
     <message>
-        <location filename="../app/windows/receipt_dialog.py" line="397"/>
+        <location filename="../app/windows/receipt_dialog.py" line="581"/>
         <source>Booking failed:
 %1</source>
         <translation>Error al contabilizar:
@@ -2145,73 +2228,81 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>accounts</name>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="40"/>
+        <location filename="../app/core/modify/accounts.py" line="42"/>
         <source>Account %1 is locked and cannot take new transactions</source>
         <translation>La cuenta %1 está bloqueada y no admite nuevas transacciones</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="53"/>
+        <location filename="../app/core/modify/accounts.py" line="55"/>
         <source>An account needs a name</source>
         <translation>Una cuenta necesita un nombre</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="57"/>
+        <location filename="../app/core/modify/accounts.py" line="59"/>
         <source>An account name cannot contain a colon</source>
         <translation>El nombre de una cuenta no puede contener dos puntos</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="77"/>
+        <location filename="../app/core/modify/accounts.py" line="79"/>
         <source>A top-level account must have an account class</source>
         <translation>Una cuenta de nivel superior debe tener una clase de cuenta</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="83"/>
+        <location filename="../app/core/modify/accounts.py" line="85"/>
         <source>Only top-level accounts can have an account class</source>
         <translation>Solo las cuentas de nivel superior pueden tener una clase de cuenta</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="104"/>
-        <location filename="../app/core/modify/accounts.py" line="159"/>
-        <location filename="../app/core/modify/accounts.py" line="177"/>
-        <location filename="../app/core/modify/accounts.py" line="216"/>
-        <location filename="../app/core/modify/accounts.py" line="304"/>
+        <location filename="../app/core/modify/accounts.py" line="106"/>
+        <location filename="../app/core/modify/accounts.py" line="162"/>
+        <location filename="../app/core/modify/accounts.py" line="180"/>
+        <location filename="../app/core/modify/accounts.py" line="220"/>
+        <location filename="../app/core/modify/accounts.py" line="308"/>
         <source>Account %1 was not found</source>
         <translation>No se encontró la cuenta %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="169"/>
+        <location filename="../app/core/modify/accounts.py" line="172"/>
         <source>An account cannot be its own parent</source>
         <translation>Una cuenta no puede ser su propio padre</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="185"/>
+        <location filename="../app/core/modify/accounts.py" line="188"/>
         <source>An account cannot be moved under one of its own sub-accounts</source>
         <translation>Una cuenta no puede moverse bajo una de sus propias subcuentas</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="192"/>
+        <location filename="../app/core/modify/accounts.py" line="195"/>
         <source>An account&apos;s side cannot be changed after creation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="230"/>
+        <location filename="../app/core/modify/accounts.py" line="234"/>
         <source>Account %1 still has sub-accounts; delete them first</source>
         <translation>La cuenta %1 aún tiene subcuentas; elimínelas primero</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="245"/>
+        <location filename="../app/core/modify/accounts.py" line="249"/>
         <source>Account %1 still holds entries and cannot be deleted</source>
         <translation>La cuenta %1 aún tiene asientos y no se puede eliminar</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="263"/>
+        <location filename="../app/core/modify/accounts.py" line="267"/>
         <source>Account %1 is referenced by an import rule and cannot be deleted</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/core/modify/accounts.py" line="279"/>
+        <location filename="../app/core/modify/accounts.py" line="283"/>
         <source>Account %1 has reconciliation records and cannot be deleted</source>
         <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>company_accounts</name>
+    <message>
+        <location filename="../app/core/company_accounts.py" line="66"/>
+        <source>Account %1 was not found</source>
+        <translation type="unfinished">No se encontró la cuenta %1</translation>
     </message>
 </context>
 <context>
@@ -2241,7 +2332,7 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation>(División)</translation>
     </message>
     <message>
-        <location filename="../app/core/schema.py" line="198"/>
+        <location filename="../app/core/schema.py" line="205"/>
         <source>Entry %1 is %2 and may not be deleted</source>
         <translation>El asiento %1 es %2 y no se puede eliminar</translation>
     </message>
@@ -2411,8 +2502,8 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
     <name>receipts</name>
     <message>
         <location filename="../app/core/modify/receipts.py" line="46"/>
-        <location filename="../app/core/modify/receipts.py" line="248"/>
-        <location filename="../app/core/modify/receipts.py" line="281"/>
+        <location filename="../app/core/modify/receipts.py" line="259"/>
+        <location filename="../app/core/modify/receipts.py" line="292"/>
         <source>Receipt %1 was not found</source>
         <translation>No se encontró el recibo %1</translation>
     </message>
@@ -2434,32 +2525,37 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
     </message>
     <message>
         <location filename="../app/core/modify/receipts.py" line="132"/>
-        <location filename="../app/core/modify/receipts.py" line="226"/>
+        <location filename="../app/core/modify/receipts.py" line="237"/>
         <source>Account %1 was not found</source>
         <translation>No se encontró la cuenta %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="177"/>
+        <location filename="../app/core/modify/receipts.py" line="178"/>
         <source>Entry %1 was not found</source>
         <translation>No se encontró el asiento %1</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="186"/>
+        <location filename="../app/core/modify/receipts.py" line="187"/>
         <source>Entry %1 must sit on the receipt&apos;s account</source>
         <translation>El asiento %1 debe estar en la cuenta del recibo</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="198"/>
+        <location filename="../app/core/modify/receipts.py" line="196"/>
+        <source>Entry %1 is in the wrong direction for this receipt</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../app/core/modify/receipts.py" line="209"/>
         <source>Entry %1 already has a receipt</source>
         <translation>El asiento %1 ya tiene un recibo</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="257"/>
+        <location filename="../app/core/modify/receipts.py" line="268"/>
         <source>Receipt %1 is not booked</source>
         <translation>El recibo %1 no está contabilizado</translation>
     </message>
     <message>
-        <location filename="../app/core/modify/receipts.py" line="290"/>
+        <location filename="../app/core/modify/receipts.py" line="301"/>
         <source>Receipt %1 is already booked and cannot be discarded</source>
         <translation>El recibo %1 ya está contabilizado y no se puede descartar</translation>
     </message>
