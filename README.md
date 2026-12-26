@@ -13,6 +13,10 @@ initial work by [Qwen 35B A3B](https://openrouter.ai/qwen/qwen4-35b-a3b). It is
 not "vibecoded," I've prompted features but have also done a bunch of
 fine-grained shaping of the implementation and source structure.
 
+_CAUTION:_ This project is under active development and has not had a first
+release. Document structure may change without notice and migrations may or may
+not be provided.
+
 ## Principles of Operation
 
 **BizBooks** maintains a table of *entries* which each represent a natural
