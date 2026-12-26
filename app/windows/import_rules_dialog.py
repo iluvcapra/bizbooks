@@ -39,9 +39,11 @@ from app.core.modify.import_rules import (
     reorder_import_rules,
     update_import_rule,
 )
+from app.core.rules import validate_pattern
 from app.core.types import Amount
+from app.errors import describe_error
 from app.i18n import format_placeholders
-from app.ingest.rules import validate_pattern
+from app.rule_text import pattern_problem_text, rule_row_label
 from app.windows.ui_state import UiStateMixin
 
 _FIELD_MIN_WIDTH = 300
@@ -257,13 +259,13 @@ class ImportRuleDialog(UiStateMixin, QDialog):
         name_pattern = self._name_pattern_edit.text().strip() or None
         memo_pattern = self._memo_pattern_edit.text().strip() or None
         if name_pattern is not None:
-            error = validate_pattern(name_pattern)
-            if error is not None:
-                return error
+            problem = validate_pattern(name_pattern)
+            if problem is not None:
+                return pattern_problem_text(problem)
         if memo_pattern is not None:
-            error = validate_pattern(memo_pattern)
-            if error is not None:
-                return error
+            problem = validate_pattern(memo_pattern)
+            if problem is not None:
+                return pattern_problem_text(problem)
 
         min_text = self._amount_min_edit.text().strip()
         max_text = self._amount_max_edit.text().strip()
@@ -410,7 +412,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
             values = [
                 str(rule.priority + 1),
                 self.tr("Yes") if rule.enabled else self.tr("No"),
-                rule.label,
+                rule_row_label(rule),
             ]
             for column, value in enumerate(values):
                 item = QTableWidgetItem(value)
@@ -440,7 +442,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
         try:
             rule_id = create_import_rule(dialog.rule_data())
         except ValueError as exc:
-            QMessageBox.warning(self, self.tr("Import Rule"), str(exc))
+            QMessageBox.warning(self, self.tr("Import Rule"), describe_error(exc))
             return
         self._reload(select_rule_id=rule_id)
 
@@ -454,7 +456,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
         try:
             update_import_rule(rule_id, dialog.rule_data())
         except ValueError as exc:
-            QMessageBox.warning(self, self.tr("Import Rule"), str(exc))
+            QMessageBox.warning(self, self.tr("Import Rule"), describe_error(exc))
             return
         self._reload(select_rule_id=rule_id)
 
@@ -472,7 +474,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
         try:
             delete_import_rule(rule_id)
         except ValueError as exc:
-            QMessageBox.warning(self, self.tr("Import Rule"), str(exc))
+            QMessageBox.warning(self, self.tr("Import Rule"), describe_error(exc))
             return
         self._reload()
 
@@ -488,7 +490,7 @@ class ImportRulesDialog(UiStateMixin, QDialog):
         try:
             reorder_import_rules(order)
         except ValueError as exc:
-            QMessageBox.warning(self, self.tr("Import Rule"), str(exc))
+            QMessageBox.warning(self, self.tr("Import Rule"), describe_error(exc))
             return
         moved_id = order[target]
         self._reload(select_rule_id=moved_id)

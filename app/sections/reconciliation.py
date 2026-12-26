@@ -43,6 +43,7 @@ from app.core.modify.reconciliation import (
 )
 from app.core.settings import get_setting, set_setting
 from app.core.types import PAPERCLIP_SYMBOL, ReconciliationStatus
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.util import (
     open_attachment_file,
@@ -413,7 +414,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Reconciliation"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return False
             return True
@@ -452,7 +453,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Reconciliation"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return
             load_account()
@@ -493,7 +494,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Reconciliation"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return
             load_account()
@@ -526,7 +527,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Reconciliation"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return
             load_account()
@@ -575,7 +576,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Attach Statement"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return
             if current_account_id is not None:
@@ -613,7 +614,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Reconciliation"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return
             reload_view()
@@ -681,7 +682,7 @@ class ReconciliationItem(SourceItem):
                     QCoreApplication.translate(
                         "ReconciliationItem", "Reconciliation"
                     ),
-                    str(exc),
+                    describe_error(exc),
                 )
                 return
             load_account()

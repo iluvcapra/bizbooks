@@ -59,6 +59,7 @@ from app.core.types import (
     Amount,
     ImportStatus,
 )
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
 from app.ingest.qif import import_qif
@@ -481,7 +482,7 @@ class ImportReviewItem(SourceItem):
                         QCoreApplication.translate(
                             "ImportReviewItem", "Import failed:\n%1"
                         ),
-                        exc,
+                        describe_error(exc),
                     ),
                 )
                 return
@@ -589,7 +590,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Import Rule"),
-                str(exc),
+                describe_error(exc),
             )
             return
 
@@ -897,7 +898,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Undo Import"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()
@@ -928,7 +929,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Approve Match"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()
@@ -945,7 +946,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Match Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()
@@ -959,7 +960,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Book Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         # The split dialog lets the booked line become a multi-leg
@@ -977,7 +978,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Balance With"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()
@@ -997,7 +998,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Exclude Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()
@@ -1012,7 +1013,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Unmatch Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()
@@ -1026,7 +1027,7 @@ class ImportReviewItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ImportReviewItem", "Restore Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_imports()

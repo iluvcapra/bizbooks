@@ -44,6 +44,7 @@ from app.core.types import (
     AccountSide,
     EntryStatus,
 )
+from app.errors import describe_error
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
@@ -358,7 +359,7 @@ class LedgerTable(StatusToggleMixin, AttachmentMixin, TableStateMixin, QTableWid
             QMessageBox.warning(
                 self,
                 self.tr("Delete Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self.entries_changed.emit()

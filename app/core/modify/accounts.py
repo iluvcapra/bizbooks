@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Account, Entry, ImportRule, Reconciliation
 from app.core.types import AccountClass, AccountSide
-from app.i18n import format_placeholders
 
 
 class AccountData(NamedTuple):
@@ -33,33 +32,13 @@ class AccountData(NamedTuple):
     account_class: AccountClass | None = None
 
 
-def locked_message(name: str) -> str:
-    """The refusal the booking paths raise for a locked account.
-
-    New transactions are disallowed; existing ones are untouched.
-    """
-    return format_placeholders(
-        QCoreApplication.translate(
-            "accounts",
-            "Account %1 is locked and cannot take new transactions",
-        ),
-        repr(name),
-    )
-
-
 def _clean_account_name(name: str) -> str:
-    """Validate and normalize an account name; raises ValueError if unusable."""
+    """Validate and normalize an account name; raises CoreError if unusable."""
     cleaned = name.strip()
     if not cleaned:
-        raise ValueError(
-            QCoreApplication.translate("accounts", "An account needs a name")
-        )
+        raise CoreError(ErrorCode.ACCOUNT_NAME_REQUIRED)
     if ":" in cleaned:
-        raise ValueError(
-            QCoreApplication.translate(
-                "accounts", "An account name cannot contain a colon"
-            )
-        )
+        raise CoreError(ErrorCode.ACCOUNT_NAME_HAS_COLON)
     return cleaned
 
 
@@ -75,17 +54,9 @@ def _validate_account_class(
     """
     if parent_id is None:
         if account_class is None:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "accounts", "A top-level account must have an account class"
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_CLASS_REQUIRED)
     elif account_class is not None:
-        raise ValueError(
-            QCoreApplication.translate(
-                "accounts", "Only top-level accounts can have an account class"
-            )
-        )
+        raise CoreError(ErrorCode.ACCOUNT_CLASS_ONLY_TOP_LEVEL)
 
 
 def create_account(data: AccountData) -> int:
@@ -101,14 +72,7 @@ def create_account(data: AccountData) -> int:
         if data.parent_id is not None:
             parent = session.get(Account, data.parent_id)
             if parent is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "accounts", "Account %1 was not found"
-                        ),
-                        repr(data.parent_id),
-                    )
-                )
+                raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, data.parent_id)
         account = Account(
             name=name,
             side=data.side,
@@ -157,46 +121,18 @@ def update_account(account_id: int, data: AccountData) -> None:
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
         parent = None
         if data.parent_id is not None:
             if data.parent_id == account_id:
-                raise ValueError(
-                    QCoreApplication.translate(
-                        "accounts", "An account cannot be its own parent"
-                    )
-                )
+                raise CoreError(ErrorCode.ACCOUNT_OWN_PARENT)
             parent = session.get(Account, data.parent_id)
             if parent is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "accounts", "Account %1 was not found"
-                        ),
-                        repr(data.parent_id),
-                    )
-                )
+                raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, data.parent_id)
             if _walks_up_to(account, data.parent_id):
-                raise ValueError(
-                    QCoreApplication.translate(
-                        "accounts",
-                        "An account cannot be moved under one of its own sub-accounts",
-                    )
-                )
+                raise CoreError(ErrorCode.ACCOUNT_MOVE_UNDER_DESCENDANT)
         if data.side != account.side:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "accounts",
-                    "An account's side cannot be changed after creation",
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_SIDE_IMMUTABLE)
         account.name = name
         account.parent = parent
         account.locked = data.locked
@@ -215,44 +151,21 @@ def delete_account(account_id: int) -> None:
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
         child_count = session.scalar(
             select(func.count())
             .select_from(Account)
             .where(Account.parent_id == account_id)
         )
         if child_count:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts",
-                        "Account %1 still has sub-accounts; delete them first",
-                    ),
-                    repr(account.name),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_HAS_SUBACCOUNTS, account.name)
         entry_count = session.scalar(
             select(func.count())
             .select_from(Entry)
             .where(Entry.account_id == account_id)
         )
         if entry_count:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts",
-                        "Account %1 still holds entries and cannot be deleted",
-                    ),
-                    repr(account.name),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_HAS_ENTRIES, account.name)
         rule_count = session.scalar(
             select(func.count())
             .select_from(ImportRule)
@@ -262,31 +175,15 @@ def delete_account(account_id: int) -> None:
             )
         )
         if rule_count:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts",
-                        "Account %1 is referenced by an import rule and "
-                        "cannot be deleted",
-                    ),
-                    repr(account.name),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_REFERENCED_BY_RULE, account.name)
         reconciliation_count = session.scalar(
             select(func.count())
             .select_from(Reconciliation)
             .where(Reconciliation.account_id == account_id)
         )
         if reconciliation_count:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts",
-                        "Account %1 has reconciliation records and "
-                        "cannot be deleted",
-                    ),
-                    repr(account.name),
-                )
+            raise CoreError(
+                ErrorCode.ACCOUNT_HAS_RECONCILIATIONS, account.name
             )
         session.delete(account)
 
@@ -303,13 +200,6 @@ def set_account_bank_ids(
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "accounts", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
         account.bank_id = bank_id
         account.acct_id = acct_id

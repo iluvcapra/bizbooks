@@ -25,6 +25,7 @@ from app.core.modify.contacts import (
     update_contact,
 )
 from app.core.types import ContactKind
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.ingest.vcf import import_vcf
 from app.views.source_item import SourceItem
@@ -195,7 +196,7 @@ class ContactsItem(SourceItem):
                         QCoreApplication.translate(
                             "ContactsItem", "Import failed:\n%1"
                         ),
-                        exc,
+                        describe_error(exc),
                     ),
                 )
                 return

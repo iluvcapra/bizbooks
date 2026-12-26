@@ -4,24 +4,30 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import date
+from enum import Enum, auto
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.fetch.import_rules import (
     ImportRuleRow,
     RuleCandidateRow,
     fetch_import_rules,
     fetch_rule_candidates,
 )
-from app.core.modify.accounts import locked_message
 from app.core.modify.matching import balance_import
+from app.core.rules import (
+    PatternProblem,
+    PatternProblemKind,
+    RuleSpec,
+    RuleTarget,
+    select_rule,
+    validate_pattern,
+)
 from app.core.schema import Account, ImportRule
 from app.core.types import Amount
-from app.i18n import format_placeholders
-from app.ingest.rules import RuleSpec, RuleTarget, select_rule, validate_pattern
 
 
 class ImportRuleData(NamedTuple):
@@ -34,6 +40,15 @@ class ImportRuleData(NamedTuple):
     amount_max: Amount | None
     account_id: int | None
     balancing_account_id: int
+
+
+class RuleBlockReason(Enum):
+    """Why a rule proposal cannot be applied as-is."""
+
+    ZERO_LINE = auto()
+    SOURCE_LOCKED = auto()
+    BALANCING_LOCKED = auto()
+    SAME_ACCOUNT = auto()
 
 
 class RuleProposal(NamedTuple):
@@ -51,15 +66,14 @@ class RuleProposal(NamedTuple):
     source_locked: bool
 
     rule_id: int
-    rule_label: str
 
     balancing_account_id: int
     balancing_account_name: str
     balancing_locked: bool
 
-    # None when the proposal can be applied as-is; otherwise a translated
-    # reason the row is blocked.
-    blocked_reason: str | None
+    # None when the proposal can be applied as-is; otherwise why the row
+    # is blocked.
+    blocked_reason: RuleBlockReason | None
     # True when picking a different balancing account can clear the block.
     account_fixable: bool
 
@@ -71,12 +85,19 @@ class RuleDecision(NamedTuple):
     balancing_account_id: int | None
 
 
+class RuleFailure(NamedTuple):
+    """One decision that could not be applied."""
+
+    import_id: int
+    error: CoreError
+
+
 class RuleApplicationResult(NamedTuple):
     """What applying a batch of rule decisions did."""
 
     applied: int
     left_unmatched: int
-    failed: list[tuple[int, str]]
+    failed: list[RuleFailure]
 
 
 def _clean_pattern(pattern: str | None) -> str | None:
@@ -87,25 +108,36 @@ def _clean_pattern(pattern: str | None) -> str | None:
     return cleaned or None
 
 
+def _pattern_error(problem: PatternProblem) -> CoreError:
+    """The CoreError for a rejected rule pattern."""
+    match problem.kind:
+        case PatternProblemKind.NEGATION:
+            return CoreError(ErrorCode.RULE_PATTERN_NEGATION)
+        case PatternProblemKind.INVALID:
+            return CoreError(ErrorCode.RULE_PATTERN_INVALID, problem.detail)
+        case PatternProblemKind.CATCH_ALL:
+            return CoreError(ErrorCode.RULE_PATTERN_CATCH_ALL)
+
+
 def _validate_rule_data(
     session, data: ImportRuleData
 ) -> tuple[str | None, str | None]:
     """Validate *data*; returns the cleaned (name, memo) patterns.
 
-    Raises ValueError if a pattern is invalid, the rule has no positive
+    Raises CoreError if a pattern is invalid, the rule has no positive
     condition, the amount bounds are reversed, or an account is missing,
     locked, or the same as the source account.
     """
     name_pattern = _clean_pattern(data.name_pattern)
     memo_pattern = _clean_pattern(data.memo_pattern)
     if name_pattern is not None:
-        error = validate_pattern(name_pattern)
-        if error is not None:
-            raise ValueError(error)
+        problem = validate_pattern(name_pattern)
+        if problem is not None:
+            raise _pattern_error(problem)
     if memo_pattern is not None:
-        error = validate_pattern(memo_pattern)
-        if error is not None:
-            raise ValueError(error)
+        problem = validate_pattern(memo_pattern)
+        if problem is not None:
+            raise _pattern_error(problem)
     if (
         name_pattern is None
         and memo_pattern is None
@@ -113,54 +145,28 @@ def _validate_rule_data(
         and data.amount_max is None
         and data.account_id is None
     ):
-        raise ValueError(
-            QCoreApplication.translate(
-                "import_rules",
-                "A rule needs at least one condition: a name or memo pattern, "
-                "an amount bound, or a source account",
-            )
-        )
+        raise CoreError(ErrorCode.RULE_NEEDS_CONDITION)
     if (
         data.amount_min is not None
         and data.amount_max is not None
         and data.amount_min > data.amount_max
     ):
-        raise ValueError(
-            QCoreApplication.translate(
-                "import_rules",
-                "The minimum amount cannot exceed the maximum amount",
-            )
-        )
+        raise CoreError(ErrorCode.RULE_AMOUNT_BOUNDS_REVERSED)
     balancing = session.get(Account, data.balancing_account_id)
     if balancing is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "import_rules", "Account %1 was not found"
-                ),
-                repr(data.balancing_account_id),
-            )
+        raise CoreError(
+            ErrorCode.ACCOUNT_NOT_FOUND, data.balancing_account_id
         )
     if balancing.locked:
-        raise ValueError(locked_message(balancing.name))
+        raise CoreError(
+            ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, balancing.name
+        )
     if data.account_id is not None:
         source = session.get(Account, data.account_id)
         if source is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "import_rules", "Account %1 was not found"
-                    ),
-                    repr(data.account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, data.account_id)
         if data.account_id == data.balancing_account_id:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "import_rules",
-                    "The balancing account cannot be the source account",
-                )
-            )
+            raise CoreError(ErrorCode.RULE_BALANCING_IS_SOURCE)
     return name_pattern, memo_pattern
 
 
@@ -195,14 +201,7 @@ def update_import_rule(rule_id: int, data: ImportRuleData) -> None:
     with session_scope() as session:
         rule = session.get(ImportRule, rule_id)
         if rule is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "import_rules", "Import rule %1 was not found"
-                    ),
-                    repr(rule_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORT_RULE_NOT_FOUND, rule_id)
         name_pattern, memo_pattern = _validate_rule_data(session, data)
         rule.enabled = data.enabled
         rule.name_pattern = name_pattern
@@ -218,14 +217,7 @@ def delete_import_rule(rule_id: int) -> None:
     with session_scope() as session:
         rule = session.get(ImportRule, rule_id)
         if rule is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "import_rules", "Import rule %1 was not found"
-                    ),
-                    repr(rule_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORT_RULE_NOT_FOUND, rule_id)
         session.delete(rule)
 
 
@@ -238,19 +230,14 @@ def reorder_import_rules(rule_ids: Sequence[int]) -> None:
     with session_scope() as session:
         rules = {rule.id: rule for rule in session.scalars(select(ImportRule))}
         if set(rule_ids) != set(rules) or len(rule_ids) != len(rules):
-            raise ValueError(
-                QCoreApplication.translate(
-                    "import_rules",
-                    "The rule order must list every rule exactly once",
-                )
-            )
+            raise CoreError(ErrorCode.RULE_ORDER_INCOMPLETE)
         for priority, rule_id in enumerate(rule_ids):
             rules[rule_id].priority = priority
 
 
 def _blocked_reason(
     candidate: RuleCandidateRow, rule: ImportRuleRow
-) -> tuple[str | None, bool]:
+) -> tuple[RuleBlockReason | None, bool]:
     """Why *candidate* cannot be booked against *rule*'s account, if at all.
 
     Returns (reason, account_fixable): a reason of None means the
@@ -258,41 +245,13 @@ def _blocked_reason(
     balancing account can clear the block.
     """
     if candidate.amount == 0:
-        return (
-            QCoreApplication.translate(
-                "import_rules",
-                "The line is zero and needs no counterpart",
-            ),
-            False,
-        )
+        return RuleBlockReason.ZERO_LINE, False
     if candidate.account_locked:
-        return (
-            format_placeholders(
-                QCoreApplication.translate(
-                    "import_rules", "Source account %1 is locked"
-                ),
-                repr(candidate.account_name),
-            ),
-            False,
-        )
+        return RuleBlockReason.SOURCE_LOCKED, False
     if rule.balancing_locked:
-        return (
-            format_placeholders(
-                QCoreApplication.translate(
-                    "import_rules", "Balancing account %1 is locked"
-                ),
-                repr(rule.balancing_account_name),
-            ),
-            True,
-        )
+        return RuleBlockReason.BALANCING_LOCKED, True
     if rule.balancing_account_id == candidate.account_id:
-        return (
-            QCoreApplication.translate(
-                "import_rules",
-                "The balancing account is the source account",
-            ),
-            True,
-        )
+        return RuleBlockReason.SAME_ACCOUNT, True
     return None, False
 
 
@@ -352,7 +311,6 @@ def preview_import_rules(
                 source_account_name=candidate.account_name,
                 source_locked=candidate.account_locked,
                 rule_id=row.id,
-                rule_label=row.label,
                 balancing_account_id=row.balancing_account_id,
                 balancing_account_name=row.balancing_account_name,
                 balancing_locked=row.balancing_locked,
@@ -375,15 +333,15 @@ def apply_rule_decisions(
     """
     applied = 0
     left_unmatched = 0
-    failed: list[tuple[int, str]] = []
+    failed: list[RuleFailure] = []
     for decision in decisions:
         if decision.balancing_account_id is None:
             left_unmatched += 1
             continue
         try:
             balance_import(decision.import_id, decision.balancing_account_id)
-        except ValueError as exc:
-            failed.append((decision.import_id, str(exc)))
+        except CoreError as exc:
+            failed.append(RuleFailure(decision.import_id, exc))
         else:
             applied += 1
     return RuleApplicationResult(

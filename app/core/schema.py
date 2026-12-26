@@ -4,7 +4,6 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
@@ -29,6 +28,7 @@ from sqlalchemy.orm import (
     relationship,
 )
 
+from app.core.errors import CoreError, ErrorCode
 from app.core.types import (
     CONFIRMED_STATUSES,
     AccountClass,
@@ -42,7 +42,6 @@ from app.core.types import (
     ReceiptStatus,
     ReconciliationStatus,
 )
-from app.i18n import format_placeholders
 
 # Deterministic names for constraints and indexes keep schema comparison
 # and SQLite batch table rebuilds predictable across migrations.
@@ -200,14 +199,8 @@ def _block_deletion_of_confirmed_entries(mapper, connection, target):
     refuses — cascades included.
     """
     if target.status in CONFIRMED_STATUSES:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "entries", "Entry %1 is %2 and may not be deleted"
-                ),
-                repr(target.id),
-                target.status,
-            )
+        raise CoreError(
+            ErrorCode.ENTRY_CONFIRMED_CANNOT_DELETE, target.id, target.status
         )
 
 

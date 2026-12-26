@@ -6,10 +6,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import (
     Account,
@@ -24,7 +24,6 @@ from app.core.types import (
     EntryStatus,
     ReconciliationStatus,
 )
-from app.i18n import format_placeholders
 
 
 class ReconciliationRow(NamedTuple):
@@ -208,39 +207,21 @@ def fetch_reconciliation_view(
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "reconciliation", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
 
         record: Reconciliation | None = None
         selected_ids: set[int] = set()
         if reconciliation_id is not None:
             record = session.get(Reconciliation, reconciliation_id)
             if record is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "reconciliation",
-                            "Reconciliation %1 was not found",
-                        ),
-                        repr(reconciliation_id),
-                    )
+                raise CoreError(
+                    ErrorCode.RECONCILIATION_NOT_FOUND, reconciliation_id
                 )
             if record.account_id != account_id:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "reconciliation",
-                            "Reconciliation %1 does not belong to account %2",
-                        ),
-                        repr(reconciliation_id),
-                        repr(account_id),
-                    )
+                raise CoreError(
+                    ErrorCode.RECONCILIATION_WRONG_ACCOUNT,
+                    reconciliation_id,
+                    account_id,
                 )
             statement_date = record.statement_date
             statement_balance = record.statement_balance
@@ -254,12 +235,7 @@ def fetch_reconciliation_view(
             )
 
         if statement_date is None or statement_balance is None:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "reconciliation",
-                    "A statement date and balance are required",
-                )
-            )
+            raise CoreError(ErrorCode.STATEMENT_DATE_BALANCE_REQUIRED)
 
         beginning_raw = session.scalar(
             select(func.coalesce(func.sum(Entry.amount), 0))

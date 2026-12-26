@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import date
+from enum import Enum, auto
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 
 from app.core.database import session_scope
@@ -11,6 +11,14 @@ from app.core.fetch.accounts import AccountRow, fetch_account_lookup
 from app.core.fetch.imports import fetch_matched_entry_ids
 from app.core.schema import Account, Entry, Transaction
 from app.core.types import Amount, Cents, EntryStatus
+
+
+class CounterpartyKind(Enum):
+    """How an entry's transaction counterparty is shown."""
+
+    ACCOUNT = auto()  # the other account of a two-leg transaction
+    SPLIT = auto()  # a transaction with more than two legs
+    NONE = auto()  # a single-leg transaction with no counterpart
 
 
 class EntryRow(NamedTuple):
@@ -27,7 +35,8 @@ class EntryRow(NamedTuple):
     matched: bool  # stands for an imported bank line (see fetch_matched_entry_ids)
     amount: Amount
     balance: Amount  # running balance as of this entry, over full history
-    counterparty_display: str  # sub-row text: counterparty, "(Split)", or "(None)"
+    counterparty_kind: CounterpartyKind
+    counterparty_name: str | None  # account name when kind is ACCOUNT
     counterparty_tooltip: str | None  # counterparty's full name path, when known
 
 
@@ -53,9 +62,8 @@ def fetch_entries(
     transaction ids come from each entry's transaction.
 
     Each row also carries the transaction's counterparty for the
-    statements sub-row: the other account's name for a two-leg
-    transaction, "(Split)" for one with more legs, or "(None)" for a
-    single-leg transaction.
+    statements sub-row: the other account for a two-leg transaction,
+    SPLIT for one with more legs, or NONE for a single-leg transaction.
     """
     windowed = (
         select(
@@ -110,28 +118,37 @@ def fetch_entries(
             matched=row.id in matched_ids,
             amount=row.amount,
             balance=row.running_balance,
-            counterparty_display=counterparties[(row.transaction_id, row.id)][0],
-            counterparty_tooltip=counterparties[(row.transaction_id, row.id)][1],
+            counterparty_kind=counterparties[(row.transaction_id, row.id)].kind,
+            counterparty_name=counterparties[(row.transaction_id, row.id)].name,
+            counterparty_tooltip=counterparties[(row.transaction_id, row.id)].tooltip,
         )
         for row in rows
     ]
 
 
+class _Counterparty(NamedTuple):
+    """One leg's counterparty: its kind, account name, and tooltip."""
+
+    kind: CounterpartyKind
+    name: str | None
+    tooltip: str | None
+
+
 def _counterparties(
     transaction_ids: set[int],
-) -> dict[tuple[int, int], tuple[str, str | None]]:
-    """Map each entry to its transaction's counterparty, as a mapping (transaction_id, entry_id) -> (account_name, full_name).
+) -> dict[tuple[int, int], _Counterparty]:
+    """Map each entry to its transaction's counterparty.
 
     The counterparty depends only on how many legs the transaction has:
-    a single leg has no counterpart ("(None)"), two legs show the other
-    account's name, and more than two legs show "(Split)". The tooltip is
+    a single leg has no counterpart (NONE), two legs name the other
+    account (ACCOUNT), and more than two legs are SPLIT. The tooltip is
     the counterparty account's full name path when there is one.
     """
     if not transaction_ids:
         return {}
     legs_by_transaction = _fetch_transaction_legs(transaction_ids)
     lookup = fetch_account_lookup()
-    counterparties: dict[tuple[int, int], tuple[str, str | None]] = {}
+    counterparties: dict[tuple[int, int], _Counterparty] = {}
     for transaction_id, legs in legs_by_transaction.items():
         for leg in legs:
             counterparties[(transaction_id, leg.entry_id)] = _counterparty_for_leg(
@@ -172,12 +189,16 @@ def _counterparty_for_leg(
     leg: _TransactionLeg,
     legs: list[_TransactionLeg],
     lookup: dict[int, AccountRow],
-) -> tuple[str, str | None]:
-    """The counterparty (display, tooltip) for one leg of a transaction."""
+) -> _Counterparty:
+    """The counterparty (kind, name, tooltip) for one leg of a transaction."""
     if len(legs) == 1:
-        return QCoreApplication.translate("entries", "(None)"), None
+        return _Counterparty(CounterpartyKind.NONE, None, None)
     if len(legs) == 2:
         other = next(o for o in legs if o.entry_id != leg.entry_id)
         info = lookup.get(other.account_id)
-        return other.account_name, info.full_name if info is not None else None
-    return QCoreApplication.translate("entries", "(Split)"), None
+        return _Counterparty(
+            CounterpartyKind.ACCOUNT,
+            other.account_name,
+            info.full_name if info is not None else None,
+        )
+    return _Counterparty(CounterpartyKind.SPLIT, None, None)

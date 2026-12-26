@@ -34,6 +34,7 @@ from app.core.modify.report_templates import (
     reset_report_template,
     update_report_template,
 )
+from app.errors import describe_error
 from app.reports.registry import report_class
 from app.reports.render import RenderError, render_report
 from app.reports.report_types import (
@@ -338,7 +339,9 @@ class ReportsItem(SourceItem):
         try:
             update_report_template(template_id, dialog.template_data())
         except ValueError as exc:
-            QMessageBox.warning(self._list, "Edit Report Template", str(exc))
+            QMessageBox.warning(
+                self._list, "Edit Report Template", describe_error(exc)
+            )
             return
         self._reload_templates(select_id=template_id)
 
@@ -352,7 +355,9 @@ class ReportsItem(SourceItem):
         try:
             reset_report_template(template_id)
         except ValueError as exc:
-            QMessageBox.warning(self._list, "Reset Report Template", str(exc))
+            QMessageBox.warning(
+                self._list, "Reset Report Template", describe_error(exc)
+            )
             return
         self._reload_templates(select_id=template_id)
 
@@ -373,7 +378,9 @@ class ReportsItem(SourceItem):
         try:
             delete_report_template(template_id)
         except ValueError as exc:
-            QMessageBox.warning(self._list, "Delete Report Template", str(exc))
+            QMessageBox.warning(
+                self._list, "Delete Report Template", describe_error(exc)
+            )
             return
         self._reload_templates()
 
@@ -436,7 +443,9 @@ class ReportsItem(SourceItem):
                     exclude_unbalanced=exclude_unbalanced,
                 )
         except ValueError as exc:
-            QMessageBox.warning(self._list, "Generate Report", str(exc))
+            QMessageBox.warning(
+                self._list, "Generate Report", describe_error(exc)
+            )
             return
         try:
             pdf = render_report(template.source, data)

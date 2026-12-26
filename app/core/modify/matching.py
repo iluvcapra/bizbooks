@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.core.modify.accounts import locked_message
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import (
     Account,
     Entry,
@@ -16,7 +15,6 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.types import AccountSide, EntryStatus, ImportStatus
-from app.i18n import format_placeholders
 
 
 def unmatch_import(import_id: int) -> None:
@@ -35,24 +33,9 @@ def unmatch_import(import_id: int) -> None:
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
         if record is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Imported transaction %1 was not found"
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_FOUND, import_id)
         if record.status is not ImportStatus.MATCHED or record.entry_id is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 is not matched to an entry",
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_MATCHED, import_id)
         if not record.booked_entry and record.entry is not None:
             # Revert what the match wrote, leaving user changes alone.
             # A booked entry carries the line's fields of its own and is
@@ -118,35 +101,12 @@ def approve_tentative_match(import_id: int) -> None:
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
         if record is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Imported transaction %1 was not found"
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_FOUND, import_id)
         if record.status is not ImportStatus.TENTATIVE_MATCH:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 is not a tentative match",
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_TENTATIVE, import_id)
         entry = record.entry
         if entry is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 has no suggested entry",
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NO_SUGGESTION, import_id)
         # One entry stands for at most one bank line: refuse if another
         # matched line already claims it.
         claimed = session.scalar(
@@ -158,15 +118,7 @@ def approve_tentative_match(import_id: int) -> None:
             )
         )
         if claimed:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Entry %1 already stands for another imported line",
-                    ),
-                    repr(entry.id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_ALREADY_CLAIMED, entry.id)
         _backfill_confirmed_entry(
             entry, record.fitid, record.reference, record.name, record.memo
         )
@@ -181,26 +133,13 @@ def _awaiting_record(session: Session, import_id: int) -> ImportedTransaction:
     """
     record = session.get(ImportedTransaction, import_id)
     if record is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "matching", "Imported transaction %1 was not found"
-                ),
-                repr(import_id),
-            )
-        )
+        raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_FOUND, import_id)
     if record.status not in (
         ImportStatus.UNMATCHED,
         ImportStatus.TENTATIVE_MATCH,
     ):
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "matching",
-                    "Imported transaction %1 is not awaiting review",
-                ),
-                repr(import_id),
-            )
+        raise CoreError(
+            ErrorCode.IMPORTED_TRANSACTION_NOT_AWAITING_REVIEW, import_id
         )
     return record
 
@@ -220,7 +159,9 @@ def _book_record(
     """
     account = record.account
     if account.locked:
-        raise ValueError(locked_message(account.name))
+        raise CoreError(
+            ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, account.name
+        )
     # Release a tentative match: booking decides the line needs a
     # fresh entry, so the suggested counterpart is let go.
     record.entry = None
@@ -280,27 +221,13 @@ def balance_import(import_id: int, account_id: int) -> int:
         record = _awaiting_record(session, import_id)
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
         if record.amount == 0:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 is zero and needs no "
-                        "counterpart",
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_ZERO, import_id)
         if account.locked:
-            raise ValueError(locked_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, account.name
+            )
         txn, entry = _book_record(record)
         # The booked entry's signed amount on the debit-positive scale
         # is the whole imbalance; the counterpart leg contributes the
@@ -339,26 +266,13 @@ def exclude_import(import_id: int) -> None:
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
         if record is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Imported transaction %1 was not found"
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_FOUND, import_id)
         if record.status not in (
             ImportStatus.UNMATCHED,
             ImportStatus.TENTATIVE_MATCH,
         ):
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 is not awaiting review",
-                    ),
-                    repr(import_id),
-                )
+            raise CoreError(
+                ErrorCode.IMPORTED_TRANSACTION_NOT_AWAITING_REVIEW, import_id
             )
         record.entry = None
         record.status = ImportStatus.EXCLUDED
@@ -372,24 +286,9 @@ def restore_import(import_id: int) -> None:
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
         if record is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Imported transaction %1 was not found"
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_FOUND, import_id)
         if record.status is not ImportStatus.EXCLUDED:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 is not excluded",
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_EXCLUDED, import_id)
         record.status = ImportStatus.UNMATCHED
 
 
@@ -409,46 +308,19 @@ def match_import(import_id: int, entry_id: int) -> None:
     with session_scope() as session:
         record = session.get(ImportedTransaction, import_id)
         if record is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Imported transaction %1 was not found"
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORTED_TRANSACTION_NOT_FOUND, import_id)
         if record.status not in (
             ImportStatus.UNMATCHED,
             ImportStatus.TENTATIVE_MATCH,
         ):
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Imported transaction %1 is not awaiting review",
-                    ),
-                    repr(import_id),
-                )
+            raise CoreError(
+                ErrorCode.IMPORTED_TRANSACTION_NOT_AWAITING_REVIEW, import_id
             )
         entry = session.get(Entry, entry_id)
         if entry is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Entry %1 was not found"
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_NOT_FOUND, entry_id)
         if entry.account_id != record.account_id:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Entry %1 must sit on the line's account"
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_WRONG_ACCOUNT_FOR_LINE, entry_id)
         # One entry stands for at most one bank line: refuse if another
         # matched line already claims it. Tentative matches do not claim
         # an entry, so they never block a match.
@@ -461,15 +333,7 @@ def match_import(import_id: int, entry_id: int) -> None:
             )
         )
         if claimed:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching",
-                        "Entry %1 already stands for another imported line",
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_ALREADY_CLAIMED, entry_id)
         _backfill_confirmed_entry(
             entry, record.fitid, record.reference, record.name, record.memo
         )
@@ -493,14 +357,7 @@ def undo_import(import_id: int) -> int:
     with session_scope() as session:
         run = session.get(ImportRun, import_id)
         if run is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "matching", "Import run %1 was not found"
-                    ),
-                    repr(import_id),
-                )
-            )
+            raise CoreError(ErrorCode.IMPORT_RUN_NOT_FOUND, import_id)
         records = session.scalars(
             select(ImportedTransaction).where(
                 ImportedTransaction.import_id == import_id

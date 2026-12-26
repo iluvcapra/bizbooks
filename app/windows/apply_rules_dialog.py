@@ -25,6 +25,7 @@ from app.core.modify.import_rules import (
 )
 from app.core.types import LOCK_SYMBOL
 from app.i18n import format_placeholders
+from app.rule_text import blocked_reason_text, rule_row_label
 from app.util import money_item
 from app.windows.ui_state import UiStateMixin
 
@@ -226,13 +227,17 @@ class ApplyRulesDialog(UiStateMixin, QDialog):
             )
             apply_item.setCheckState(Qt.CheckState.Unchecked)
             note = format_placeholders(
-                self.tr("Blocked: %1"), proposal.blocked_reason
+                self.tr("Blocked: %1"),
+                blocked_reason_text(
+                    proposal.blocked_reason,
+                    source_account_name=proposal.source_account_name,
+                    balancing_account_name=proposal.balancing_account_name,
+                ),
             )
 
-        rule_item = QTableWidgetItem(proposal.rule_label)
-        rule_item.setToolTip(
-            _rule_tooltip(self._rules_by_id.get(proposal.rule_id))
-        )
+        rule = self._rules_by_id.get(proposal.rule_id)
+        rule_item = QTableWidgetItem(rule_row_label(rule) if rule else "")
+        rule_item.setToolTip(_rule_tooltip(rule))
         balancing_name = proposal.balancing_account_name
         if proposal.balancing_locked:
             balancing_name = f"{balancing_name} {LOCK_SYMBOL}"

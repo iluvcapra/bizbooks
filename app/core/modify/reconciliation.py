@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import delete, func, select
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import (
     Account,
     Attachment,
@@ -24,7 +24,6 @@ from app.core.types import (
     EntryStatus,
     ReconciliationStatus,
 )
-from app.i18n import format_placeholders
 
 
 def _amount_from_cents(value: int | Decimal | None) -> Amount:
@@ -43,58 +42,26 @@ def _amount_from_cents(value: int | Decimal | None) -> Amount:
 def _reconciliation_or_raise(
     session: Session, reconciliation_id: int
 ) -> Reconciliation:
-    """Fetch a reconciliation or raise a translated ValueError."""
+    """Fetch a reconciliation or raise CoreError."""
     record = session.get(Reconciliation, reconciliation_id)
     if record is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "reconciliation", "Reconciliation %1 was not found"
-                ),
-                repr(reconciliation_id),
-            )
-        )
+        raise CoreError(ErrorCode.RECONCILIATION_NOT_FOUND, reconciliation_id)
     return record
 
 
 def _account_or_raise(session: Session, account_id: int) -> Account:
-    """Fetch an account or raise a translated ValueError."""
+    """Fetch an account or raise CoreError."""
     account = session.get(Account, account_id)
     if account is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "reconciliation", "Account %1 was not found"
-                ),
-                repr(account_id),
-            )
-        )
+        raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
     return account
 
 
-def _locked_account_message(name: str) -> str:
-    """The refusal raised when reconciling a locked account."""
-    return format_placeholders(
-        QCoreApplication.translate(
-            "reconciliation",
-            "Account %1 is locked and cannot be reconciled",
-        ),
-        repr(name),
-    )
-
-
 def _entry_or_raise(session: Session, entry_id: int) -> Entry:
-    """Fetch an entry or raise a translated ValueError."""
+    """Fetch an entry or raise CoreError."""
     entry = session.get(Entry, entry_id)
     if entry is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "reconciliation", "Entry %1 was not found"
-                ),
-                repr(entry_id),
-            )
-        )
+        raise CoreError(ErrorCode.ENTRY_NOT_FOUND, entry_id)
     return entry
 
 
@@ -112,7 +79,9 @@ def start_reconciliation(
     with session_scope() as session:
         account = _account_or_raise(session, account_id)
         if account.locked:
-            raise ValueError(_locked_account_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_RECONCILIATION, account.name
+            )
         existing = session.scalars(
             select(Reconciliation).where(
                 Reconciliation.account_id == account_id,
@@ -120,14 +89,8 @@ def start_reconciliation(
             )
         ).first()
         if existing is not None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "reconciliation",
-                        "Account %1 already has a reconciliation in progress",
-                    ),
-                    repr(account.name),
-                )
+            raise CoreError(
+                ErrorCode.RECONCILIATION_ALREADY_IN_PROGRESS, account.name
             )
         record = Reconciliation(
             account_id=account_id,
@@ -168,15 +131,12 @@ def update_reconciliation(
     with session_scope() as session:
         record = _reconciliation_or_raise(session, reconciliation_id)
         if record.status != ReconciliationStatus.IN_PROGRESS:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "reconciliation",
-                    "Completed reconciliations cannot be changed",
-                )
-            )
+            raise CoreError(ErrorCode.RECONCILIATION_COMPLETED_IMMUTABLE)
         account = _account_or_raise(session, record.account_id)
         if account.locked:
-            raise ValueError(_locked_account_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_RECONCILIATION, account.name
+            )
         record.statement_date = statement_date
         record.statement_balance = statement_balance
         late_entry_ids = (
@@ -205,47 +165,22 @@ def set_reconciliation_entry(
     with session_scope() as session:
         record = _reconciliation_or_raise(session, reconciliation_id)
         if record.status != ReconciliationStatus.IN_PROGRESS:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "reconciliation",
-                    "Completed reconciliations cannot be changed",
-                )
-            )
+            raise CoreError(ErrorCode.RECONCILIATION_COMPLETED_IMMUTABLE)
         account = _account_or_raise(session, record.account_id)
         if account.locked:
-            raise ValueError(_locked_account_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_RECONCILIATION, account.name
+            )
         entry = _entry_or_raise(session, entry_id)
         if entry.account_id != record.account_id:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "reconciliation",
-                        "Entry %1 does not belong to this account",
-                    ),
-                    repr(entry_id),
-                )
+            raise CoreError(
+                ErrorCode.ENTRY_WRONG_ACCOUNT_FOR_RECONCILIATION, entry_id
             )
         if entry.status == EntryStatus.RECONCILED:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "reconciliation",
-                        "Entry %1 is already reconciled",
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_ALREADY_RECONCILED, entry_id)
         transaction = session.get(Transaction, entry.transaction_id)
         if transaction is not None and transaction.date > record.statement_date:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "reconciliation",
-                        "Entry %1 is after the statement date",
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_AFTER_STATEMENT_DATE, entry_id)
         existing = session.get(
             ReconciliationEntry, (reconciliation_id, entry_id)
         )
@@ -273,15 +208,12 @@ def finish_reconciliation(reconciliation_id: int) -> None:
     with session_scope() as session:
         record = _reconciliation_or_raise(session, reconciliation_id)
         if record.status != ReconciliationStatus.IN_PROGRESS:
-            raise ValueError(
-                QCoreApplication.translate(
-                    "reconciliation",
-                    "Reconciliation is not in progress",
-                )
-            )
+            raise CoreError(ErrorCode.RECONCILIATION_NOT_IN_PROGRESS)
         account = _account_or_raise(session, record.account_id)
         if account.locked:
-            raise ValueError(_locked_account_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_RECONCILIATION, account.name
+            )
 
         beginning_raw = session.scalar(
             select(func.coalesce(func.sum(Entry.amount), 0))
@@ -310,14 +242,8 @@ def finish_reconciliation(reconciliation_id: int) -> None:
         cleared_balance = beginning_balance + selected_balance
         difference = record.statement_balance - cleared_balance
         if difference != Decimal(0):
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "reconciliation",
-                        "Reconciliation is out of balance by %1",
-                    ),
-                    f"{abs(difference):,.2f}",
-                )
+            raise CoreError(
+                ErrorCode.RECONCILIATION_OUT_OF_BALANCE, abs(difference)
             )
 
         for join_row, entry, entry_date in rows:

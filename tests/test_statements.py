@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QDate, QPoint, QRect, Qt
+from PySide6.QtCore import QDate, QPoint, QRect, Qt
 from PySide6.QtGui import QPaintEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -21,7 +21,7 @@ from sqlalchemy import select
 
 import app.sections.statements as statements_mod
 from app.core.database import initialize
-from app.core.fetch import fetch_accounts, fetch_entries
+from app.core.fetch import CounterpartyKind, fetch_accounts, fetch_entries
 from app.core.modify.accounts import (
     AccountData,
     create_account,
@@ -286,21 +286,20 @@ def test_statements_counterparty(counterparty_db):
 
     # Two-leg transfer: the counterparty is the other account.
     transfer = by_date[date(2026, 1, 1)]
-    assert transfer.counterparty_display == "Savings"
+    assert transfer.counterparty_kind is CounterpartyKind.ACCOUNT
+    assert transfer.counterparty_name == "Savings"
     assert transfer.counterparty_tooltip == "Savings"
 
-    # Three-leg split: the counterparty is "(Split)".
+    # Three-leg split: the counterparty is a split.
     split = by_date[date(2026, 2, 1)]
-    assert split.counterparty_display == QCoreApplication.translate(
-        "entries", "(Split)"
-    )
+    assert split.counterparty_kind is CounterpartyKind.SPLIT
+    assert split.counterparty_name is None
     assert split.counterparty_tooltip is None
 
-    # Single-leg entry: the counterparty is "(None)".
+    # Single-leg entry: the counterparty is none.
     single_leg = by_date[date(2026, 3, 1)]
-    assert single_leg.counterparty_display == QCoreApplication.translate(
-        "entries", "(None)"
-    )
+    assert single_leg.counterparty_kind is CounterpartyKind.NONE
+    assert single_leg.counterparty_name is None
     assert single_leg.counterparty_tooltip is None
 
 

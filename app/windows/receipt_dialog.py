@@ -43,6 +43,7 @@ from app.core.modify.receipts import (
     save_receipt_details,
 )
 from app.core.types import AccountSide
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.views.receipt_preview import ReceiptPreview
 from app.windows.match_dialog import MatchDialog
@@ -528,7 +529,9 @@ class ReceiptDialog(UiStateMixin, QDialog):
             QMessageBox.critical(
                 self,
                 self.tr("Book Receipt"),
-                format_placeholders(self.tr("Matching failed:\n%1"), exc),
+                format_placeholders(
+                    self.tr("Matching failed:\n%1"), describe_error(exc)
+                ),
             )
             return
         self.accept()
@@ -551,7 +554,9 @@ class ReceiptDialog(UiStateMixin, QDialog):
             QMessageBox.critical(
                 self,
                 self.tr("Book Receipt"),
-                format_placeholders(self.tr("Saving failed:\n%1"), exc),
+                format_placeholders(
+                    self.tr("Saving failed:\n%1"), describe_error(exc)
+                ),
             )
             return
         self.accept()
@@ -576,7 +581,9 @@ class ReceiptDialog(UiStateMixin, QDialog):
             QMessageBox.critical(
                 self,
                 self.tr("Book Receipt"),
-                format_placeholders(self.tr("Booking failed:\n%1"), exc),
+                format_placeholders(
+                    self.tr("Booking failed:\n%1"), describe_error(exc)
+                ),
             )
             return
         self.accept()

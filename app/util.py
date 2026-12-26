@@ -34,6 +34,7 @@ from app.core.types import (
     Debit,
     EntryStatus,
 )
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.windows.account_dialog import AccountDialog
 
@@ -411,6 +412,8 @@ def create_account_via_dialog(parent: QWidget) -> int | None:
         return create_account(dialog.account_data())
     except ValueError as exc:
         QMessageBox.warning(
-            parent, QCoreApplication.translate("util", "New Account"), str(exc)
+            parent,
+            QCoreApplication.translate("util", "New Account"),
+            describe_error(exc),
         )
         return None

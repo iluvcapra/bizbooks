@@ -1,9 +1,11 @@
 # Translation catalogs
 
 The `.ts` files here are the source catalogs extracted from the app's
-`tr()` / `QCoreApplication.translate()` calls. The compiled `.qm` files
-live in `app/translations/` and are loaded at startup by
-`app.i18n.install_translators`.
+`tr()` / `QCoreApplication.translate()` calls in the presentation layer.
+The core layer (`app/core/`) is Qt-free and holds no translatable text:
+it raises symbolic `CoreError` codes, which `app.errors` renders in the
+active catalog. The compiled `.qm` files live in `app/translations/` and
+are loaded at startup by `app.i18n.install_translators`.
 
 ## Workflow
 

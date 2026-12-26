@@ -17,6 +17,7 @@ from app.core.fetch import (
 from app.core.modify.accounts import delete_account
 from app.core.modify.import_rules import (
     ImportRuleData,
+    RuleBlockReason,
     RuleDecision,
     apply_import_rules,
     apply_rule_decisions,
@@ -26,17 +27,17 @@ from app.core.modify.import_rules import (
     reorder_import_rules,
     update_import_rule,
 )
-from app.core.schema import Account, ImportedTransaction, ImportRun
-from app.core.types import AccountSide, ImportStatus
-from app.ingest.qif import import_qif
-from app.ingest.rules import (
+from app.core.rules import (
     RuleSpec,
     RuleTarget,
-    rule_label,
     rule_matches,
     select_rule,
     validate_pattern,
 )
+from app.core.schema import Account, ImportedTransaction, ImportRun
+from app.core.types import AccountSide, ImportStatus
+from app.ingest.qif import import_qif
+from app.rule_text import rule_label, rule_row_label
 
 TEST_FILES = Path(__file__).parent / "test_files"
 BANK_QIF = TEST_FILES / "sample-bank-statement.qif"
@@ -288,8 +289,9 @@ def test_fetched_rule_label_uses_account_names(tmp_path):
     expenses = _add_account(db, "Expenses")
     create_import_rule(_rule_data(expenses, name_pattern="coffee"))
     rule = fetch_import_rules()[0]
-    assert "coffee" in rule.label
-    assert "Expenses" in rule.label
+    label = rule_row_label(rule)
+    assert "coffee" in label
+    assert "Expenses" in label
 
 
 # --- Rule CRUD and validation ---
@@ -495,13 +497,13 @@ def test_preview_blocked_reasons(tmp_path):
         session.get(Account, locked_source).locked = True
         session.get(Account, to_lock).locked = True
     proposals = {p.name: p for p in preview_import_rules()}
-    assert proposals["zero-line"].blocked_reason is not None
+    assert proposals["zero-line"].blocked_reason is RuleBlockReason.ZERO_LINE
     assert proposals["zero-line"].account_fixable is False
-    assert proposals["locked-source"].blocked_reason is not None
+    assert proposals["locked-source"].blocked_reason is RuleBlockReason.SOURCE_LOCKED
     assert proposals["locked-source"].account_fixable is False
-    assert proposals["locked-balance"].blocked_reason is not None
+    assert proposals["locked-balance"].blocked_reason is RuleBlockReason.BALANCING_LOCKED
     assert proposals["locked-balance"].account_fixable is True
-    assert proposals["same-account"].blocked_reason is not None
+    assert proposals["same-account"].blocked_reason is RuleBlockReason.SAME_ACCOUNT
     assert proposals["same-account"].account_fixable is True
 
 
@@ -598,7 +600,7 @@ def test_apply_decisions_isolates_failures(tmp_path):
     )
     assert result.applied == 1
     assert len(result.failed) == 1
-    assert result.failed[0][0] == zero
+    assert result.failed[0].import_id == zero
     assert _record(db, good).status is ImportStatus.MATCHED
     assert _record(db, zero).status is ImportStatus.UNMATCHED
 

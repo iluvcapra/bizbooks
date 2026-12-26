@@ -6,12 +6,11 @@ from collections.abc import Sequence
 from datetime import date
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import update as sql_update
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.core.modify.accounts import locked_message
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import (
     CONFIRMED_STATUSES,
@@ -20,7 +19,6 @@ from app.core.types import (
     Debit,
     EntryStatus,
 )
-from app.i18n import format_placeholders
 
 
 class SplitLeg(NamedTuple):
@@ -72,41 +70,20 @@ def add_counterpart_entry(transaction_id: int, account_id: int) -> Amount:
     locked.
     """
     if not can_counter(transaction_id):
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "transactions",
-                    "Transaction %1 cannot be countered: it must hold exactly "
-                    "one non-zero entry",
-                ),
-                repr(transaction_id),
-            )
-        )
+        raise CoreError(ErrorCode.TRANSACTION_CANNOT_COUNTER, transaction_id)
     with session_scope() as session:
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
         if account.locked:
-            raise ValueError(locked_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, account.name
+            )
         txn = session.get(Transaction, transaction_id)
         if txn is None:
             # can_counter passed a moment ago in its own session; only a
             # concurrent deletion between the two could trip this.
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Transaction %1 was not found"
-                    ),
-                    repr(transaction_id),
-                )
-            )
+            raise CoreError(ErrorCode.TRANSACTION_NOT_FOUND, transaction_id)
         entry = txn.entries[0]
         # The single entry's signed amount on the debit-positive scale.
         imbalance: Debit = (
@@ -145,16 +122,11 @@ def add_legs(
     for leg in legs:
         account = session.get(Account, leg.account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Account %1 was not found"
-                    ),
-                    repr(leg.account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, leg.account_id)
         if account.locked:
-            raise ValueError(locked_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, account.name
+            )
         # The stored amount must contribute leg.amount on the
         # debit-positive scale; credit-side accounts store the opposite
         # sign.
@@ -188,14 +160,7 @@ def add_split_entries(transaction_id: int, legs: Sequence[SplitLeg]) -> None:
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
         if txn is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Transaction %1 was not found"
-                    ),
-                    repr(transaction_id),
-                )
-            )
+            raise CoreError(ErrorCode.TRANSACTION_NOT_FOUND, transaction_id)
         add_legs(session, txn, legs)
 
 
@@ -248,28 +213,16 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
         for update in updates:
             entry = session.get(Entry, update.entry_id)
             if entry is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions", "Entry %1 was not found"
-                        ),
-                        repr(update.entry_id),
-                    )
-                )
+                raise CoreError(ErrorCode.ENTRY_NOT_FOUND, update.entry_id)
             account = session.get(Account, update.account_id)
             if account is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions", "Account %1 was not found"
-                        ),
-                        repr(update.account_id),
-                    )
-                )
+                raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, update.account_id)
             # Moving an entry onto a locked account books it there; an
             # entry already on the locked account is merely rewritten.
             if entry.account_id != update.account_id and account.locked:
-                raise ValueError(locked_message(account.name))
+                raise CoreError(
+                    ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, account.name
+                )
             # A reconciled entry's amount and status are immutable: the
             # reconciliation was balanced against them. A cleared or
             # reconciled entry's account is immutable too, unless the
@@ -280,27 +233,17 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
                 and update.status is not None
                 and update.status != entry.status
             ):
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions",
-                            "Entry %1 is reconciled and its status cannot be changed",
-                        ),
-                        repr(update.entry_id),
-                    )
+                raise CoreError(
+                    ErrorCode.ENTRY_RECONCILED_STATUS_IMMUTABLE,
+                    update.entry_id,
                 )
             if (
                 entry.status == EntryStatus.RECONCILED
                 and update.amount != entry.amount
             ):
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions",
-                            "Entry %1 is reconciled; its amount cannot be changed",
-                        ),
-                        repr(update.entry_id),
-                    )
+                raise CoreError(
+                    ErrorCode.ENTRY_RECONCILED_AMOUNT_IMMUTABLE,
+                    update.entry_id,
                 )
             if (
                 entry.status in CONFIRMED_STATUSES
@@ -310,14 +253,9 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
                 )
                 and update.account_id != entry.account_id
             ):
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions",
-                            "Entry %1 is cleared or reconciled; its account cannot be changed",
-                        ),
-                        repr(update.entry_id),
-                    )
+                raise CoreError(
+                    ErrorCode.ENTRY_CONFIRMED_ACCOUNT_IMMUTABLE,
+                    update.entry_id,
                 )
             entry.account = account
             entry.name = update.name
@@ -326,17 +264,6 @@ def update_transaction_entries(updates: Sequence[EntryUpdate]) -> None:
             entry.amount = update.amount
             if update.status is not None:
                 entry.status = update.status
-
-
-def _locked_entry_message(name: str) -> str:
-    """The refusal raised when removing an entry on a locked account."""
-    return format_placeholders(
-        QCoreApplication.translate(
-            "transactions",
-            "Account %1 is locked; its entries cannot be removed",
-        ),
-        repr(name),
-    )
 
 
 def delete_entries(entry_ids: Sequence[int]) -> None:
@@ -351,16 +278,12 @@ def delete_entries(entry_ids: Sequence[int]) -> None:
         for entry_id in entry_ids:
             entry = session.get(Entry, entry_id)
             if entry is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "transactions", "Entry %1 was not found"
-                        ),
-                        repr(entry_id),
-                    )
-                )
+                raise CoreError(ErrorCode.ENTRY_NOT_FOUND, entry_id)
             if entry.account.locked:
-                raise ValueError(_locked_entry_message(entry.account.name))
+                raise CoreError(
+                    ErrorCode.ACCOUNT_LOCKED_FOR_ENTRY_REMOVAL,
+                    entry.account.name,
+                )
             session.delete(entry)
 
 
@@ -380,17 +303,13 @@ def delete_transaction(transaction_id: int) -> None:
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
         if txn is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Transaction %1 was not found"
-                    ),
-                    repr(transaction_id),
-                )
-            )
+            raise CoreError(ErrorCode.TRANSACTION_NOT_FOUND, transaction_id)
         for entry in txn.entries:
             if entry.account.locked:
-                raise ValueError(_locked_entry_message(entry.account.name))
+                raise CoreError(
+                    ErrorCode.ACCOUNT_LOCKED_FOR_ENTRY_REMOVAL,
+                    entry.account.name,
+                )
         session.execute(
             sql_update(Attachment)
             .where(
@@ -414,25 +333,13 @@ def update_transaction_date(transaction_id: int, new_date: date) -> None:
     with session_scope() as session:
         txn = session.get(Transaction, transaction_id)
         if txn is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Transaction %1 was not found"
-                    ),
-                    repr(transaction_id),
-                )
-            )
+            raise CoreError(ErrorCode.TRANSACTION_NOT_FOUND, transaction_id)
         if new_date != txn.date and any(
             entry.status in CONFIRMED_STATUSES for entry in txn.entries
         ):
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions",
-                        "Transaction %1 contains a cleared or reconciled entry; its date cannot be changed",
-                    ),
-                    repr(transaction_id),
-                )
+            raise CoreError(
+                ErrorCode.TRANSACTION_CONFIRMED_DATE_IMMUTABLE,
+                transaction_id,
             )
         txn.date = new_date
 
@@ -447,25 +354,12 @@ def set_entry_status(entry_id: int, status: EntryStatus) -> None:
     with session_scope() as session:
         entry = session.get(Entry, entry_id)
         if entry is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions", "Entry %1 was not found"
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_NOT_FOUND, entry_id)
         if (
             entry.status == EntryStatus.RECONCILED
             and status != EntryStatus.RECONCILED
         ):
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "transactions",
-                        "Entry %1 is reconciled and its status cannot be changed",
-                    ),
-                    repr(entry_id),
-                )
+            raise CoreError(
+                ErrorCode.ENTRY_RECONCILED_STATUS_IMMUTABLE, entry_id
             )
         entry.status = status

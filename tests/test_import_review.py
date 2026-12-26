@@ -22,11 +22,13 @@ from sqlalchemy import select
 
 import app.sections.import_review as import_review_mod
 from app.core.database import initialize
+from app.core.errors import CoreError, ErrorCode
 from app.core.fetch import fetch_import_rules, fetch_imported_rows
 from app.core.modify.import_rules import (
     ImportRuleData,
     RuleApplicationResult,
     RuleDecision,
+    RuleFailure,
     apply_rule_decisions,
     create_import_rule,
 )
@@ -1132,7 +1134,11 @@ def test_rule_result_message_variants():
 
     mixed = _rule_result_message(
         RuleApplicationResult(
-            applied=0, left_unmatched=3, failed=[(1, "boom")]
+            applied=0,
+            left_unmatched=3,
+            failed=[
+                RuleFailure(1, CoreError(ErrorCode.ACCOUNT_NOT_FOUND, 1))
+            ],
         )
     )
     assert "0" in mixed

@@ -27,6 +27,7 @@ from app.core.database import default_database
 from app.core.fetch import ReceiptRow, fetch_receipts
 from app.core.modify.receipts import discard_receipt, unmatch_receipt
 from app.core.types import ReceiptStatus
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.ingest.receipts import import_receipts
 from app.util import money_item
@@ -353,7 +354,7 @@ class ReceiptsItem(SourceItem):
                     QCoreApplication.translate(
                         "ReceiptsItem", "Import failed:\n%1"
                     ),
-                    exc,
+                    describe_error(exc),
                 ),
             )
             return
@@ -402,7 +403,7 @@ class ReceiptsItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ReceiptsItem", "Unmatch Receipt"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_receipts()
@@ -424,7 +425,7 @@ class ReceiptsItem(SourceItem):
             QMessageBox.warning(
                 self._table,
                 QCoreApplication.translate("ReceiptsItem", "Discard Receipt"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload_receipts()

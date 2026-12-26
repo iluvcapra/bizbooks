@@ -7,6 +7,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import ReportTemplate
 from app.reports.templates import BUILT_IN_TEMPLATES
 
@@ -22,7 +23,7 @@ def _clean_template_name(name: str) -> str:
     """Validate and normalize a report template name."""
     cleaned = name.strip()
     if not cleaned:
-        raise ValueError("A report template needs a name")
+        raise CoreError(ErrorCode.REPORT_TEMPLATE_NAME_REQUIRED)
     return cleaned
 
 
@@ -34,7 +35,7 @@ def _ensure_unique_template_name(
     if exclude_id is not None:
         stmt = stmt.where(ReportTemplate.id != exclude_id)
     if session.scalars(stmt).first() is not None:
-        raise ValueError(f"A report template named {name!r} already exists")
+        raise CoreError(ErrorCode.REPORT_TEMPLATE_NAME_TAKEN, name)
 
 
 def create_report_template(data: ReportTemplateData) -> int:
@@ -66,7 +67,7 @@ def update_report_template(
     with session_scope() as session:
         template = session.get(ReportTemplate, template_id)
         if template is None:
-            raise ValueError(f"Report template {template_id!r} was not found")
+            raise CoreError(ErrorCode.REPORT_TEMPLATE_NOT_FOUND, template_id)
         _ensure_unique_template_name(session, name, exclude_id=template_id)
         template.name = name
         template.source = data.source
@@ -82,9 +83,9 @@ def delete_report_template(template_id: int) -> None:
     with session_scope() as session:
         template = session.get(ReportTemplate, template_id)
         if template is None:
-            raise ValueError(f"Report template {template_id!r} was not found")
+            raise CoreError(ErrorCode.REPORT_TEMPLATE_NOT_FOUND, template_id)
         if template.built_in:
-            raise ValueError("Built-in report templates cannot be deleted")
+            raise CoreError(ErrorCode.REPORT_TEMPLATE_BUILTIN_CANNOT_DELETE)
         session.delete(template)
 
 
@@ -97,14 +98,12 @@ def reset_report_template(template_id: int) -> None:
     with session_scope() as session:
         template = session.get(ReportTemplate, template_id)
         if template is None:
-            raise ValueError(f"Report template {template_id!r} was not found")
+            raise CoreError(ErrorCode.REPORT_TEMPLATE_NOT_FOUND, template_id)
         if not template.built_in:
-            raise ValueError("Only built-in report templates can be reset")
+            raise CoreError(ErrorCode.REPORT_TEMPLATE_NOT_BUILTIN)
         factory = next(
             (t for t in BUILT_IN_TEMPLATES if t.name == template.name), None
         )
         if factory is None:
-            raise ValueError(
-                f"No factory template named {template.name!r}"
-            )
+            raise CoreError(ErrorCode.REPORT_TEMPLATE_NO_FACTORY, template.name)
         template.source = factory.source

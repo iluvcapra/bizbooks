@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
-
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Contact
 from app.core.types import ContactKind
-from app.i18n import format_placeholders
 
 
 class ContactData(NamedTuple):
@@ -43,9 +41,7 @@ def create_contact(data: ContactData) -> int:
     """
     name = data.name.strip()
     if not name:
-        raise ValueError(
-            QCoreApplication.translate("contacts", "A contact needs a name")
-        )
+        raise CoreError(ErrorCode.CONTACT_NAME_REQUIRED)
     with session_scope() as session:
         contact = Contact(
             name=name,
@@ -77,20 +73,11 @@ def update_contact(contact_id: int, data: ContactData) -> None:
     """
     name = data.name.strip()
     if not name:
-        raise ValueError(
-            QCoreApplication.translate("contacts", "A contact needs a name")
-        )
+        raise CoreError(ErrorCode.CONTACT_NAME_REQUIRED)
     with session_scope() as session:
         contact = session.get(Contact, contact_id)
         if contact is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "contacts", "Contact %1 was not found"
-                    ),
-                    repr(contact_id),
-                )
-            )
+            raise CoreError(ErrorCode.CONTACT_NOT_FOUND, contact_id)
         contact.name = name
         contact.kind = data.kind
         contact.email = data.email

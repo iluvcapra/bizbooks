@@ -50,6 +50,7 @@ from app.core.types import (
     Debit,
     EntryStatus,
 )
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.util import (
     STATUS_COLUMN_WIDTH,
@@ -688,7 +689,7 @@ class SplitDialog(UiStateMixin, QDialog):
             QMessageBox.warning(
                 self,
                 self.tr("Delete Transaction"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self.accept()
@@ -794,7 +795,9 @@ class SplitDialog(UiStateMixin, QDialog):
                 QMessageBox.critical(
                     self,
                     self.tr("New Transaction"),
-                    format_placeholders(self.tr("Post failed:\n%1"), exc),
+                    format_placeholders(
+                        self.tr("Post failed:\n%1"), describe_error(exc)
+                    ),
                 )
                 return
             self.accept()
@@ -850,7 +853,9 @@ class SplitDialog(UiStateMixin, QDialog):
             QMessageBox.critical(
                 self,
                 self.tr("Post Split"),
-                format_placeholders(self.tr("Post failed:\n%1"), exc),
+                format_placeholders(
+                    self.tr("Post failed:\n%1"), describe_error(exc)
+                ),
             )
             return
         self.accept()

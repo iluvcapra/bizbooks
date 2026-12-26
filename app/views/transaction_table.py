@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import date
 
-from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QPoint, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.core.fetch import (
+    CounterpartyKind,
     EntryRow,
     fetch_accounts,
 )
@@ -383,7 +384,14 @@ class TransactionTable(
 
     def _sub_row_content(self, entry: EntryRow) -> tuple[str, str | None]:
         """The sub-row's text and tooltip for one entry."""
-        return entry.counterparty_display, entry.counterparty_tooltip
+        match entry.counterparty_kind:
+            case CounterpartyKind.ACCOUNT:
+                text = entry.counterparty_name or ""
+            case CounterpartyKind.SPLIT:
+                text = QCoreApplication.translate("entries", "(Split)")
+            case CounterpartyKind.NONE:
+                text = QCoreApplication.translate("entries", "(None)")
+        return text, entry.counterparty_tooltip
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """Draw light vertical separators between the columns."""

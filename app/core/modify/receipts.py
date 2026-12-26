@@ -5,15 +5,13 @@ from __future__ import annotations
 from datetime import date
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import session_scope
-from app.core.modify.accounts import locked_message
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Account, Entry, Receipt, Transaction
 from app.core.types import Amount, ReceiptStatus
-from app.i18n import format_placeholders
 
 
 class ReceiptDetails(NamedTuple):
@@ -41,34 +39,16 @@ def _pending_receipt(session: Session, receipt_id: int) -> Receipt:
     """
     receipt = session.get(Receipt, receipt_id)
     if receipt is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "receipts", "Receipt %1 was not found"
-                ),
-                repr(receipt_id),
-            )
-        )
+        raise CoreError(ErrorCode.RECEIPT_NOT_FOUND, receipt_id)
     if receipt.status is not ReceiptStatus.PENDING:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "receipts", "Receipt %1 is already booked"
-                ),
-                repr(receipt_id),
-            )
-        )
+        raise CoreError(ErrorCode.RECEIPT_ALREADY_BOOKED, receipt_id)
     return receipt
 
 
 def _validate_amount(amount: Amount) -> None:
     """Reject a receipt total that is zero or not finite."""
     if not amount.is_finite() or amount == 0:
-        raise ValueError(
-            QCoreApplication.translate(
-                "receipts", "A receipt needs a non-zero amount"
-            )
-        )
+        raise CoreError(ErrorCode.RECEIPT_AMOUNT_REQUIRED)
 
 
 def _booking_details(details: ReceiptDetails) -> tuple[int, Amount]:
@@ -78,15 +58,9 @@ def _booking_details(details: ReceiptDetails) -> tuple[int, Amount]:
     not a positive finite value.
     """
     if details.account_id is None:
-        raise ValueError(
-            QCoreApplication.translate("receipts", "A receipt needs an account")
-        )
+        raise CoreError(ErrorCode.RECEIPT_ACCOUNT_REQUIRED)
     if details.amount is None:
-        raise ValueError(
-            QCoreApplication.translate(
-                "receipts", "A receipt needs a non-zero amount"
-            )
-        )
+        raise CoreError(ErrorCode.RECEIPT_AMOUNT_REQUIRED)
     _validate_amount(details.amount)
     return details.account_id, details.amount
 
@@ -127,16 +101,11 @@ def book_receipt(receipt_id: int, details: ReceiptDetails) -> int:
         receipt = _pending_receipt(session, receipt_id)
         account = session.get(Account, account_id)
         if account is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Account %1 was not found"
-                    ),
-                    repr(account_id),
-                )
-            )
+            raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
         if account.locked:
-            raise ValueError(locked_message(account.name))
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, account.name
+            )
         txn = Transaction(date=details.date)
         entry = Entry(
             amount=amount,
@@ -173,45 +142,20 @@ def match_receipt(
         receipt = _pending_receipt(session, receipt_id)
         entry = session.get(Entry, entry_id)
         if entry is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Entry %1 was not found"
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_NOT_FOUND, entry_id)
         if entry.account_id != account_id:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Entry %1 must sit on the receipt's account"
-                    ),
-                    repr(entry_id),
-                )
+            raise CoreError(
+                ErrorCode.ENTRY_WRONG_ACCOUNT_FOR_RECEIPT, entry_id
             )
         if entry.amount * amount <= 0:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts",
-                        "Entry %1 is in the wrong direction for this receipt",
-                    ),
-                    repr(entry_id),
-                )
+            raise CoreError(
+                ErrorCode.ENTRY_WRONG_DIRECTION_FOR_RECEIPT, entry_id
             )
         existing = session.scalar(
             select(Receipt).where(Receipt.entry_id == entry_id)
         )
         if existing is not None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Entry %1 already has a receipt"
-                    ),
-                    repr(entry_id),
-                )
-            )
+            raise CoreError(ErrorCode.ENTRY_ALREADY_HAS_RECEIPT, entry_id)
         _apply_details(receipt, details)
         _link_entry(receipt, entry)
 
@@ -232,13 +176,8 @@ def save_receipt_details(receipt_id: int, details: ReceiptDetails) -> None:
         if details.account_id is not None:
             account = session.get(Account, details.account_id)
             if account is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "receipts", "Account %1 was not found"
-                        ),
-                        repr(details.account_id),
-                    )
+                raise CoreError(
+                    ErrorCode.ACCOUNT_NOT_FOUND, details.account_id
                 )
         _apply_details(receipt, details)
 
@@ -254,23 +193,9 @@ def unmatch_receipt(receipt_id: int) -> None:
     with session_scope() as session:
         receipt = session.get(Receipt, receipt_id)
         if receipt is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Receipt %1 was not found"
-                    ),
-                    repr(receipt_id),
-                )
-            )
+            raise CoreError(ErrorCode.RECEIPT_NOT_FOUND, receipt_id)
         if receipt.status is not ReceiptStatus.BOOKED:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Receipt %1 is not booked"
-                    ),
-                    repr(receipt_id),
-                )
-            )
+            raise CoreError(ErrorCode.RECEIPT_NOT_BOOKED, receipt_id)
         receipt.entry = None
         receipt.status = ReceiptStatus.PENDING
         receipt.attachment.owner_type = None
@@ -287,24 +212,9 @@ def discard_receipt(receipt_id: int) -> None:
     with session_scope() as session:
         receipt = session.get(Receipt, receipt_id)
         if receipt is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts", "Receipt %1 was not found"
-                    ),
-                    repr(receipt_id),
-                )
-            )
+            raise CoreError(ErrorCode.RECEIPT_NOT_FOUND, receipt_id)
         if receipt.status is not ReceiptStatus.PENDING:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "receipts",
-                        "Receipt %1 is already booked and cannot be discarded",
-                    ),
-                    repr(receipt_id),
-                )
-            )
+            raise CoreError(ErrorCode.RECEIPT_BOOKED_CANNOT_DISCARD, receipt_id)
         attachment = receipt.attachment
         session.delete(receipt)
         session.delete(attachment)

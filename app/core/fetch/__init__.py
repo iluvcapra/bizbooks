@@ -19,6 +19,7 @@ from app.core.fetch.contacts import (
     fetch_contacts,
 )
 from app.core.fetch.entries import (
+    CounterpartyKind,
     EntryRow,
     fetch_entries,
 )
@@ -81,6 +82,7 @@ __all__ = [
     "AccountMenuItem",
     "AccountRow",
     "ContactRow",
+    "CounterpartyKind",
     "EntryRow",
     "ImportRuleRow",
     "ImportRunRow",

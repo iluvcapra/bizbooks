@@ -29,6 +29,7 @@ from app.core.modify.accounts import (
     update_account,
 )
 from app.core.types import AccountSide
+from app.errors import describe_error
 from app.i18n import format_placeholders
 from app.views.source_item import SourceItem
 from app.windows.account_dialog import AccountDialog
@@ -205,7 +206,7 @@ class ChartOfAccountsItem(SourceItem):
             QMessageBox.warning(
                 self._tree,
                 QCoreApplication.translate("ChartOfAccountsItem", "New Account"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload()
@@ -229,7 +230,7 @@ class ChartOfAccountsItem(SourceItem):
             QMessageBox.warning(
                 self._tree,
                 QCoreApplication.translate("ChartOfAccountsItem", "Properties"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload()
@@ -260,7 +261,7 @@ class ChartOfAccountsItem(SourceItem):
             QMessageBox.warning(
                 self._tree,
                 QCoreApplication.translate("ChartOfAccountsItem", "Delete Account"),
-                str(exc),
+                describe_error(exc),
             )
             return
         self._reload()

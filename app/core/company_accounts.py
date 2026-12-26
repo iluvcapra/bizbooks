@@ -9,12 +9,10 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
-
 from app.core.database import session_scope
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Account
 from app.core.settings import get_setting, set_setting
-from app.i18n import format_placeholders
 
 # Settings key under which the designated account ids are stored.
 _KEY = "company.accounts"
@@ -61,14 +59,7 @@ def set_designated_accounts(
             if account_id is None:
                 continue
             if session.get(Account, account_id) is None:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "company_accounts", "Account %1 was not found"
-                        ),
-                        repr(account_id),
-                    )
-                )
+                raise CoreError(ErrorCode.ACCOUNT_NOT_FOUND, account_id)
     set_setting(
         _KEY,
         {
