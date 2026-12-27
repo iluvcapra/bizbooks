@@ -2363,22 +2363,22 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="142"/>
+        <location filename="../app/gui/rule_text.py" line="142"/>
         <source>The line is zero and needs no counterpart</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="147"/>
+        <location filename="../app/gui/rule_text.py" line="147"/>
         <source>Source account %1 is locked</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="154"/>
+        <location filename="../app/gui/rule_text.py" line="154"/>
         <source>Balancing account %1 is locked</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="160"/>
+        <location filename="../app/gui/rule_text.py" line="160"/>
         <source>The balancing account is the source account</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2635,64 +2635,64 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
     <name>rules</name>
     <message>
         <location filename="../app/errors.py" line="129"/>
-        <location filename="../app/rule_text.py" line="117"/>
+        <location filename="../app/gui/rule_text.py" line="117"/>
         <source>A rule cannot use negative lookahead or lookbehind</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../app/errors.py" line="134"/>
-        <location filename="../app/rule_text.py" line="122"/>
+        <location filename="../app/gui/rule_text.py" line="122"/>
         <source>Invalid regular expression: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../app/errors.py" line="140"/>
-        <location filename="../app/rule_text.py" line="128"/>
+        <location filename="../app/gui/rule_text.py" line="128"/>
         <source>A rule pattern cannot match everything</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="38"/>
+        <location filename="../app/gui/rule_text.py" line="38"/>
         <source>Name matches %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="45"/>
+        <location filename="../app/gui/rule_text.py" line="45"/>
         <source>Memo matches %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="53"/>
+        <location filename="../app/gui/rule_text.py" line="53"/>
         <source>Amount is %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="60"/>
+        <location filename="../app/gui/rule_text.py" line="60"/>
         <source>Amount between %1 and %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="70"/>
+        <location filename="../app/gui/rule_text.py" line="70"/>
         <source>Amount at least %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="77"/>
+        <location filename="../app/gui/rule_text.py" line="77"/>
         <source>Amount at most %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="84"/>
+        <location filename="../app/gui/rule_text.py" line="84"/>
         <source>Source account %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="90"/>
+        <location filename="../app/gui/rule_text.py" line="90"/>
         <source>Any line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../app/rule_text.py" line="92"/>
+        <location filename="../app/gui/rule_text.py" line="92"/>
         <source>%1 → %2</source>
         <translation type="unfinished"></translation>
     </message>

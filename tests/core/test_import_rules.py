@@ -37,7 +37,7 @@ from app.core.rules import (
 )
 from app.core.schema import Account, ImportedTransaction, ImportRun
 from app.core.types import AccountSide, ImportStatus
-from app.rule_text import rule_label, rule_row_label
+from app.gui.rule_text import rule_label, rule_row_label
 
 TEST_FILES = Path(__file__).parents[1] / "test_files"
 BANK_QIF = TEST_FILES / "sample-bank-statement.qif"
