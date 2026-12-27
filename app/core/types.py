@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import gzip
 import json
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 from enum import Enum, StrEnum, auto
 from typing import Any
 
@@ -10,11 +10,11 @@ from sqlalchemy import Integer, Text
 from sqlalchemy.engine import Dialect
 from sqlalchemy.types import LargeBinary, TypeDecorator
 
-# A `Debit` is a money quantity where the sign indicates wether it is a 
+# A `Debit` is a money quantity where the sign indicates wether it is a
 # debit (positive) or credit (negative)
 type Debit = Decimal
 
-# An `Amount` is a money quantity where the sign indicates it's effect 
+# An `Amount` is a money quantity where the sign indicates it's effect
 # on the natural balance of the associated account
 type Amount = Decimal
 
@@ -160,7 +160,7 @@ class Cents(TypeDecorator):
     def process_bind_param(self, value: Amount | None, dialect: Dialect) -> int | None:
         if value is None:
             return None
-        return int((value * 100).to_integral_value(rounding=ROUND_HALF_UP))
+        return int((value * 100).to_integral_value(rounding=ROUND_HALF_EVEN))
 
     def process_result_value(
         self, value: int | None, dialect: Dialect
