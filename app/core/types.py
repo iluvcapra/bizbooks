@@ -151,7 +151,8 @@ class Cents(TypeDecorator):
 
     Application code sees and sets Amount values (e.g., ``Decimal("12.50")``);
     the database stores the equivalent integer count of hundredths
-    (e.g., ``1250``), avoiding floating-point storage entirely.
+    (e.g., ``1250``). Amounts are rounded to their nearest hundredth using 
+    `ROUND_HALF_EVEN`.
     """
 
     impl = Integer
