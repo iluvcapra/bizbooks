@@ -19,6 +19,9 @@ from app.core.fetch import (
     fetch_match_candidates,
     fetch_pending_review_count,
 )
+from app.core.ingest.matching import source_key
+from app.core.ingest.qfx import import_qfx
+from app.core.ingest.qif import import_qif
 from app.core.modify.accounts import delete_account
 from app.core.modify.matching import (
     approve_tentative_match,
@@ -38,9 +41,6 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.types import AccountSide, EntryStatus, ImportStatus
-from app.ingest.matching import source_key
-from app.ingest.qfx import import_qfx
-from app.ingest.qif import import_qif
 
 TEST_FILES = Path(__file__).parent / "test_files"
 BANK_QFX = TEST_FILES / "sample-bank-statement.qfx"

@@ -25,11 +25,11 @@ from PySide6.QtWidgets import (
 
 from app.core.database import default_database
 from app.core.fetch import ReceiptRow, fetch_receipts
+from app.core.ingest.receipts import import_receipts
 from app.core.modify.receipts import discard_receipt, unmatch_receipt
 from app.core.types import ReceiptStatus
 from app.errors import describe_error
 from app.i18n import format_placeholders
-from app.ingest.receipts import import_receipts
 from app.util import money_item
 from app.views.source_item import SourceItem
 from app.windows.receipt_dialog import ReceiptDialog

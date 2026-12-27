@@ -33,6 +33,9 @@ from app.core.fetch import (
     fetch_imported_rows,
     fetch_last_import_run,
 )
+from app.core.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
+from app.core.ingest.qif import import_qif
+from app.core.ingest.result import ImportResult
 from app.core.modify.accounts import set_account_bank_ids
 from app.core.modify.import_rules import (
     RuleApplicationResult,
@@ -61,9 +64,6 @@ from app.core.types import (
 )
 from app.errors import describe_error
 from app.i18n import format_placeholders
-from app.ingest.qfx import QfxAccountIds, import_qfx, parse_qfx_account_ids
-from app.ingest.qif import import_qif
-from app.ingest.result import ImportResult
 from app.util import create_account_via_dialog, money_item
 from app.views.source_item import SourceItem
 from app.windows.apply_rules_dialog import ApplyRulesDialog

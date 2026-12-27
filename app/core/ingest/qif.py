@@ -10,15 +10,15 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.errors import CoreError, ErrorCode
-from app.core.schema import Account, Entry, ImportRun, Transaction
-from app.core.types import Amount
-from app.ingest.matching import (
+from app.core.ingest.matching import (
     StatementLine,
     line_amount,
     resolve_line,
     source_key,
 )
-from app.ingest.result import ImportResult
+from app.core.ingest.result import ImportResult
+from app.core.schema import Account, Entry, ImportRun, Transaction
+from app.core.types import Amount
 
 
 class QifTransaction(NamedTuple):
@@ -94,7 +94,7 @@ def import_qif(
     """Import the transactions in a QIF file into the database.
 
     Each parsed transaction is resolved as a statement line against
-    *account* — see app.ingest.matching: recorded as a new line awaiting
+    *account* — see app.core.ingest.matching: recorded as a new line awaiting
     review (a tentative match or parked), or skipped. QIF carries no
     FITID, so a line's identity is the hash of its date, amount,
     reference, and name; a line whose key is already recorded for the

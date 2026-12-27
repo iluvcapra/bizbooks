@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from app.core.database import default_database
 from app.core.fetch import ContactRow, fetch_contacts
+from app.core.ingest.vcf import import_vcf
 from app.core.modify.contacts import (
     create_contact,
     update_contact,
@@ -27,7 +28,6 @@ from app.core.modify.contacts import (
 from app.core.types import ContactKind
 from app.errors import describe_error
 from app.i18n import format_placeholders
-from app.ingest.vcf import import_vcf
 from app.views.source_item import SourceItem
 from app.windows.contact_dialog import ContactDialog
 

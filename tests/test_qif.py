@@ -8,10 +8,10 @@ import pytest
 from sqlalchemy import select
 
 from app.core.database import Database
+from app.core.ingest.qif import import_qif, parse_qif
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, ImportedTransaction
 from app.core.types import AccountSide, ImportStatus
-from app.ingest.qif import import_qif, parse_qif
 
 TEST_FILES = Path(__file__).parent / "test_files"
 BANK_QIF = TEST_FILES / "sample-bank-statement.qif"

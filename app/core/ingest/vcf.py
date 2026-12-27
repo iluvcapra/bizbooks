@@ -6,9 +6,9 @@ from typing import NamedTuple
 from sqlalchemy import select
 
 from app.core.database import Database
+from app.core.ingest.result import ImportResult
 from app.core.schema import Contact
 from app.core.types import ContactKind
-from app.ingest.result import ImportResult
 
 
 class VcfContact(NamedTuple):

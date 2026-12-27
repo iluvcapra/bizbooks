@@ -9,14 +9,14 @@ from bs4 import XMLParsedAsHTMLWarning
 from sqlalchemy import select
 
 from app.core.database import Database
-from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.core.schema import Account, ImportedTransaction
-from app.core.types import AccountSide, ImportStatus
-from app.ingest.qfx import (
+from app.core.ingest.qfx import (
     import_qfx,
     parse_qfx,
     parse_qfx_account_ids,
 )
+from app.core.sample_data import SAMPLE_ACCOUNTS
+from app.core.schema import Account, ImportedTransaction
+from app.core.types import AccountSide, ImportStatus
 
 TEST_FILES = Path(__file__).parent / "test_files"
 BANK_QFX = TEST_FILES / "sample-bank-statement.qfx"

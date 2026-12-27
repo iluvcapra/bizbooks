@@ -8,9 +8,9 @@ from pathlib import Path
 
 from app.core.database import Database
 from app.core.errors import CoreError, ErrorCode
+from app.core.ingest.result import ImportResult
 from app.core.schema import Attachment, Receipt
 from app.core.types import ReceiptStatus
-from app.ingest.result import ImportResult
 
 # Supported receipt file extensions and the MIME type stored with each.
 # The mapping is explicit rather than relying on mimetypes.guess_type,

@@ -14,6 +14,7 @@ from app.core.fetch import (
     fetch_import_rules,
     fetch_rule_candidates,
 )
+from app.core.ingest.qif import import_qif
 from app.core.modify.accounts import delete_account
 from app.core.modify.import_rules import (
     ImportRuleData,
@@ -36,7 +37,6 @@ from app.core.rules import (
 )
 from app.core.schema import Account, ImportedTransaction, ImportRun
 from app.core.types import AccountSide, ImportStatus
-from app.ingest.qif import import_qif
 from app.rule_text import rule_label, rule_row_label
 
 TEST_FILES = Path(__file__).parent / "test_files"

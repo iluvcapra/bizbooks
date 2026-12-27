@@ -11,10 +11,10 @@ from sqlalchemy import select
 
 from app.core.database import initialize, session_scope
 from app.core.fetch import fetch_receipt, fetch_receipts
+from app.core.ingest.receipts import import_receipts
 from app.core.modify.receipts import ReceiptDetails, book_receipt
 from app.core.schema import Account
 from app.core.types import AccountSide, ReceiptStatus
-from app.ingest.receipts import import_receipts
 from app.sections.receipts import ReceiptsItem, _status_label
 
 

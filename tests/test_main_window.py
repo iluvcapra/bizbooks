@@ -13,11 +13,11 @@ from sqlalchemy import create_engine, select, text
 from app.core.company_accounts import DesignatedAccounts
 from app.core.config import last_document
 from app.core.database import Database, initialize, session_scope
+from app.core.ingest.qfx import import_qfx
+from app.core.ingest.receipts import import_receipts
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
-from app.ingest.qfx import import_qfx
-from app.ingest.receipts import import_receipts
 from app.reports.profile import (
     CompanyProfile,
     get_company_profile,

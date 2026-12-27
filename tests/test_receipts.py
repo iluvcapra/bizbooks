@@ -16,6 +16,7 @@ from app.core.fetch import (
     fetch_receipts,
     fetch_transaction_ids_with_attachments,
 )
+from app.core.ingest.receipts import import_receipts, receipt_mime_type
 from app.core.modify.receipts import (
     ReceiptDetails,
     book_receipt,
@@ -27,7 +28,6 @@ from app.core.modify.receipts import (
 from app.core.modify.transactions import delete_transaction
 from app.core.schema import Account, Attachment, Entry, Receipt, Transaction
 from app.core.types import AccountSide, EntryStatus, ReceiptStatus
-from app.ingest.receipts import import_receipts, receipt_mime_type
 
 
 def _make_db(tmp_path) -> Database:

@@ -66,6 +66,8 @@ from app.core.fetch import (
     fetch_reconciliation_view,
     fetch_report_templates,
 )
+from app.core.ingest.qfx import import_qfx
+from app.core.ingest.receipts import import_receipts
 from app.core.modify.accounts import (
     AccountData,
     create_account,
@@ -102,8 +104,6 @@ from app.core.schema import Account
 from app.core.settings import set_setting
 from app.core.types import AccountSide, ContactKind, EntryStatus
 from app.i18n import install_translators
-from app.ingest.qfx import import_qfx
-from app.ingest.receipts import import_receipts
 from app.reports.profile import CompanyProfile, set_company_profile
 from app.sections.chart_of_accounts import ChartOfAccountsItem
 from app.sections.contacts import ContactsItem

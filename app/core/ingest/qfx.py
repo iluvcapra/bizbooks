@@ -12,15 +12,15 @@ from sqlalchemy import select
 
 from app.core.database import Database
 from app.core.errors import CoreError, ErrorCode
-from app.core.schema import Account, Entry, ImportRun
-from app.core.types import Amount
-from app.ingest.matching import (
+from app.core.ingest.matching import (
     StatementLine,
     line_amount,
     resolve_line,
     source_key,
 )
-from app.ingest.result import ImportResult
+from app.core.ingest.result import ImportResult
+from app.core.schema import Account, Entry, ImportRun
+from app.core.types import Amount
 
 
 class QfxTransaction(NamedTuple):
@@ -143,7 +143,7 @@ def import_qfx(
     """Import the transactions in a QFX file into the database.
 
     Each parsed transaction is resolved as a statement line against
-    *account* — see app.ingest.matching: recorded as a new line awaiting
+    *account* — see app.core.ingest.matching: recorded as a new line awaiting
     review (a tentative match or parked), or skipped. A line whose FITID
     is already recorded for the account, or carried by one of its entries
     (from an import made before the record table existed), is skipped, so

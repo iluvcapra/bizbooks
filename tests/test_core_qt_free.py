@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_core_and_ingest_import_without_pyside6():
-    """Every app.core and app.ingest module imports with PySide6 unavailable."""
+def test_core_imports_without_pyside6():
+    """Every app.core module (including ingest) imports with PySide6 unavailable."""
     code = textwrap.dedent(
         """
         import importlib
@@ -26,19 +26,18 @@ def test_core_and_ingest_import_without_pyside6():
 
         sys.meta_path.insert(0, BlockPySide6())
 
-        for package_name in ("app.core", "app.ingest"):
-            package = importlib.import_module(package_name)
-            for module in pkgutil.walk_packages(
-                package.__path__, f"{package_name}."
-            ):
-                importlib.import_module(module.name)
+        package = importlib.import_module("app.core")
+        for module in pkgutil.walk_packages(
+            package.__path__, "app.core."
+        ):
+            importlib.import_module(module.name)
 
         leaked = [
             name
             for name in sys.modules
             if name == "PySide6" or name.startswith("PySide6.")
         ]
-        assert not leaked, f"app.core/app.ingest imported PySide6: {leaked}"
+        assert not leaked, f"app.core imported PySide6: {leaked}"
         """
     )
     result = subprocess.run(

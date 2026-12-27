@@ -5,9 +5,9 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.core.database import initialize
+from app.core.ingest.vcf import import_vcf, parse_vcf
 from app.core.schema import Contact
 from app.core.types import ContactKind
-from app.ingest.vcf import import_vcf, parse_vcf
 
 SAMPLE_VCF = Path(__file__).parent / "test_files" / "sample-contacts.vcf"
 

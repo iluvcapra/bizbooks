@@ -12,6 +12,7 @@ from sqlalchemy import select
 from app.core.company_accounts import set_designated_accounts
 from app.core.database import initialize, session_scope
 from app.core.fetch import fetch_receipt, fetch_receipts
+from app.core.ingest.receipts import import_receipts
 from app.core.modify.receipts import (
     ReceiptDetails,
     book_receipt,
@@ -20,7 +21,6 @@ from app.core.modify.receipts import (
 )
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, ReceiptStatus
-from app.ingest.receipts import import_receipts
 from app.views.receipt_preview import ReceiptPreview
 from app.windows.receipt_dialog import ReceiptDialog, ReceiptKind
 

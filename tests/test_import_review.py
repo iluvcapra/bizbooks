@@ -24,6 +24,8 @@ import app.sections.import_review as import_review_mod
 from app.core.database import initialize
 from app.core.errors import CoreError, ErrorCode
 from app.core.fetch import fetch_import_rules, fetch_imported_rows
+from app.core.ingest.qfx import import_qfx
+from app.core.ingest.result import ImportResult
 from app.core.modify.import_rules import (
     ImportRuleData,
     RuleApplicationResult,
@@ -43,8 +45,6 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
-from app.ingest.qfx import import_qfx
-from app.ingest.result import ImportResult
 from app.sections.import_review import (
     ImportReviewItem,
     _import_message,
