@@ -31,7 +31,7 @@ from sqlalchemy import Connection, Engine, create_engine, inspect
 
 VERSION_TABLE = "alembic_version"
 BASELINE_REVISION = "0001"
-MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
 
 class SchemaError(Exception):

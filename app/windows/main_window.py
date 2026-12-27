@@ -30,7 +30,7 @@ from app.core.fetch import (
     fetch_pending_review_count,
     fetch_unbalanced_transaction_count,
 )
-from app.core.migrations import SchemaError
+from app.core.migration import SchemaError
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.i18n import format_placeholders
 from app.reports.profile import get_company_profile, set_company_profile

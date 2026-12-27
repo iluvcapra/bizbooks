@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import Engine, create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.migrations import migrate
+from app.core.migration import migrate
 from app.core.schema import Account, Entry, ReportTemplate, Transaction
 
 if TYPE_CHECKING:

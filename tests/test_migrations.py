@@ -8,14 +8,14 @@ from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from sqlalchemy import create_engine, func, inspect, select, text
 
-from app.core import migrations
+from app.core import migration
 from app.core.database import (
     Database,
     default_database,
     initialize,
     session_scope,
 )
-from app.core.migrations import (
+from app.core.migration import (
     SchemaError,
     current_revision,
     head_revision,
@@ -82,7 +82,7 @@ def _install_extra_revision(
     head = head_revision()
     revision = "9998"
     root = tmp_path / "migrations"
-    shutil.copytree(migrations.MIGRATIONS_DIR, root)
+    shutil.copytree(migration.MIGRATIONS_DIR, root)
     (root / "versions" / f"{revision}_test_change.py").write_text(
         f'''"""Synthetic test revision."""
 from alembic import op
@@ -103,7 +103,7 @@ def downgrade() -> None:
         batch.drop_column("nickname")
 '''
     )
-    monkeypatch.setattr(migrations, "MIGRATIONS_DIR", root)
+    monkeypatch.setattr(migration, "MIGRATIONS_DIR", root)
     return revision
 
 

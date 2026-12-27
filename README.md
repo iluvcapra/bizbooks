@@ -135,7 +135,7 @@ table and is upgraded automatically when opened. A backup named
 before any existing schema is changed. A document carrying a revision newer
 than this build is refused.
 
-Migrations live in `app/migrations/versions/`. After changing models in
+Migrations live in `app/core/migrations/versions/`. After changing models in
 `app/core/schema.py`, generate the next revision against a disposable
 development database:
 
