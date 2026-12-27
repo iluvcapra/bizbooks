@@ -18,7 +18,7 @@ from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, ImportedTransaction
 from app.core.types import AccountSide, ImportStatus
 
-TEST_FILES = Path(__file__).parent / "test_files"
+TEST_FILES = Path(__file__).parents[1] / "test_files"
 BANK_QFX = TEST_FILES / "sample-bank-statement.qfx"
 CARD_QFX = TEST_FILES / "sample-credit-card.qfx"
 

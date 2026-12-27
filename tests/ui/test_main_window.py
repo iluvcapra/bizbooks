@@ -702,7 +702,7 @@ def test_import_badge_counts_pending_review(qtbot, initialized_db):
         entry.transaction = Transaction(date=date(2025, 1, 2))
         cash.entries.append(entry)
     qfx_path = (
-        Path(__file__).parent / "test_files" / "sample-bank-statement.qfx"
+        Path(__file__).parents[1] / "test_files" / "sample-bank-statement.qfx"
     )
     import_qfx(qfx_path, Account(id=cash_id), initialized_db)
 

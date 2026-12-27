@@ -42,7 +42,7 @@ from app.core.schema import (
 )
 from app.core.types import AccountSide, EntryStatus, ImportStatus
 
-TEST_FILES = Path(__file__).parent / "test_files"
+TEST_FILES = Path(__file__).parents[1] / "test_files"
 BANK_QFX = TEST_FILES / "sample-bank-statement.qfx"
 
 # The first line of the sample bank statement: a 3850.00 payroll deposit

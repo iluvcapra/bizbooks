@@ -53,7 +53,7 @@ from app.sections.import_review import (
 )
 
 QFX_PATH = str(
-    Path(__file__).parent / "test_files" / "sample-bank-statement.qfx"
+    Path(__file__).parents[1] / "test_files" / "sample-bank-statement.qfx"
 )
 FIRST_LINE_DATE = date(2025, 1, 2)
 FIRST_LINE_AMOUNT = Decimal("3850.00")
@@ -816,7 +816,7 @@ def test_import_cancelled(qtbot, initialized_db, monkeypatch):
 def test_import_qif(qtbot, initialized_db, monkeypatch):
     detail = _import_detail(qtbot)
     qif_path = str(
-        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+        Path(__file__).parents[1] / "test_files" / "sample-bank-statement.qif"
     )
     messages = _patch_import_dialogs(monkeypatch, qif_path)
     _fake_import_dialog(monkeypatch, _account_id(initialized_db, "Cash"))
@@ -885,7 +885,7 @@ def test_import_setting_is_remembered(qtbot, initialized_db, monkeypatch):
     detail = _import_detail(qtbot)
     expenses_id = _account_id(initialized_db, "Expenses")
     qif_path = str(
-        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+        Path(__file__).parents[1] / "test_files" / "sample-bank-statement.qif"
     )
 
     opened: list[dict] = []
@@ -906,7 +906,7 @@ def test_import_cancelling_keeps_setting(qtbot, initialized_db, monkeypatch):
     """A cancelled dialog remembers nothing and books nothing."""
     detail = _import_detail(qtbot)
     qif_path = str(
-        Path(__file__).parent / "test_files" / "sample-bank-statement.qif"
+        Path(__file__).parents[1] / "test_files" / "sample-bank-statement.qif"
     )
     messages = _patch_import_dialogs(monkeypatch, qif_path)
 

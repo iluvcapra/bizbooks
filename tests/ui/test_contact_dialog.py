@@ -28,7 +28,7 @@ from app.sections.contacts import (
 )
 from app.windows.contact_dialog import ContactDialog
 
-SAMPLE_VCF = Path(__file__).parent / "test_files" / "sample-contacts.vcf"
+SAMPLE_VCF = Path(__file__).parents[1] / "test_files" / "sample-contacts.vcf"
 
 
 def _ok_button(dialog: ContactDialog) -> QPushButton:
