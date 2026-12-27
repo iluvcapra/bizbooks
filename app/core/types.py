@@ -173,10 +173,6 @@ class Cents(TypeDecorator):
 
 class GzipStorage(TypeDecorator):
     """Stores binary content gzipped in the database.
-
-    Application code sees and sets plain bytes; the database stores the
-    gzip-compressed form, so bulky attachments (PDFs, images) take less
-    space on disk. Decompression happens transparently on read.
     """
 
     impl = LargeBinary
