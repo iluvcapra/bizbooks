@@ -7,12 +7,12 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 from app.core.config import last_document
-from app.i18n import install_translators
-from app.windows.main_window import (
+from app.gui.windows.main_window import (
     MainWindow,
     prompt_for_database,
 )
-from app.windows.startup import prompt_for_startup_choice
+from app.gui.windows.startup import prompt_for_startup_choice
+from app.i18n import install_translators
 
 
 def _bring_to_front(window: MainWindow) -> None:

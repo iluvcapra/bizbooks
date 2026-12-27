@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.core.database import initialize, session_scope
 from app.core.schema import Account
 from app.core.types import LOCK_SYMBOL, AccountSide
-from app.windows.import_dialog import ImportDialog
+from app.gui.windows.import_dialog import ImportDialog
 
 
 @pytest.fixture

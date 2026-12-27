@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
 
 from app.core.database import initialize
 from app.core.settings import get_setting
-from app.views.table_state import TableStateMixin
+from app.gui.views.table_state import TableStateMixin
 
 # Settings keys TableStateMixin writes for SortTable, qualified by the
 # table's class name.

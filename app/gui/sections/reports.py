@@ -35,6 +35,9 @@ from app.core.modify.report_templates import (
     update_report_template,
 )
 from app.errors import describe_error
+from app.gui.views.report_preview import ReportPreview, _paint_pdf, pdf_page_size
+from app.gui.views.source_item import SourceItem
+from app.gui.windows.report_template_dialog import ReportTemplateDialog
 from app.reports.registry import report_class
 from app.reports.render import RenderError, render_report
 from app.reports.report_types import (
@@ -43,9 +46,6 @@ from app.reports.report_types import (
     report_type_for_template_name,
 )
 from app.util import qdate_to_date
-from app.views.report_preview import ReportPreview, _paint_pdf, pdf_page_size
-from app.views.source_item import SourceItem
-from app.windows.report_template_dialog import ReportTemplateDialog
 
 
 def print_pdf(parent: QWidget | None, pdf: bytes) -> bool:

@@ -27,9 +27,9 @@ from app.core.modify.contacts import (
 )
 from app.core.types import ContactKind
 from app.errors import describe_error
+from app.gui.views.source_item import SourceItem
+from app.gui.windows.contact_dialog import ContactDialog
 from app.i18n import format_placeholders
-from app.views.source_item import SourceItem
-from app.windows.contact_dialog import ContactDialog
 
 # Table columns.
 _COL_NAME = 0

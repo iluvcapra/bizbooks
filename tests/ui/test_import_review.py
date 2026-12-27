@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 from sqlalchemy import select
 
-import app.sections.import_review as import_review_mod
+import app.gui.sections.import_review as import_review_mod
 from app.core.database import initialize
 from app.core.errors import CoreError, ErrorCode
 from app.core.fetch import fetch_import_rules, fetch_imported_rows
@@ -45,7 +45,7 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
-from app.sections.import_review import (
+from app.gui.sections.import_review import (
     ImportReviewItem,
     _import_message,
     _rule_result_message,

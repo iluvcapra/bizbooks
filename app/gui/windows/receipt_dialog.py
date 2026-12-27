@@ -44,10 +44,10 @@ from app.core.modify.receipts import (
 )
 from app.core.types import AccountSide
 from app.errors import describe_error
+from app.gui.views.receipt_preview import ReceiptPreview
+from app.gui.windows.match_dialog import MatchDialog
+from app.gui.windows.ui_state import UiStateMixin
 from app.i18n import format_placeholders
-from app.views.receipt_preview import ReceiptPreview
-from app.windows.match_dialog import MatchDialog
-from app.windows.ui_state import UiStateMixin
 
 # Minimum width of the form's fields, so they start out roomy rather
 # than hugging their (short) content.

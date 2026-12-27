@@ -37,12 +37,12 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
+from app.gui.views.transaction_table import TransactionTable
 from app.util import (
     create_account_via_dialog,
     status_item,
     toggle_status,
 )
-from app.views.transaction_table import TransactionTable
 
 
 @pytest.fixture

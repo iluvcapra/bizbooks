@@ -51,6 +51,8 @@ from app.core.types import (
     EntryStatus,
 )
 from app.errors import describe_error
+from app.gui.views.table_state import TableStateMixin
+from app.gui.windows.ui_state import UiStateMixin
 from app.i18n import format_placeholders
 from app.util import (
     STATUS_COLUMN_WIDTH,
@@ -62,8 +64,6 @@ from app.util import (
     status_item,
     toggle_status,
 )
-from app.views.table_state import TableStateMixin
-from app.windows.ui_state import UiStateMixin
 
 
 @dataclass

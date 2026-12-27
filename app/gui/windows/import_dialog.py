@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from app.core import database as database_module
 from app.core.fetch import fetch_accounts
-from app.windows.ui_state import UiStateMixin
+from app.gui.windows.ui_state import UiStateMixin
 
 # Minimum width of the form's fields, so they start out roomy rather
 # than hugging their (short) content.

@@ -42,9 +42,9 @@ from app.core.modify.import_rules import (
 from app.core.rules import validate_pattern
 from app.core.types import Amount
 from app.errors import describe_error
+from app.gui.windows.ui_state import UiStateMixin
 from app.i18n import format_placeholders
 from app.rule_text import pattern_problem_text, rule_row_label
-from app.windows.ui_state import UiStateMixin
 
 _FIELD_MIN_WIDTH = 300
 

@@ -29,11 +29,11 @@ from app.core.ingest.receipts import import_receipts
 from app.core.modify.receipts import discard_receipt, unmatch_receipt
 from app.core.types import ReceiptStatus
 from app.errors import describe_error
+from app.gui.views.source_item import SourceItem
+from app.gui.windows.receipt_dialog import ReceiptDialog
+from app.gui.windows.transaction_window import SplitDialog
 from app.i18n import format_placeholders
 from app.util import money_item
-from app.views.source_item import SourceItem
-from app.windows.receipt_dialog import ReceiptDialog
-from app.windows.transaction_window import SplitDialog
 
 # Table columns.
 _COL_FILE = 0

@@ -44,10 +44,10 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
-from app.sections import ledger as ledger_mod
-from app.sections.ledger import LedgerItem
+from app.gui.sections import ledger as ledger_mod
+from app.gui.sections.ledger import LedgerItem
+from app.gui.views.ledger_table import BADGE_ROLE, LedgerTable
 from app.util import STATUS_COLUMN_WIDTH
-from app.views.ledger_table import BADGE_ROLE, LedgerTable
 
 
 @pytest.fixture
@@ -492,7 +492,7 @@ def test_ledger_double_click_opens_split_dialog(ledger_db, qtbot, monkeypatch):
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.ledger.SplitDialog", FakeDialog)
+    monkeypatch.setattr("app.gui.sections.ledger.SplitDialog", FakeDialog)
 
     first_id = fetch_ledger_transactions()[0].transaction_id
     # The main row opens its transaction...
@@ -516,10 +516,10 @@ def test_ledger_double_click_reloads_after_accept(ledger_db, qtbot, monkeypatch)
         def exec(self):
             return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr("app.sections.ledger.SplitDialog", AcceptedDialog)
+    monkeypatch.setattr("app.gui.sections.ledger.SplitDialog", AcceptedDialog)
     reloads: list[tuple] = []
     monkeypatch.setattr(
-        "app.sections.ledger.fetch_ledger_transactions",
+        "app.gui.sections.ledger.fetch_ledger_transactions",
         lambda *args: reloads.append(args) or [],
     )
 
@@ -549,7 +549,7 @@ def test_ledger_new_transaction_button_opens_dialog(ledger_db, qtbot, monkeypatc
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.ledger.SplitDialog", FakeDialog)
+    monkeypatch.setattr("app.gui.sections.ledger.SplitDialog", FakeDialog)
 
     _button(container, "new_transaction_button").click()
     # A None transaction id puts the dialog in create mode.
@@ -568,10 +568,10 @@ def test_ledger_new_transaction_reloads_after_accept(ledger_db, qtbot, monkeypat
         def exec(self):
             return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr("app.sections.ledger.SplitDialog", AcceptedDialog)
+    monkeypatch.setattr("app.gui.sections.ledger.SplitDialog", AcceptedDialog)
     reloads: list[tuple] = []
     monkeypatch.setattr(
-        "app.sections.ledger.fetch_ledger_transactions",
+        "app.gui.sections.ledger.fetch_ledger_transactions",
         lambda *args: reloads.append(args) or [],
     )
 
@@ -650,7 +650,7 @@ def test_ledger_balance_with_new_account_creates_and_books(
         )
 
     monkeypatch.setattr(
-        "app.views.ledger_table.create_account_via_dialog", fake_create
+        "app.gui.views.ledger_table.create_account_via_dialog", fake_create
     )
 
     menu = table._context_menu_for(txn)
@@ -807,7 +807,7 @@ def test_ledger_delete_transaction_removes_and_reloads(
             raise AssertionError("no warning expected on a successful delete")
 
     monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
-    monkeypatch.setattr("app.views.ledger_table.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.views.ledger_table.QMessageBox", _FakeMessageBox)
 
     item = LedgerItem()
     counts: list[int] = []
@@ -843,7 +843,7 @@ def test_ledger_delete_cancel_keeps_transaction(ledger_db, qtbot, monkeypatch):
             raise AssertionError("no warning expected on cancel")
 
     monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
-    monkeypatch.setattr("app.views.ledger_table.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.views.ledger_table.QMessageBox", _FakeMessageBox)
 
     container = LedgerItem().detail()
     qtbot.addWidget(container)
@@ -874,12 +874,12 @@ def test_ledger_delete_warns_on_failure(ledger_db, qtbot, monkeypatch):
             shown.append(text)
 
     monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
-    monkeypatch.setattr("app.views.ledger_table.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.views.ledger_table.QMessageBox", _FakeMessageBox)
 
     def fail(transaction_id):
         raise ValueError("refused")
 
-    monkeypatch.setattr("app.views.ledger_table.delete_transaction", fail)
+    monkeypatch.setattr("app.gui.views.ledger_table.delete_transaction", fail)
 
     container = LedgerItem().detail()
     qtbot.addWidget(container)

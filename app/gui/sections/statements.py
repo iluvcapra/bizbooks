@@ -14,14 +14,14 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import fetch_accounts, fetch_entries
 from app.core.settings import get_setting, set_setting
-from app.views.date_filter import (
+from app.gui.views.date_filter import (
     DateFilter,
     DateFilterSettings,
     date_filter_from_json,
     date_filter_to_json,
 )
-from app.views.source_item import SourceItem
-from app.views.transaction_table import TransactionTable
+from app.gui.views.source_item import SourceItem
+from app.gui.views.transaction_table import TransactionTable
 
 
 class _ViewSettings(NamedTuple):

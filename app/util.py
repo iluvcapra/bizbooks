@@ -35,8 +35,8 @@ from app.core.types import (
     EntryStatus,
 )
 from app.errors import describe_error
+from app.gui.windows.account_dialog import AccountDialog
 from app.i18n import format_placeholders
-from app.windows.account_dialog import AccountDialog
 
 # Light gray for the tables' vertical column separators.
 GRIDLINE_COLOR = "#dcdcdc"

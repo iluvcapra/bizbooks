@@ -63,8 +63,8 @@ from app.core.types import (
     EntryStatus,
     ReconciliationStatus,
 )
-from app.sections.reconciliation import ReconciliationItem
-from app.views.reconciliation_table import ReconciliationTable
+from app.gui.sections.reconciliation import ReconciliationItem
+from app.gui.views.reconciliation_table import ReconciliationTable
 
 
 def _add_entry(session, account, entry_date, amount, name, status=EntryStatus.UNSET):
@@ -642,7 +642,7 @@ def _patch_question(monkeypatch, answer):
             messages.append(text)
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QMessageBox", FakeMessageBox
+        "app.gui.sections.reconciliation.QMessageBox", FakeMessageBox
     )
     return messages
 
@@ -699,7 +699,7 @@ class _FakeMenu:
 def _history_menu(container, monkeypatch):
     """Open the history list's context menu and return the fake menu."""
     _FakeMenu.instances.clear()
-    monkeypatch.setattr("app.sections.reconciliation.QMenu", _FakeMenu)
+    monkeypatch.setattr("app.gui.sections.reconciliation.QMenu", _FakeMenu)
     history = _history(container)
     item = history.item(0)
     assert item is not None
@@ -844,7 +844,7 @@ def test_reconciliation_attach_and_view_statement(qtbot, recon_db, monkeypatch, 
             return (str(statement), "")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+        "app.gui.sections.reconciliation.QFileDialog", FakeFileDialog
     )
     _button(container, "attach_statement_button").click()
 
@@ -856,7 +856,7 @@ def test_reconciliation_attach_and_view_statement(qtbot, recon_db, monkeypatch, 
 
     opened = []
     monkeypatch.setattr(
-        "app.sections.reconciliation.open_attachment_file",
+        "app.gui.sections.reconciliation.open_attachment_file",
         lambda title, content: opened.append((title, content)),
     )
     _button(container, "view_statement_button").click()
@@ -1045,7 +1045,7 @@ def test_reconciliation_finish_reports_failure(qtbot, recon_db, monkeypatch):
         raise ValueError("refused")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.finish_reconciliation", fail
+        "app.gui.sections.reconciliation.finish_reconciliation", fail
     )
     _button(container, "finish_reconciliation_button").click()
 
@@ -1084,7 +1084,7 @@ def test_reconciliation_attach_cancelled(qtbot, recon_db, monkeypatch):
             return ("", "")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+        "app.gui.sections.reconciliation.QFileDialog", FakeFileDialog
     )
     _button(container, "attach_statement_button").click()
 
@@ -1104,7 +1104,7 @@ def test_reconciliation_attach_unreadable_file(
             return (str(missing), "")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+        "app.gui.sections.reconciliation.QFileDialog", FakeFileDialog
     )
     messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
     _button(container, "attach_statement_button").click()
@@ -1128,7 +1128,7 @@ def test_reconciliation_attach_reports_failure(
             return (str(statement), "")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+        "app.gui.sections.reconciliation.QFileDialog", FakeFileDialog
     )
     messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
     _button(container, "attach_statement_button").click()
@@ -1142,7 +1142,7 @@ def test_reconciliation_view_statement_without_attachment(
     container = _start(qtbot, recon_db, date(2026, 1, 31), "230.00")
     opened = []
     monkeypatch.setattr(
-        "app.sections.reconciliation.open_attachment_file",
+        "app.gui.sections.reconciliation.open_attachment_file",
         lambda title, content: opened.append((title, content)),
     )
 
@@ -1164,16 +1164,16 @@ def test_reconciliation_view_statement_missing_content(
             return (str(statement), "")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+        "app.gui.sections.reconciliation.QFileDialog", FakeFileDialog
     )
     _button(container, "attach_statement_button").click()
     opened = []
     monkeypatch.setattr(
-        "app.sections.reconciliation.open_attachment_file",
+        "app.gui.sections.reconciliation.open_attachment_file",
         lambda title, content: opened.append((title, content)),
     )
     monkeypatch.setattr(
-        "app.sections.reconciliation.fetch_attachment_content",
+        "app.gui.sections.reconciliation.fetch_attachment_content",
         lambda attachment_id: None,
     )
 
@@ -1238,7 +1238,7 @@ def test_reconciliation_history_menu_ignores_non_rows(
     qtbot.waitExposed(container)
 
     _FakeMenu.instances.clear()
-    monkeypatch.setattr("app.sections.reconciliation.QMenu", _FakeMenu)
+    monkeypatch.setattr("app.gui.sections.reconciliation.QMenu", _FakeMenu)
     history = _history(container)
 
     # Below the last row: no menu.
@@ -1279,7 +1279,7 @@ def test_reconciliation_history_attach_and_view(
             return (str(statement), "")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.QFileDialog", FakeFileDialog
+        "app.gui.sections.reconciliation.QFileDialog", FakeFileDialog
     )
     actions["attach_statement_action"].triggered.emit()
 
@@ -1297,7 +1297,7 @@ def test_reconciliation_history_attach_and_view(
 
     opened = []
     monkeypatch.setattr(
-        "app.sections.reconciliation.open_attachment_file",
+        "app.gui.sections.reconciliation.open_attachment_file",
         lambda title, content: opened.append((title, content)),
     )
     actions["view_statement_action"].triggered.emit()
@@ -1349,7 +1349,7 @@ def test_reconciliation_history_delete_reports_failure(
         raise ValueError("refused")
 
     monkeypatch.setattr(
-        "app.sections.reconciliation.delete_reconciliation", fail
+        "app.gui.sections.reconciliation.delete_reconciliation", fail
     )
     messages = _patch_question(monkeypatch, QMessageBox.StandardButton.Yes)
     menu = _history_menu(container, monkeypatch)

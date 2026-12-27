@@ -15,7 +15,7 @@ from app.core.ingest.receipts import import_receipts
 from app.core.modify.receipts import ReceiptDetails, book_receipt
 from app.core.schema import Account
 from app.core.types import AccountSide, ReceiptStatus
-from app.sections.receipts import ReceiptsItem, _status_label
+from app.gui.sections.receipts import ReceiptsItem, _status_label
 
 
 @pytest.fixture
@@ -95,7 +95,7 @@ def _fake_message_box(
         def information(parent, title, text):
             messages.append(("information", text))
 
-    monkeypatch.setattr("app.sections.receipts.QMessageBox", FakeBox)
+    monkeypatch.setattr("app.gui.sections.receipts.QMessageBox", FakeBox)
     return messages
 
 
@@ -224,7 +224,7 @@ def test_view_import_button_imports_files(
         def getOpenFileNames(parent, title, directory, file_filter):
             return ([str(path)], "")
 
-    monkeypatch.setattr("app.sections.receipts.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.QFileDialog", FakeFileDialog)
 
     source._import_button.click()
 
@@ -254,7 +254,7 @@ def test_view_book_receipt_opens_dialog(
         def exec(self):
             return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.ReceiptDialog", FakeDialog)
 
     source._book_button.click()
 
@@ -287,8 +287,8 @@ def test_view_create_transaction_opens_split_dialog(
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
-    monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.ReceiptDialog", FakeDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.SplitDialog", FakeSplitDialog)
 
     source._book_button.click()
 
@@ -313,7 +313,7 @@ def test_view_transaction_opens_split_dialog(
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.SplitDialog", FakeSplitDialog)
 
     source._view_button.click()
 
@@ -359,7 +359,7 @@ def test_view_double_click_pending_opens_dialog(
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.receipts.ReceiptDialog", FakeDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.ReceiptDialog", FakeDialog)
 
     source._table.cellDoubleClicked.emit(0, 0)
 
@@ -383,7 +383,7 @@ def test_view_double_click_booked_opens_split_dialog(
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.receipts.SplitDialog", FakeSplitDialog)
+    monkeypatch.setattr("app.gui.sections.receipts.SplitDialog", FakeSplitDialog)
 
     source._table.cellDoubleClicked.emit(0, 0)
 

@@ -8,8 +8,8 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton
 
 from app.core.company_accounts import DesignatedAccounts
 from app.core.fetch import AccountMenuItem
+from app.gui.windows.company_dialog import CompanyDialog, prompt_for_company_profile
 from app.reports.profile import CompanyProfile
-from app.windows.company_dialog import CompanyDialog, prompt_for_company_profile
 
 
 def _ok_button(dialog: CompanyDialog) -> QPushButton:

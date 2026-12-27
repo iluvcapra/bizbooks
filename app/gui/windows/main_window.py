@@ -32,23 +32,23 @@ from app.core.fetch import (
 )
 from app.core.migration import SchemaError
 from app.core.sample_data import SAMPLE_ACCOUNTS
-from app.i18n import format_placeholders
-from app.reports.profile import get_company_profile, set_company_profile
-from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.contacts import ContactsItem
-from app.sections.import_review import ImportReviewItem
-from app.sections.ledger import LedgerItem
-from app.sections.receipts import ReceiptsItem
-from app.sections.reconciliation import ReconciliationItem
-from app.sections.reports import ReportsItem
-from app.sections.statements import StatementsSourceItem
-from app.views.detail_pane import DetailPane
-from app.views.source_item import (
+from app.gui.sections.chart_of_accounts import ChartOfAccountsItem
+from app.gui.sections.contacts import ContactsItem
+from app.gui.sections.import_review import ImportReviewItem
+from app.gui.sections.ledger import LedgerItem
+from app.gui.sections.receipts import ReceiptsItem
+from app.gui.sections.reconciliation import ReconciliationItem
+from app.gui.sections.reports import ReportsItem
+from app.gui.sections.statements import StatementsSourceItem
+from app.gui.views.detail_pane import DetailPane
+from app.gui.views.source_item import (
     SourceItem,
 )
-from app.windows import APP_NAME, DOCUMENT_EXTENSION
-from app.windows.company_dialog import CompanyDialog, prompt_for_company_profile
-from app.windows.ui_state import UiStateMixin
+from app.gui.windows import APP_NAME, DOCUMENT_EXTENSION
+from app.gui.windows.company_dialog import CompanyDialog, prompt_for_company_profile
+from app.gui.windows.ui_state import UiStateMixin
+from app.i18n import format_placeholders
+from app.reports.profile import get_company_profile, set_company_profile
 
 # Documents are SQLite databases stored with this extension.
 

@@ -21,7 +21,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QListWidget, QWidget
 
 from app.core.settings import get_setting, set_setting
-from app.views.source_item import SourceItem
+from app.gui.views.source_item import SourceItem
 
 # Settings key suffixes written by the mixin, appended to the window's
 # class name (see UiStateMixin._state_key). Geometry stores the window's

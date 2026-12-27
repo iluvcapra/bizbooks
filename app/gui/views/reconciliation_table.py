@@ -15,13 +15,13 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import ReconciliationEntryRow
 from app.core.types import CLEARED_SYMBOL, Amount, EntryStatus
+from app.gui.views.table_state import TableStateMixin
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
     money_item,
     status_item,
 )
-from app.views.table_state import TableStateMixin
 
 
 class ReconciliationTable(TableStateMixin, QTableWidget):

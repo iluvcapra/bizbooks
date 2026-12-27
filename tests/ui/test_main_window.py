@@ -18,25 +18,25 @@ from app.core.ingest.receipts import import_receipts
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account, Entry, Settings, Transaction
 from app.core.settings import get_setting
-from app.reports.profile import (
-    CompanyProfile,
-    get_company_profile,
-    set_company_profile,
-)
-from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.contacts import ContactsItem
-from app.sections.import_review import ImportReviewItem
-from app.sections.ledger import LedgerItem
-from app.sections.receipts import ReceiptsItem
-from app.sections.reports import ReportsItem
-from app.sections.statements import StatementsSourceItem
-from app.windows.main_window import (
+from app.gui.sections.chart_of_accounts import ChartOfAccountsItem
+from app.gui.sections.contacts import ContactsItem
+from app.gui.sections.import_review import ImportReviewItem
+from app.gui.sections.ledger import LedgerItem
+from app.gui.sections.receipts import ReceiptsItem
+from app.gui.sections.reports import ReportsItem
+from app.gui.sections.statements import StatementsSourceItem
+from app.gui.windows.main_window import (
     MainWindow,
     _ensure_document_extension,
     prompt_for_database,
     prompt_for_new_database,
 )
-from app.windows.startup import StartupDialog
+from app.gui.windows.startup import StartupDialog
+from app.reports.profile import (
+    CompanyProfile,
+    get_company_profile,
+    set_company_profile,
+)
 
 
 def test_main_window_builds_with_all_sources(qtbot, initialized_db):
@@ -154,7 +154,7 @@ def test_prompt_for_new_database_appends_extension(monkeypatch):
         def getSaveFileName(*args, **kwargs):
             return ("/tmp/ledger", "")
 
-    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.gui.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_new_database() == "/tmp/ledger.books"
 
 
@@ -164,7 +164,7 @@ def test_prompt_for_new_database_cancelled(monkeypatch):
         def getSaveFileName(*args, **kwargs):
             return ("", "")
 
-    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.gui.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_new_database() is None
 
 
@@ -174,7 +174,7 @@ def test_prompt_for_database_returns_path(monkeypatch):
         def getOpenFileName(*args, **kwargs):
             return ("/tmp/ledger.books", "")
 
-    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.gui.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_database() == "/tmp/ledger.books"
 
 
@@ -184,7 +184,7 @@ def test_prompt_for_database_cancelled(monkeypatch):
         def getOpenFileName(*args, **kwargs):
             return ("", "")
 
-    monkeypatch.setattr("app.windows.main_window.QFileDialog", FakeFileDialog)
+    monkeypatch.setattr("app.gui.windows.main_window.QFileDialog", FakeFileDialog)
     assert prompt_for_database() is None
 
 
@@ -276,7 +276,7 @@ def test_edit_company_profile_saves(qtbot, initialized_db, monkeypatch):
         def designated_accounts(self):
             return designated
 
-    monkeypatch.setattr("app.windows.main_window.CompanyDialog", _FakeDialog)
+    monkeypatch.setattr("app.gui.windows.main_window.CompanyDialog", _FakeDialog)
     window._on_edit_company_profile()
 
     # The dialog opened pre-filled with the document's current profile...
@@ -296,10 +296,10 @@ def test_on_new_database_activates_document(
 
     path = tmp_path / "ledger.books"
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
+        "app.gui.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
     )
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_company_profile",
+        "app.gui.windows.main_window.prompt_for_company_profile",
         lambda parent=None: CompanyProfile(
             name="Acme Co", fiscal_year_end=date(2025, 12, 31)
         ),
@@ -319,7 +319,7 @@ def test_on_new_database_cancelled(qtbot, initialized_db, monkeypatch):
     window = MainWindow()
     qtbot.addWidget(window)
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_new_database", lambda parent=None: None
+        "app.gui.windows.main_window.prompt_for_new_database", lambda parent=None: None
     )
     window._on_new_database()
     assert window._document_path is None
@@ -333,10 +333,10 @@ def test_on_new_database_wizard_cancelled(
 
     path = tmp_path / "ledger.books"
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
+        "app.gui.windows.main_window.prompt_for_new_database", lambda parent=None: str(path)
     )
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_company_profile", lambda parent=None: None
+        "app.gui.windows.main_window.prompt_for_company_profile", lambda parent=None: None
     )
     window._on_new_database()
 
@@ -353,7 +353,7 @@ def test_on_open_database_activates_document(
 
     path = tmp_path / "existing.books"
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_database", lambda parent=None: str(path)
+        "app.gui.windows.main_window.prompt_for_database", lambda parent=None: str(path)
     )
     window._on_open_database()
 
@@ -365,7 +365,7 @@ def test_on_open_database_cancelled(qtbot, initialized_db, monkeypatch):
     window = MainWindow()
     qtbot.addWidget(window)
     monkeypatch.setattr(
-        "app.windows.main_window.prompt_for_database", lambda parent=None: None
+        "app.gui.windows.main_window.prompt_for_database", lambda parent=None: None
     )
     window._on_open_database()
     assert window._document_path is None

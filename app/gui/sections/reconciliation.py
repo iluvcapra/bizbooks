@@ -44,14 +44,14 @@ from app.core.modify.reconciliation import (
 from app.core.settings import get_setting, set_setting
 from app.core.types import PAPERCLIP_SYMBOL, ReconciliationStatus
 from app.errors import describe_error
+from app.gui.views.reconciliation_table import ReconciliationTable
+from app.gui.views.source_item import SourceItem
 from app.i18n import format_placeholders
 from app.util import (
     open_attachment_file,
     parse_money,
     qdate_to_date,
 )
-from app.views.reconciliation_table import ReconciliationTable
-from app.views.source_item import SourceItem
 
 # Settings key under which the view stores its last selected account.
 _KEY_VIEW = "reconciliation.view"

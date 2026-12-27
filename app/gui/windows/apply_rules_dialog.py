@@ -24,10 +24,10 @@ from app.core.modify.import_rules import (
     apply_rule_decisions,
 )
 from app.core.types import LOCK_SYMBOL
+from app.gui.windows.ui_state import UiStateMixin
 from app.i18n import format_placeholders
 from app.rule_text import blocked_reason_text, rule_row_label
 from app.util import money_item
-from app.windows.ui_state import UiStateMixin
 
 # Table columns of the rule-match review table.
 _COL_APPLY = 0

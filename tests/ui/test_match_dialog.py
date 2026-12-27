@@ -26,7 +26,7 @@ from app.core.schema import (
     Transaction,
 )
 from app.core.types import AccountSide, EntryStatus, ImportStatus, ReceiptStatus
-from app.windows.match_dialog import MatchDialog
+from app.gui.windows.match_dialog import MatchDialog
 
 FIRST_LINE_DATE = date(2025, 1, 2)
 FIRST_LINE_AMOUNT = Decimal("3850.00")

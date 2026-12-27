@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-import app.windows.import_rules_dialog as rules_dialog_mod
+import app.gui.windows.import_rules_dialog as rules_dialog_mod
 from app.core.database import initialize
 from app.core.fetch import fetch_import_rules
 from app.core.modify.import_rules import (
@@ -24,8 +24,8 @@ from app.core.modify.import_rules import (
 )
 from app.core.schema import Account, Entry, ImportedTransaction, Transaction
 from app.core.types import AccountSide, ImportStatus
-from app.windows.apply_rules_dialog import ApplyRulesDialog
-from app.windows.import_rules_dialog import (
+from app.gui.windows.apply_rules_dialog import ApplyRulesDialog
+from app.gui.windows.import_rules_dialog import (
     ImportRuleDialog,
     ImportRulesDialog,
 )

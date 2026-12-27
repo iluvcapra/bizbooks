@@ -16,15 +16,15 @@ from PySide6.QtWidgets import (
 
 from app.core.fetch import fetch_ledger_transactions
 from app.core.settings import get_setting, set_setting
-from app.views.date_filter import (
+from app.gui.views.date_filter import (
     DateFilter,
     DateFilterSettings,
     date_filter_from_json,
     date_filter_to_json,
 )
-from app.views.ledger_table import LedgerTable
-from app.views.source_item import SourceItem
-from app.windows.transaction_window import SplitDialog
+from app.gui.views.ledger_table import LedgerTable
+from app.gui.views.source_item import SourceItem
+from app.gui.windows.transaction_window import SplitDialog
 
 
 class _ViewSettings(NamedTuple):

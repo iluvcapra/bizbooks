@@ -63,18 +63,18 @@ from app.core.types import (
     ImportStatus,
 )
 from app.errors import describe_error
-from app.i18n import format_placeholders
-from app.util import create_account_via_dialog, money_item
-from app.views.source_item import SourceItem
-from app.windows.apply_rules_dialog import ApplyRulesDialog
-from app.windows.import_dialog import ImportDialog
-from app.windows.import_rules_dialog import (
+from app.gui.views.source_item import SourceItem
+from app.gui.windows.apply_rules_dialog import ApplyRulesDialog
+from app.gui.windows.import_dialog import ImportDialog
+from app.gui.windows.import_rules_dialog import (
     ImportRuleDefaults,
     ImportRuleDialog,
     ImportRulesDialog,
 )
-from app.windows.match_dialog import MatchDialog
-from app.windows.transaction_window import SplitDialog
+from app.gui.windows.match_dialog import MatchDialog
+from app.gui.windows.transaction_window import SplitDialog
+from app.i18n import format_placeholders
+from app.util import create_account_via_dialog, money_item
 
 # Table columns.
 _COL_DATE = 0

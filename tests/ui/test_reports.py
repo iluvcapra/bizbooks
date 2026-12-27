@@ -18,10 +18,10 @@ from app.core.modify.report_templates import (
     create_report_template,
     update_report_template,
 )
+from app.gui.sections.reports import ReportsItem, print_pdf
+from app.gui.windows.report_template_dialog import ReportTemplateDialog
 from app.reports.render import RenderError
 from app.reports.templates import BUILT_IN_TEMPLATES
-from app.sections.reports import ReportsItem, print_pdf
-from app.windows.report_template_dialog import ReportTemplateDialog
 
 
 def _detail(item: ReportsItem):
@@ -112,7 +112,7 @@ def test_edit_template_updates_source(qtbot, initialized_db, monkeypatch):
             )
 
     monkeypatch.setattr(
-        "app.sections.reports.ReportTemplateDialog", _FakeDialog
+        "app.gui.sections.reports.ReportTemplateDialog", _FakeDialog
     )
 
     reports = ReportsItem()
@@ -140,7 +140,7 @@ def test_reset_template_restores_factory_source(
         def warning(*args):
             raise AssertionError("no warning expected on reset")
 
-    monkeypatch.setattr("app.sections.reports.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.sections.reports.QMessageBox", _FakeMessageBox)
 
     reports = ReportsItem()
     detail, template_list = _detail(reports)
@@ -170,7 +170,7 @@ def test_delete_template_removes_user_template(
         def warning(*args):
             raise AssertionError("no warning expected on delete")
 
-    monkeypatch.setattr("app.sections.reports.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.sections.reports.QMessageBox", _FakeMessageBox)
 
     template_id = create_report_template(
         ReportTemplateData(name="Mine", source="")
@@ -230,7 +230,7 @@ def test_generate_income_statement_rejects_inverted_range(
         def warning(*args):
             shown.append(args)
 
-    monkeypatch.setattr("app.sections.reports.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.sections.reports.QMessageBox", _FakeMessageBox)
 
     reports = ReportsItem()
     detail, template_list = _detail(reports)
@@ -266,7 +266,7 @@ def test_print_button_sends_generated_pdf(
         printed.append(pdf)
         return True
 
-    monkeypatch.setattr("app.sections.reports.print_pdf", fake_print)
+    monkeypatch.setattr("app.gui.sections.reports.print_pdf", fake_print)
 
     reports = ReportsItem()
     detail, template_list = _detail(reports)
@@ -286,7 +286,7 @@ def test_print_without_generated_pdf_does_nothing(
         printed.append(pdf)
         return True
 
-    monkeypatch.setattr("app.sections.reports.print_pdf", fake_print)
+    monkeypatch.setattr("app.gui.sections.reports.print_pdf", fake_print)
 
     reports = ReportsItem()
     _detail(reports)
@@ -319,8 +319,8 @@ def test_print_pdf_sets_landscape_orientation(qtbot, monkeypatch):
         def exec(self):
             return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr("app.sections.reports.QPrinter", _FakePrinter)
-    monkeypatch.setattr("app.sections.reports.QPrintDialog", _FakeDialog)
+    monkeypatch.setattr("app.gui.sections.reports.QPrinter", _FakePrinter)
+    monkeypatch.setattr("app.gui.sections.reports.QPrintDialog", _FakeDialog)
 
     pdf = render_report("#set page(width: 297mm, height: 210mm)\nHello", {})
     assert print_pdf(None, pdf) is False
@@ -330,8 +330,8 @@ def test_print_pdf_sets_landscape_orientation(qtbot, monkeypatch):
 def test_paint_pdf_writes_pages_to_printer(qtbot, tmp_path):
     from PySide6.QtPrintSupport import QPrinter
 
+    from app.gui.views.report_preview import _paint_pdf
     from app.reports.render import render_report
-    from app.views.report_preview import _paint_pdf
 
     pdf = render_report("#set page(margin: 2cm)\nHello world", {})
     output = tmp_path / "printed.pdf"
@@ -353,12 +353,12 @@ def test_generate_report_shows_compile_error(
         def warning(*args):
             shown.append(args)
 
-    monkeypatch.setattr("app.sections.reports.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.sections.reports.QMessageBox", _FakeMessageBox)
 
     def _fail(source, data):
         raise RenderError("bad template")
 
-    monkeypatch.setattr("app.sections.reports.render_report", _fail)
+    monkeypatch.setattr("app.gui.sections.reports.render_report", _fail)
 
     reports = ReportsItem()
     detail, template_list = _detail(reports)

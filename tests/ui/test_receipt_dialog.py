@@ -21,8 +21,8 @@ from app.core.modify.receipts import (
 )
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.types import AccountSide, ReceiptStatus
-from app.views.receipt_preview import ReceiptPreview
-from app.windows.receipt_dialog import ReceiptDialog, ReceiptKind
+from app.gui.views.receipt_preview import ReceiptPreview
+from app.gui.windows.receipt_dialog import ReceiptDialog, ReceiptKind
 
 
 @pytest.fixture
@@ -161,7 +161,7 @@ def _record_messages(monkeypatch):
         def critical(parent, title, text):
             messages.append(("critical", text))
 
-    monkeypatch.setattr("app.windows.receipt_dialog.QMessageBox", FakeBox)
+    monkeypatch.setattr("app.gui.windows.receipt_dialog.QMessageBox", FakeBox)
     return messages
 
 
@@ -281,7 +281,7 @@ def test_dialog_matches_existing_entry(qtbot, receipt_db, tmp_path, monkeypatch)
     opened: list[FakeMatchDialog] = []
 
     monkeypatch.setattr(
-        "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
+        "app.gui.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
     dialog._match_button.click()
@@ -322,7 +322,7 @@ def test_dialog_match_cancel_leaves_receipt_pending(
             return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(
-        "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
+        "app.gui.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
     dialog._match_button.click()
@@ -415,7 +415,7 @@ def test_dialog_reports_matching_failure(
             return 999
 
     monkeypatch.setattr(
-        "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
+        "app.gui.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
     dialog._match_button.click()
@@ -668,7 +668,7 @@ def test_dialog_matching_marks_wrong_direction(
             return refund_entry_id
 
     monkeypatch.setattr(
-        "app.windows.receipt_dialog.MatchDialog", FakeMatchDialog
+        "app.gui.windows.receipt_dialog.MatchDialog", FakeMatchDialog
     )
 
     dialog._match_button.click()

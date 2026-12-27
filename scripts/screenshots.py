@@ -103,29 +103,29 @@ from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.settings import set_setting
 from app.core.types import AccountSide, ContactKind, EntryStatus
+from app.gui.sections.chart_of_accounts import ChartOfAccountsItem
+from app.gui.sections.contacts import ContactsItem
+from app.gui.sections.import_review import ImportReviewItem
+from app.gui.sections.ledger import LedgerItem
+from app.gui.sections.receipts import ReceiptsItem
+from app.gui.sections.reconciliation import ReconciliationItem
+from app.gui.sections.reports import ReportsItem
+from app.gui.sections.statements import StatementsSourceItem
+from app.gui.views.ledger_table import LedgerTable
+from app.gui.windows.account_dialog import AccountDialog
+from app.gui.windows.apply_rules_dialog import ApplyRulesDialog
+from app.gui.windows.company_dialog import CompanyDialog
+from app.gui.windows.contact_dialog import ContactDialog
+from app.gui.windows.import_dialog import ImportDialog
+from app.gui.windows.import_rules_dialog import ImportRulesDialog
+from app.gui.windows.main_window import MainWindow
+from app.gui.windows.match_dialog import MatchDialog
+from app.gui.windows.receipt_dialog import ReceiptDialog
+from app.gui.windows.report_template_dialog import ReportTemplateDialog
+from app.gui.windows.startup import StartupDialog
+from app.gui.windows.transaction_window import SplitDialog
 from app.i18n import install_translators
 from app.reports.profile import CompanyProfile, set_company_profile
-from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.sections.contacts import ContactsItem
-from app.sections.import_review import ImportReviewItem
-from app.sections.ledger import LedgerItem
-from app.sections.receipts import ReceiptsItem
-from app.sections.reconciliation import ReconciliationItem
-from app.sections.reports import ReportsItem
-from app.sections.statements import StatementsSourceItem
-from app.views.ledger_table import LedgerTable
-from app.windows.account_dialog import AccountDialog
-from app.windows.apply_rules_dialog import ApplyRulesDialog
-from app.windows.company_dialog import CompanyDialog
-from app.windows.contact_dialog import ContactDialog
-from app.windows.import_dialog import ImportDialog
-from app.windows.import_rules_dialog import ImportRulesDialog
-from app.windows.main_window import MainWindow
-from app.windows.match_dialog import MatchDialog
-from app.windows.receipt_dialog import ReceiptDialog
-from app.windows.report_template_dialog import ReportTemplateDialog
-from app.windows.startup import StartupDialog
-from app.windows.transaction_window import SplitDialog
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "docs" / "screenshots"

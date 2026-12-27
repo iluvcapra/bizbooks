@@ -30,9 +30,9 @@ from app.core.modify.accounts import (
 )
 from app.core.types import AccountSide
 from app.errors import describe_error
+from app.gui.views.source_item import SourceItem
+from app.gui.windows.account_dialog import AccountDialog
 from app.i18n import format_placeholders
-from app.views.source_item import SourceItem
-from app.windows.account_dialog import AccountDialog
 
 # Marker glyph and color shown per account side.
 _SIDE_MARKERS: dict[AccountSide, tuple[str, QColor]] = {

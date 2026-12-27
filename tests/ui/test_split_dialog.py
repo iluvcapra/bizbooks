@@ -32,8 +32,8 @@ from app.core.types import (
     EntryStatus,
     ImportStatus,
 )
-from app.views.transaction_table import TransactionTable
-from app.windows.transaction_window import _NEW_ACCOUNT, SplitDialog
+from app.gui.views.transaction_table import TransactionTable
+from app.gui.windows.transaction_window import _NEW_ACCOUNT, SplitDialog
 
 
 class _Leg(NamedTuple):
@@ -531,7 +531,7 @@ def _record_entry_updates(monkeypatch):
     """Record update_transaction_entries calls instead of writing."""
     calls: list[list[EntryUpdate]] = []
     monkeypatch.setattr(
-        "app.windows.transaction_window.update_transaction_entries",
+        "app.gui.windows.transaction_window.update_transaction_entries",
         lambda updates: calls.append(list(updates)),
     )
     return calls
@@ -568,7 +568,7 @@ def test_post_split_saves_edited_entries(qtbot, split_db, monkeypatch):
 
 def _patch_accounts(monkeypatch, accounts):
     monkeypatch.setattr(
-        "app.windows.transaction_window.fetch_accounts",
+        "app.gui.windows.transaction_window.fetch_accounts",
         lambda: [
             AccountMenuItem(account_id, display_name, False)
             for account_id, display_name in accounts
@@ -699,7 +699,7 @@ def test_account_combo_new_account_creates_and_assigns(qtbot, split_db, monkeypa
         return account_id
 
     monkeypatch.setattr(
-        "app.windows.transaction_window.create_account_via_dialog", fake_create
+        "app.gui.windows.transaction_window.create_account_via_dialog", fake_create
     )
 
     combo = _account_combo(dialog, 0)
@@ -720,7 +720,7 @@ def test_account_combo_new_account_cancel_restores_selection(
 ):
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     monkeypatch.setattr(
-        "app.windows.transaction_window.create_account_via_dialog",
+        "app.gui.windows.transaction_window.create_account_via_dialog",
         lambda parent: None,
     )
 
@@ -822,7 +822,7 @@ def _record_messages(monkeypatch):
         def critical(parent, title, text):
             messages.append(("critical", text))
 
-    monkeypatch.setattr("app.windows.transaction_window.QMessageBox", FakeBox)
+    monkeypatch.setattr("app.gui.windows.transaction_window.QMessageBox", FakeBox)
     return messages
 
 
@@ -830,7 +830,7 @@ def _record_posts(monkeypatch):
     """Record add_split_entries calls instead of touching a database."""
     calls: list[tuple[int, list[SplitLeg]]] = []
     monkeypatch.setattr(
-        "app.windows.transaction_window.add_split_entries",
+        "app.gui.windows.transaction_window.add_split_entries",
         lambda txn_id, legs: calls.append((txn_id, list(legs))),
     )
     return calls
@@ -1040,7 +1040,7 @@ def test_post_split_reports_failure(qtbot, split_db, monkeypatch):
     def boom(txn_id, legs):
         raise ValueError("Account 7 was not found")
 
-    monkeypatch.setattr("app.windows.transaction_window.add_split_entries", boom)
+    monkeypatch.setattr("app.gui.windows.transaction_window.add_split_entries", boom)
 
     _button(dialog, "save_transaction_button").click()
 
@@ -1277,7 +1277,7 @@ def test_delete_button_deletes_and_accepts(qtbot, split_db, monkeypatch):
 
     monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
     monkeypatch.setattr(
-        "app.windows.transaction_window.QMessageBox", _FakeMessageBox
+        "app.gui.windows.transaction_window.QMessageBox", _FakeMessageBox
     )
 
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
@@ -1304,7 +1304,7 @@ def test_delete_button_cancel_keeps_transaction(qtbot, split_db, monkeypatch):
 
     monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
     monkeypatch.setattr(
-        "app.windows.transaction_window.QMessageBox", _FakeMessageBox
+        "app.gui.windows.transaction_window.QMessageBox", _FakeMessageBox
     )
 
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
@@ -1333,13 +1333,13 @@ def test_delete_button_warns_on_failure(qtbot, split_db, monkeypatch):
 
     monkeypatch.setattr("app.util.QMessageBox", _FakeMessageBox)
     monkeypatch.setattr(
-        "app.windows.transaction_window.QMessageBox", _FakeMessageBox
+        "app.gui.windows.transaction_window.QMessageBox", _FakeMessageBox
     )
 
     def fail(transaction_id):
         raise ValueError("refused")
 
-    monkeypatch.setattr("app.windows.transaction_window.delete_transaction", fail)
+    monkeypatch.setattr("app.gui.windows.transaction_window.delete_transaction", fail)
 
     dialog = _dialog(qtbot, split_db, [_Leg("Cash", Decimal("100.00"))])
     _button(dialog, "delete_transaction_button").click()
@@ -1548,7 +1548,7 @@ def test_reconciled_entry_text_change_warns_on_save(
             raise AssertionError("no critical expected")
 
     monkeypatch.setattr(
-        "app.windows.transaction_window.QMessageBox", FakeMessageBox
+        "app.gui.windows.transaction_window.QMessageBox", FakeMessageBox
     )
 
     answers.append(QMessageBox.StandardButton.No)

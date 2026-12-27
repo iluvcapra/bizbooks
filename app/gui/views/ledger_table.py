@@ -45,6 +45,7 @@ from app.core.types import (
     EntryStatus,
 )
 from app.errors import describe_error
+from app.gui.views.table_state import TableStateMixin
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
@@ -56,7 +57,6 @@ from app.util import (
     money_pair,
     status_item,
 )
-from app.views.table_state import TableStateMixin
 
 # Custom item role carrying a cell's badge text; the table's Name-column
 # delegate paints it as a red lozenge.

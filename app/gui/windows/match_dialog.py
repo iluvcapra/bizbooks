@@ -24,9 +24,9 @@ from app.core.fetch import (
     fetch_match_candidates,
 )
 from app.core.types import EntryStatus
+from app.gui.windows.ui_state import UiStateMixin
 from app.i18n import format_placeholders
 from app.util import money_item
-from app.windows.ui_state import UiStateMixin
 
 # Table columns of the candidate picker.
 _COL_DATE = 0

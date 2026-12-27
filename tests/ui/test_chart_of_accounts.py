@@ -21,8 +21,8 @@ from app.core.modify.accounts import (
 from app.core.sample_data import SAMPLE_ACCOUNTS
 from app.core.schema import Account
 from app.core.types import AccountClass, AccountSide
-from app.sections.chart_of_accounts import ChartOfAccountsItem
-from app.windows.account_dialog import AccountDialog
+from app.gui.sections.chart_of_accounts import ChartOfAccountsItem
+from app.gui.windows.account_dialog import AccountDialog
 
 
 def _account_id(name: str) -> int:
@@ -384,7 +384,7 @@ def test_new_account_button_creates_account(qtbot, initialized_db, monkeypatch):
             )
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+        "app.gui.sections.chart_of_accounts.AccountDialog", _FakeDialog
     )
 
     chart = ChartOfAccountsItem()
@@ -417,7 +417,7 @@ def test_new_account_button_cancel_creates_nothing(
             raise AssertionError("account_data must not be read on cancel")
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+        "app.gui.sections.chart_of_accounts.AccountDialog", _FakeDialog
     )
 
     chart = ChartOfAccountsItem()
@@ -451,7 +451,7 @@ def test_new_account_prefills_selected_tree_account(
             raise AssertionError("account_data must not be read on cancel")
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+        "app.gui.sections.chart_of_accounts.AccountDialog", _FakeDialog
     )
 
     chart = ChartOfAccountsItem()
@@ -493,7 +493,7 @@ def test_new_account_without_selection_has_no_default_parent(
             raise AssertionError("account_data must not be read on cancel")
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+        "app.gui.sections.chart_of_accounts.AccountDialog", _FakeDialog
     )
 
     chart = ChartOfAccountsItem()
@@ -529,7 +529,7 @@ def test_edit_account_updates_and_reloads(qtbot, initialized_db, monkeypatch):
             )
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+        "app.gui.sections.chart_of_accounts.AccountDialog", _FakeDialog
     )
 
     cash_id = _account_id("Cash")
@@ -634,7 +634,7 @@ def test_context_menu_new_sub_account_uses_clicked_account(
             )
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.AccountDialog", _FakeDialog
+        "app.gui.sections.chart_of_accounts.AccountDialog", _FakeDialog
     )
 
     chart = ChartOfAccountsItem()
@@ -672,7 +672,7 @@ def test_delete_account_removes_unused(qtbot, initialized_db, monkeypatch):
             raise AssertionError("no warning expected on a successful delete")
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
+        "app.gui.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
     )
 
     chart = ChartOfAccountsItem()
@@ -699,7 +699,7 @@ def test_delete_account_refuses_used_account(qtbot, initialized_db, monkeypatch)
             shown.append(args)
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
+        "app.gui.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
     )
 
     # Current Assets still holds sub-accounts, so deleting it is refused.
@@ -733,7 +733,7 @@ def test_delete_account_cancel_keeps_account(qtbot, initialized_db, monkeypatch)
             raise AssertionError("no warning expected on cancel")
 
     monkeypatch.setattr(
-        "app.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
+        "app.gui.sections.chart_of_accounts.QMessageBox", _FakeMessageBox
     )
 
     chart = ChartOfAccountsItem()

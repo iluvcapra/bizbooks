@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.windows import APP_NAME
+from app.gui.windows import APP_NAME
 
 # The static rows of the choice table: (option key, title, description).
 # The keys are what choice() returns and what the launch flow dispatches

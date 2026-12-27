@@ -31,6 +31,7 @@ from app.core.modify.transactions import (
     can_counter,
 )
 from app.core.types import CLEARED_SYMBOL, PAPERCLIP_SYMBOL, Amount
+from app.gui.views.table_state import TableStateMixin
 from app.util import (
     GRIDLINE_COLOR,
     STATUS_COLUMN_WIDTH,
@@ -40,7 +41,6 @@ from app.util import (
     money_item,
     status_item,
 )
-from app.views.table_state import TableStateMixin
 
 
 class TransactionTable(

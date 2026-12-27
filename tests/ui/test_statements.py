@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 from sqlalchemy import select
 
-import app.sections.statements as statements_mod
+import app.gui.sections.statements as statements_mod
 from app.core.database import initialize
 from app.core.fetch import CounterpartyKind, fetch_accounts, fetch_entries
 from app.core.modify.accounts import (
@@ -30,9 +30,9 @@ from app.core.sample_data import SAMPLE_ACCOUNTS, SAMPLE_ENTRIES
 from app.core.schema import Account, Attachment, Entry, Transaction
 from app.core.settings import get_setting
 from app.core.types import PAPERCLIP_SYMBOL, AccountClass, AccountSide
-from app.sections.statements import StatementsSourceItem
+from app.gui.sections.statements import StatementsSourceItem
+from app.gui.views.transaction_table import TransactionTable
 from app.util import STATUS_COLUMN_WIDTH, money_item
-from app.views.transaction_table import TransactionTable
 
 
 @pytest.fixture
@@ -376,7 +376,7 @@ def test_statements_balance_with_new_account_creates_and_books(
         )
 
     monkeypatch.setattr(
-        "app.views.transaction_table.create_account_via_dialog", fake_create
+        "app.gui.views.transaction_table.create_account_via_dialog", fake_create
     )
 
     menu = table._context_menu_for(entry)

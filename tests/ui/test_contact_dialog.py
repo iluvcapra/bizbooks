@@ -19,14 +19,14 @@ from app.core.modify.contacts import ContactData
 from app.core.schema import Contact
 from app.core.settings import get_setting
 from app.core.types import ContactKind
-from app.sections.contacts import (
+from app.gui.sections.contacts import (
     _COL_MAIN_PHONE,
     _COL_MOBILE_PHONE,
     _PHONE_COLUMN_WIDTH,
     ContactsItem,
     _kind_label,
 )
-from app.windows.contact_dialog import ContactDialog
+from app.gui.windows.contact_dialog import ContactDialog
 
 SAMPLE_VCF = Path(__file__).parents[1] / "test_files" / "sample-contacts.vcf"
 
@@ -248,7 +248,7 @@ def test_new_contact_button_creates_contact(qtbot, initialized_db, monkeypatch):
         def contact_data(self):
             return ContactData(name="Acme Consulting", kind=ContactKind.CLIENT)
 
-    monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
+    monkeypatch.setattr("app.gui.sections.contacts.ContactDialog", _FakeDialog)
 
     detail, table, _ = _detail(ContactsItem())
     assert table.rowCount() == 0
@@ -274,7 +274,7 @@ def test_new_contact_button_cancel_creates_nothing(qtbot, initialized_db, monkey
         def contact_data(self):
             raise AssertionError("contact_data must not be read on cancel")
 
-    monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
+    monkeypatch.setattr("app.gui.sections.contacts.ContactDialog", _FakeDialog)
 
     detail, table, _ = _detail(ContactsItem())
     _button(detail, "new_contact_button").click()
@@ -302,7 +302,7 @@ def test_double_click_opens_editor_and_updates(qtbot, initialized_db, monkeypatc
         def contact_data(self):
             return ContactData(name="Acme Consulting LLC", kind=ContactKind.BOTH)
 
-    monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
+    monkeypatch.setattr("app.gui.sections.contacts.ContactDialog", _FakeDialog)
 
     _, table, _ = _detail(ContactsItem())
     table.cellDoubleClicked.emit(0, 0)
@@ -333,7 +333,7 @@ def test_double_click_cancel_leaves_contact_unchanged(
         def contact_data(self):
             raise AssertionError("contact_data must not be read on cancel")
 
-    monkeypatch.setattr("app.sections.contacts.ContactDialog", _FakeDialog)
+    monkeypatch.setattr("app.gui.sections.contacts.ContactDialog", _FakeDialog)
 
     _, table, _ = _detail(ContactsItem())
     table.cellDoubleClicked.emit(0, 0)
@@ -365,8 +365,8 @@ def test_import_button_imports_vcf(qtbot, initialized_db, monkeypatch):
         def critical(*args):
             shown.append(args)
 
-    monkeypatch.setattr("app.sections.contacts.QFileDialog", _FakeFileDialog)
-    monkeypatch.setattr("app.sections.contacts.QMessageBox", _FakeMessageBox)
+    monkeypatch.setattr("app.gui.sections.contacts.QFileDialog", _FakeFileDialog)
+    monkeypatch.setattr("app.gui.sections.contacts.QMessageBox", _FakeMessageBox)
 
     detail, table, _ = _detail(ContactsItem())
     assert table.rowCount() == 0
