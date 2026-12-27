@@ -98,6 +98,13 @@ class ErrorCode(Enum):
     REPORT_TEMPLATE_NOT_BUILTIN = auto()
     REPORT_TEMPLATE_NO_FACTORY = auto()
 
+    # Ingest
+    INGEST_UNRECOGNIZED_OFX_DATE = auto()
+    INGEST_UNRECOGNIZED_QIF_DATE = auto()
+    INGEST_ACCOUNT_NOT_FOUND = auto()
+    INGEST_UNSUPPORTED_RECEIPT_TYPE = auto()
+    INGEST_EMPTY_RECEIPT_FILE = auto()
+
 
 class CoreError(ValueError):
     """A core operation was refused.

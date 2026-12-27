@@ -6,13 +6,12 @@ from decimal import Decimal
 from pathlib import Path
 from typing import NamedTuple
 
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import select
 
 from app.core.database import Database
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Account, Entry, ImportRun, Transaction
 from app.core.types import Amount
-from app.i18n import format_placeholders
 from app.ingest.matching import (
     StatementLine,
     line_amount,
@@ -53,12 +52,7 @@ def _parse_date(value: str) -> date:
     us = _US_DATE_RE.match(value)
     if us:
         return date(int(us.group(3)), int(us.group(1)), int(us.group(2)))
-    raise ValueError(
-        format_placeholders(
-            QCoreApplication.translate("ingest", "Unrecognized QIF date: %1"),
-            repr(value),
-        )
-    )
+    raise CoreError(ErrorCode.INGEST_UNRECOGNIZED_QIF_DATE, value)
 
 
 def parse_qif(path: str | Path) -> list[QifTransaction]:
@@ -119,23 +113,10 @@ def import_qif(
             session.get(Account, account.id) if account.id is not None else None
         )
         if target is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "ingest", "Account %1 was not found in the database"
-                    ),
-                    repr(account.id),
-                )
-            )
+            raise CoreError(ErrorCode.INGEST_ACCOUNT_NOT_FOUND, account.id)
         if target.locked:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "ingest",
-                        "Account %1 is locked and cannot take new transactions",
-                    ),
-                    repr(target.name),
-                )
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, target.name
             )
         # One import run groups every record this call writes, so the
         # whole import can be undone; it is dropped again if nothing was

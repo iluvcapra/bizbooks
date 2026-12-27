@@ -6,12 +6,10 @@ from collections.abc import Sequence
 from datetime import date, datetime
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication
-
 from app.core.database import Database
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Attachment, Receipt
 from app.core.types import ReceiptStatus
-from app.i18n import format_placeholders
 from app.ingest.result import ImportResult
 
 # Supported receipt file extensions and the MIME type stored with each.
@@ -36,13 +34,8 @@ def receipt_mime_type(path: str | Path) -> str:
     suffix = Path(path).suffix.lower()
     mime_type = _RECEIPT_MIME_TYPES.get(suffix)
     if mime_type is None:
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate(
-                    "ingest", "Unsupported receipt file type: %1"
-                ),
-                repr(str(path)),
-            )
+        raise CoreError(
+            ErrorCode.INGEST_UNSUPPORTED_RECEIPT_TYPE, str(path)
         )
     return mime_type
 
@@ -80,14 +73,7 @@ def import_receipts(
             mime_type = receipt_mime_type(path)
             content = path.read_bytes()
             if not content:
-                raise ValueError(
-                    format_placeholders(
-                        QCoreApplication.translate(
-                            "ingest", "Receipt file is empty: %1"
-                        ),
-                        repr(str(path)),
-                    )
-                )
+                raise CoreError(ErrorCode.INGEST_EMPTY_RECEIPT_FILE, str(path))
             session.add(
                 Receipt(
                     attachment=Attachment(

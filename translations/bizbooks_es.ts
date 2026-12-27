@@ -2386,34 +2386,31 @@ Esto elimina %3. Los asientos no se modifican: los asientos a los que se vincula
 <context>
     <name>ingest</name>
     <message>
-        <location filename="../app/ingest/qfx.py" line="108"/>
+        <location filename="../app/errors.py" line="481"/>
         <source>Unrecognized OFX date: %1</source>
         <translation>Fecha OFX no reconocida: %1</translation>
     </message>
     <message>
-        <location filename="../app/ingest/qif.py" line="58"/>
+        <location filename="../app/errors.py" line="488"/>
         <source>Unrecognized QIF date: %1</source>
         <translation>Fecha QIF no reconocida: %1</translation>
     </message>
     <message>
-        <location filename="../app/ingest/qfx.py" line="172"/>
-        <location filename="../app/ingest/qif.py" line="124"/>
+        <location filename="../app/errors.py" line="495"/>
         <source>Account %1 was not found in the database</source>
         <translation>No se encontró la cuenta %1 en la base de datos</translation>
     </message>
     <message>
-        <location filename="../app/ingest/qfx.py" line="181"/>
-        <location filename="../app/ingest/qif.py" line="133"/>
         <source>Account %1 is locked and cannot take new transactions</source>
-        <translation>La cuenta %1 está bloqueada y no admite nuevas transacciones</translation>
+        <translation type="vanished">La cuenta %1 está bloqueada y no admite nuevas transacciones</translation>
     </message>
     <message>
-        <location filename="../app/ingest/receipts.py" line="41"/>
+        <location filename="../app/errors.py" line="502"/>
         <source>Unsupported receipt file type: %1</source>
         <translation>Tipo de archivo de recibo no compatible: %1</translation>
     </message>
     <message>
-        <location filename="../app/ingest/receipts.py" line="85"/>
+        <location filename="../app/errors.py" line="509"/>
         <source>Receipt file is empty: %1</source>
         <translation>El archivo de recibo está vacío: %1</translation>
     </message>

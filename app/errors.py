@@ -476,5 +476,40 @@ def describe_error(exc: BaseException) -> str:
                 ),
                 repr(exc.params[0]),
             )
+        case ErrorCode.INGEST_UNRECOGNIZED_OFX_DATE:
+            return format_placeholders(
+                QCoreApplication.translate(
+                    "ingest", "Unrecognized OFX date: %1"
+                ),
+                repr(exc.params[0]),
+            )
+        case ErrorCode.INGEST_UNRECOGNIZED_QIF_DATE:
+            return format_placeholders(
+                QCoreApplication.translate(
+                    "ingest", "Unrecognized QIF date: %1"
+                ),
+                repr(exc.params[0]),
+            )
+        case ErrorCode.INGEST_ACCOUNT_NOT_FOUND:
+            return format_placeholders(
+                QCoreApplication.translate(
+                    "ingest", "Account %1 was not found in the database"
+                ),
+                repr(exc.params[0]),
+            )
+        case ErrorCode.INGEST_UNSUPPORTED_RECEIPT_TYPE:
+            return format_placeholders(
+                QCoreApplication.translate(
+                    "ingest", "Unsupported receipt file type: %1"
+                ),
+                repr(exc.params[0]),
+            )
+        case ErrorCode.INGEST_EMPTY_RECEIPT_FILE:
+            return format_placeholders(
+                QCoreApplication.translate(
+                    "ingest", "Receipt file is empty: %1"
+                ),
+                repr(exc.params[0]),
+            )
         case _:
             return str(exc)

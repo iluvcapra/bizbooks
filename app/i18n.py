@@ -2,11 +2,11 @@
 
 User-visible strings are translated through Qt's translation system:
 widgets call ``self.tr()``, while module-level presentation functions
-call ``QCoreApplication.translate()``. The core layer is Qt-free and
-raises symbolic errors (see ``app.core.errors``); ``app.errors`` renders
-them in the active catalog. ``pyside6-lupdate`` extracts the literals
-into ``translations/*.ts`` and ``pyside6-lrelease`` compiles them into
-``app/translations/*.qm``.
+call ``QCoreApplication.translate()``. The core and ingest layers are
+Qt-free and raise symbolic errors (see ``app.core.errors``);
+``app.errors`` renders them in the active catalog. ``pyside6-lupdate``
+extracts the literals into ``translations/*.ts`` and
+``pyside6-lrelease`` compiles them into ``app/translations/*.qm``.
 
 PySide6's ``tr()`` returns a plain ``str`` (not a ``QString``), so Qt's
 ``%1``/``%2`` placeholders are substituted with ``format_placeholders``.

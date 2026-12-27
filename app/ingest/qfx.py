@@ -8,13 +8,12 @@ from typing import NamedTuple
 
 from bs4 import BeautifulSoup, Tag, XMLParsedAsHTMLWarning
 from bs4.element import NavigableString
-from PySide6.QtCore import QCoreApplication
 from sqlalchemy import select
 
 from app.core.database import Database
+from app.core.errors import CoreError, ErrorCode
 from app.core.schema import Account, Entry, ImportRun
 from app.core.types import Amount
-from app.i18n import format_placeholders
 from app.ingest.matching import (
     StatementLine,
     line_amount,
@@ -103,12 +102,7 @@ def parse_qfx_account_ids(path: str | Path) -> QfxAccountIds:
 def _parse_date(value: str) -> date:
     """Parse an OFX DTPOSTED value (YYYYMMDD or YYYYMMDDHHMMSS)."""
     if len(value) < 8 or not value[:8].isdigit():
-        raise ValueError(
-            format_placeholders(
-                QCoreApplication.translate("ingest", "Unrecognized OFX date: %1"),
-                repr(value),
-            )
-        )
+        raise CoreError(ErrorCode.INGEST_UNRECOGNIZED_OFX_DATE, value)
     return date(int(value[0:4]), int(value[4:6]), int(value[6:8]))
 
 
@@ -167,23 +161,10 @@ def import_qfx(
             session.get(Account, account.id) if account.id is not None else None
         )
         if target is None:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "ingest", "Account %1 was not found in the database"
-                    ),
-                    repr(account.id),
-                )
-            )
+            raise CoreError(ErrorCode.INGEST_ACCOUNT_NOT_FOUND, account.id)
         if target.locked:
-            raise ValueError(
-                format_placeholders(
-                    QCoreApplication.translate(
-                        "ingest",
-                        "Account %1 is locked and cannot take new transactions",
-                    ),
-                    repr(target.name),
-                )
+            raise CoreError(
+                ErrorCode.ACCOUNT_LOCKED_FOR_NEW_ENTRIES, target.name
             )
         # One import run groups every record this call writes, so the
         # whole import can be undone; it is dropped again if nothing was
