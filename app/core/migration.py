@@ -20,7 +20,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 from alembic import command
 from alembic.config import Config
@@ -94,10 +94,12 @@ def _migration_transaction(engine: Engine) -> Iterator[Connection]:
     driver setting before it returns to the pool.
     """
     with engine.connect() as connection:
-        raw = None
+        raw: sqlite3.Connection | None = None
         previous_isolation = None
         if connection.dialect.name == "sqlite":
-            raw = connection.connection.dbapi_connection
+            raw = cast(
+                sqlite3.Connection, connection.connection.dbapi_connection
+            )
             previous_isolation = raw.isolation_level
             raw.isolation_level = None
             connection.exec_driver_sql("BEGIN")
