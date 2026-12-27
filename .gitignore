@@ -15,3 +15,6 @@ migrations-dev.sqlite
 
 # Compiled Qt translation catalogs (generated from translations/*.ts)
 app/translations/*.qm
+
+# Sphinx documentation build output
+docs/_build/

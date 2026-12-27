@@ -26,6 +26,11 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-qt>=4.5.0",
 ]
+doc = [
+    "sphinx>=8",
+    "sphinx-rtd-theme>=3",
+    "myst-parser>=4",
+]
 
 # The project's Python module is "app", not the project name, and it
 # sits at the repo root rather than under src/, so the build backend
