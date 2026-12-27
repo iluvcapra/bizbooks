@@ -8,6 +8,19 @@ version = "0.1.0"
 description = "Small-business Qt accounting app"
 readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Jamie Hardt" },
+]
+keywords = [
+    "accounting",
+    "bookkeeping",
+    "qt",
+    "pyside6",
+    "finance",
+    "double-entry",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: MacOS X",
@@ -31,8 +44,13 @@ dependencies = [
     "alembic>=1.20.1",
 ]
 
-[project.scripts]
+[project.gui-scripts]
 bizbooks = "app.__main__:main"
+
+[project.urls]
+Documentation = "https://bizbooks.readthedocs.io/en/latest/"
+Source = "https://github.com/iluvcapra/bizbooks.git"
+Issues = "https://github.com/iluvcapra/bizbooks/issues"
 
 [dependency-groups]
 dev = [
