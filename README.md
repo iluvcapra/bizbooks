@@ -1,6 +1,7 @@
 # BizBooks
 
 [![Documentation Status](https://readthedocs.org/projects/bizbooks/badge/?version=latest)](https://bizbooks.readthedocs.io/en/latest/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org/downloads/)
 
 Small-business accounting app built with Qt (PySide6). A "book" is a SQLite
 document stored as a `.books` file; new documents start with a sample chart of
